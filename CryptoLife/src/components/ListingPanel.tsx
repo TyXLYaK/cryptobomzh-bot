@@ -30,7 +30,7 @@ interface ListingPanelProps {
 function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
   if (tier === 1) {
     return {
-      label: isEn ? 'Tier 1 · Steady Infra' : 'Тир 1 · Надёжный',
+      label: isEn ? 'Tier 1 | Steady Infra' : 'Тир 1 | Надёжный',
       tone: 'text-emerald-400',
       range: isEn ? '0.65x – 2.2x' : '0.65x – 2.2x',
       stress: `-${BALANCE.listing.entryStressByTier[1]}`,
@@ -38,14 +38,14 @@ function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
   }
   if (tier === 2) {
     return {
-      label: isEn ? 'Tier 2 · DeFi / AI Hype' : 'Тир 2 · Хайп',
+      label: isEn ? 'Tier 2 | DeFi / AI Hype' : 'Тир 2 | Хайп',
       tone: 'text-amber-300',
       range: isEn ? '0.42x – 3.5x' : '0.42x – 3.5x',
       stress: `-${BALANCE.listing.entryStressByTier[2]}`,
     };
   }
   return {
-    label: isEn ? 'Tier 3 · Meme Degen' : 'Тир 3 · Деген-риск',
+    label: isEn ? 'Tier 3 | Meme Degen' : 'Тир 3 | Деген-риск',
     tone: 'text-rose-400',
     range: isEn ? '0.16x – 6.0x' : '0.16x – 6.0x',
     stress: `-${BALANCE.listing.entryStressByTier[3]}`,
@@ -246,7 +246,7 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 flex-wrap">
                   <span className={`font-semibold ${tierMeta.tone}`}>{tierMeta.label}</span>
-                  <span aria-hidden="true">·</span>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                   <span className="font-mono-num">{tierMeta.range}</span>
                 </div>
               </div>
@@ -407,17 +407,17 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                     className="w-full h-10 rounded-xl bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
+                <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-xl bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
                   {presetValues.map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       disabled={maxAllowed < preset}
                       onClick={() => onSetStake(preset)}
-                      className={`h-10 rounded-xl border text-[11px] font-bold font-mono-num transition disabled:opacity-35 ${
+                      className={`h-9 rounded-lg text-[11px] font-mono-num transition disabled:opacity-35 ${
                         effectiveStake === preset
-                          ? 'bg-indigo-600/25 border-indigo-400/50 text-indigo-100'
-                          : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
+                          ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                          : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                       }`}
                     >
                       ${preset}
@@ -427,7 +427,11 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                     type="button"
                     disabled={!canAffordMin}
                     onClick={() => onSetStake(maxAllowed)}
-                    className="h-10 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-35"
+                    className={`h-9 rounded-lg text-[11px] font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
+                      canAffordMin && effectiveStake === maxAllowed && !presetValues.includes(effectiveStake)
+                        ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
+                    }`}
                   >
                     MAX
                   </button>
@@ -445,14 +449,29 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 className="w-full accent-indigo-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
               />
 
-              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
-                <span>
-                  {isEn
-                    ? `Net stake (after ${(effFeeRate * 100).toFixed(1)}% fee):`
-                    : `Чистая позиция (-${(effFeeRate * 100).toFixed(1)}%):`}{' '}
-                  <strong className="text-slate-200">{formatUsd(netAllocationPreview)}</strong>
-                </span>
-                <span>
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11px] font-mono-num">
+                <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 min-w-0">
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span className="text-slate-400 font-semibold">
+                      {isEn ? 'Fee' : 'Комиссия'}
+                    </span>
+                    <strong className="text-amber-300 font-extrabold">
+                      {(effFeeRate * 100).toFixed(1)}%
+                    </strong>
+                    {effectiveStake > 0 && (
+                      <span className="text-amber-200/90 font-bold">
+                        (-{formatUsd(Math.max(0, effectiveStake - netAllocationPreview), 2)})
+                      </span>
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span className="text-slate-400 font-semibold">
+                      {isEn ? 'Net' : 'В работе'}
+                    </span>
+                    <strong className="text-white font-extrabold">{formatUsd(netAllocationPreview)}</strong>
+                  </span>
+                </div>
+                <span className="text-slate-300 font-semibold shrink-0">
                   {isEn ? 'Min' : 'Мин.'} ${BALANCE.listing.minStake}
                 </span>
               </div>
@@ -467,8 +486,8 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 <span>
                   {canAffordMin
                     ? isEn
-                      ? `Subscribe ${formatUsd(effectiveStake)} · ⚡ -${focusCost}`
-                      : `Войти в листинг · ${formatUsd(effectiveStake)} · ⚡ -${focusCost}`
+                      ? `Subscribe ${formatUsd(effectiveStake)} | ⚡ -${focusCost}`
+                      : `Войти в листинг | ${formatUsd(effectiveStake)} | ⚡ -${focusCost}`
                     : isEn
                       ? `Need at least $${BALANCE.listing.minStake}`
                       : `Нужно минимум $${BALANCE.listing.minStake}`}
@@ -525,8 +544,8 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 )}
                 <span>
                   {isEn
-                    ? `Sell $${activePos.ticker} · ${formatUsd(livePosValue)}`
-                    : `Продать $${activePos.ticker} · ${formatUsd(livePosValue)}`}
+                    ? `Sell $${activePos.ticker} | ${formatUsd(livePosValue)}`
+                    : `Продать $${activePos.ticker} | ${formatUsd(livePosValue)}`}
                 </span>
               </button>
             </div>
@@ -536,8 +555,8 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 <Flame className="w-4 h-4 text-amber-300 shrink-0" />
                 <span className="truncate">
                   {isEn
-                    ? `$${round.token.ticker} trading live · next entry soon`
-                    : `Торги $${round.token.ticker} идут · ждём новый раунд`}
+                    ? `$${round.token.ticker} trading live | next entry soon`
+                    : `Торги $${round.token.ticker} идут | ждём новый раунд`}
                 </span>
               </span>
               <span className="font-mono-num font-bold text-amber-300 shrink-0">
@@ -551,8 +570,8 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
               <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0" />
               <span className="truncate font-mono-num">
                 {isEn
-                  ? `Closed x${round.closeMult.toFixed(2)} · ATH x${round.athMult.toFixed(2)}`
-                  : `Итог x${round.closeMult.toFixed(2)} · пик x${round.athMult.toFixed(2)}`}
+                  ? `Closed x${round.closeMult.toFixed(2)} | ATH x${round.athMult.toFixed(2)}`
+                  : `Итог x${round.closeMult.toFixed(2)} | пик x${round.athMult.toFixed(2)}`}
               </span>
             </span>
             <span className="font-mono-num font-bold text-indigo-300 shrink-0">
@@ -588,11 +607,11 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="font-bold text-white">
-                      ${item.ticker} · x{item.sellMult.toFixed(2)}{' '}
+                      ${item.ticker} | x{item.sellMult.toFixed(2)}{' '}
                       <span className="text-slate-500 font-normal">(ATH x{item.athMult.toFixed(2)})</span>
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      {isEn ? `D${item.day}` : `Д${item.day}`} · {item.time} ·{' '}
+                      {isEn ? `D${item.day}` : `Д${item.day}`} | {item.time} |{' '}
                       {item.autoSettled
                         ? isEn
                           ? 'Auto-close'

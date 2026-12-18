@@ -402,7 +402,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({
                   <span className="font-mono-num">
                     {isEn
                       ? `Cooldown ${formatCooldown(cooldownSec)}`
-                      : `Пауза перед отправкой · ${formatCooldown(cooldownSec)}`}
+                      : `Пауза перед отправкой | ${formatCooldown(cooldownSec)}`}
                   </span>
                 </>
               ) : (
@@ -454,7 +454,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-bold text-slate-200 truncate">
-                          {cat.icon} #{tk.id} · {isEn ? cat.enLabel : cat.ruLabel}
+                          {cat.icon} #{tk.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{isEn ? cat.enLabel : cat.ruLabel}
                         </span>
                         <span className={`font-bold whitespace-nowrap shrink-0 ${st.textClass}`}>
                           {isEn ? st.en : st.ru}

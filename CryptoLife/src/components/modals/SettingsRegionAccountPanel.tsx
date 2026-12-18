@@ -268,11 +268,11 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
                         </div>
                         {transferInfo?.sourceSummary && (
                           <div className="font-mono-num text-[10.5px] text-sky-300 font-bold">
-                            {transferInfo.sourceSummary.nick ? `${transferInfo.sourceSummary.nick} · ` : ''}
-                            {en ? 'Day' : 'День'} {transferInfo.sourceSummary.day || 1} ·{' '}
+                            {transferInfo.sourceSummary.nick ? `${transferInfo.sourceSummary.nick} | ` : ''}
+                            {en ? 'Day' : 'День'} {transferInfo.sourceSummary.day || 1} |{' '}
                             {formatCompactUsd(transferInfo.sourceSummary.netWorth)}
                             {(transferInfo.sourceSummary.starsBalance || 0) > 0
-                              ? ` · ⭐ ${transferInfo.sourceSummary.starsBalance}`
+                              ? ` | ⭐ ${transferInfo.sourceSummary.starsBalance}`
                               : ''}
                           </div>
                         )}

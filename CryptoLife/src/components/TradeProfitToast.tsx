@@ -61,7 +61,7 @@ export const TradeProfitToast: React.FC<TradeProfitToastProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300/90 uppercase tracking-wide">
                 <span>{en ? 'Profitable Trade' : 'Сделка в плюс!'}</span>
-                <span className="text-slate-500">·</span>
+                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                 <span className="text-slate-200 font-mono-num truncate">{kindLabel}</span>
               </div>
               <div className="flex items-baseline gap-2 font-mono-num">

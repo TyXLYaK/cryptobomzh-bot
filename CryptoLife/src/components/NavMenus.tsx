@@ -3,21 +3,20 @@ import {
   Home,
   TrendingUp,
   Building2,
-  Trophy,
   LayoutGrid,
   Wallet,
   Target,
-  Compass,
   Settings,
-  Shield,
   Star,
   Link2,
-  Lock,
   X,
   Headphones,
   Gamepad2,
   Award,
   Users,
+  Shield,
+  Trophy,
+  Lock,
 } from 'lucide-react';
 import { DAILY_TASKS, I18N, SEASON_PASS_TIERS, WEEKLY_TASKS } from '../data/gameData';
 import { getVaultBadgeCount } from '../core/boostVault';
@@ -85,7 +84,6 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     setMoreMenuOpen,
     onOpenPortfolio,
     onOpenDaily,
-    onOpenRoadmap,
     onOpenSettings,
     onOpenSupport,
     onSwitchTab,
@@ -101,11 +99,16 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   }, []);
 
   const t = I18N[state.lang];
+
   const mainNavItems: Array<{ id: MainNavId; label: string; icon: React.ReactNode }> = [
     { id: 'home', label: t.navHome, icon: <Home className="w-4 h-4" /> },
     { id: 'market', label: t.navMarket, icon: <TrendingUp className="w-4 h-4" /> },
     { id: 'city', label: t.navCity, icon: <Building2 className="w-4 h-4" /> },
-    { id: 'clans', label: t.navClan, icon: <Shield className="w-4 h-4" /> },
+    {
+      id: 'clans',
+      label: t.navClan,
+      icon: unlockedFeatures.clans ? <Shield className="w-4 h-4" /> : <Lock className="w-4 h-4" />,
+    },
   ];
 
   const readyTasksCount =
@@ -146,17 +149,18 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   const hasClanAlert =
     unlockedFeatures.clans &&
     (pendingClanInvitesCount > 0 || (inClan && (state.unreadClanChat || unreadClanAnn)));
-  const moreAlertCount = readyTotalCount + claimableReferralCount + claimablePassCount + incomingFriendsCount;
+  const moreAlertCount =
+    readyTotalCount + claimableReferralCount + claimablePassCount + incomingFriendsCount;
   const hasMoreAlert = moreAlertCount > 0;
 
   const isMoreActive =
     moreMenuOpen ||
     settingsOpen ||
     supportOpen ||
+    state.activeTab === 'social' ||
+    state.activeTab === 'friends' ||
     state.activeTab === 'pass' ||
     state.activeTab === 'minigames' ||
-    state.activeTab === 'friends' ||
-    state.activeTab === 'social' ||
     state.activeTab === 'referral' ||
     state.activeTab === 'donate';
 
@@ -188,8 +192,8 @@ function useNavMenuElements(props: NavMenusSharedProps) {
               <div className="text-[10px] font-mono-num text-amber-200/85 leading-tight flex items-center gap-1">
                 <span>
                   {state.lang === 'en'
-                    ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO' : 'Standard'}`
-                    : `Ур. ${reachedPassCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO' : 'Стандарт'}`}
+                    ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO' : 'Standard'}`
+                    : `Ур. ${reachedPassCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO' : 'Стандарт'}`}
                 </span>
                 {passProActive && <StarHudIcon className="w-3 h-3 shrink-0" />}
               </div>
@@ -219,185 +223,165 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         </div>
       </button>
 
-      {/* Group 1: Gameplay & Progress */}
-      <div className="space-y-1">
-        <div className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-          {state.lang === 'en' ? 'Activities & Progress' : 'Игра и прогресс'}
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            data-tour="nav-minigames"
-            onClick={() => onSwitchTab('minigames')}
-            className={`relative min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0 ${
-              state.activeTab === 'minigames'
-                ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
-                : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Gamepad2 className="w-4 h-4 text-indigo-300 shrink-0" />
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.navMinigames}</span>
-            </span>
-            {waitingMinigamesCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
-                {waitingMinigamesCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              playSfx('nav');
+      {/* Compact 3x2 Grid (icon top + full unwrapped/2-line text below, zero truncation) */}
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          data-tour="nav-social"
+          onClick={() => {
+            if (!unlockedFeatures.social) {
               setMoreMenuOpen(false);
-              onOpenPortfolio();
-            }}
-            className="relative min-h-[42px] px-2.5 py-1.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0"
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.portfolioBtn}</span>
-            </span>
-            {vaultBadgeCount > 0 && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none shrink-0">
-                <EnergyIcon className="w-3 h-3 shrink-0" />
-                <span>{vaultBadgeCount > 9 ? '9+' : vaultBadgeCount}</span>
-              </span>
-            )}
-          </button>
+              onLockedFeature('social');
+              return;
+            }
+            onSwitchTab('social');
+          }}
+          className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
+            state.activeTab === 'social'
+              ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+              : unlockedFeatures.social
+                ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+                : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
+          }`}
+        >
+          {unlockedFeatures.social ? (
+            <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+          ) : (
+            <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+          )}
+          <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
+            {t.navTop}
+          </span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              playSfx('nav');
-              setMoreMenuOpen(false);
-              onOpenDaily();
-            }}
-            className="relative min-h-[42px] px-2.5 py-1.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0"
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Target className="w-4 h-4 text-amber-300 shrink-0" />
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.tasksTab}</span>
+        <button
+          type="button"
+          data-tour="nav-friends"
+          onClick={() => onSwitchTab('friends')}
+          className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
+            state.activeTab === 'friends'
+              ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+          }`}
+        >
+          <Users className="w-4 h-4 text-sky-300 shrink-0" />
+          <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
+            {t.navFriends}
+          </span>
+          {incomingFriendsCount > 0 && (
+            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+              {incomingFriendsCount > 9 ? '9+' : incomingFriendsCount}
             </span>
-            {readyTotalCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none shrink-0">
-                !{readyTotalCount}
-              </span>
-            )}
-          </button>
+          )}
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              playSfx('nav');
-              setMoreMenuOpen(false);
-              onOpenRoadmap();
-            }}
-            className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex items-center gap-1.5 transition active:scale-95 min-w-0"
-          >
-            <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.roadmapTab}</span>
-          </button>
-        </div>
-      </div>
+        <button
+          type="button"
+          data-tour="nav-minigames"
+          onClick={() => onSwitchTab('minigames')}
+          className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
+            state.activeTab === 'minigames'
+              ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-100'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/35 text-slate-200'
+          }`}
+        >
+          <Gamepad2 className="w-4 h-4 text-indigo-300 shrink-0" />
+          <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
+            {t.navMinigames}
+          </span>
+          {waitingMinigamesCount > 0 && (
+            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+              {waitingMinigamesCount}
+            </span>
+          )}
+        </button>
 
-      {/* Group 2: Social & Perks */}
-      <div className="space-y-1">
-        <div className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-          {state.lang === 'en' ? 'Community & Perks' : 'Сообщество и бонусы'}
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            data-tour="nav-friends"
-            onClick={() => onSwitchTab('friends')}
-            className={`relative min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0 ${
-              state.activeTab === 'friends'
-                ? 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
-                : 'bg-[#070a12] hover:bg-slate-800/80 border-emerald-500/30 text-slate-200'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Users className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.navFriends}</span>
+        <button
+          type="button"
+          onClick={() => {
+            playSfx('nav');
+            setMoreMenuOpen(false);
+            onOpenDaily();
+          }}
+          className="relative min-h-[58px] px-1.5 py-2 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0"
+        >
+          <Target className="w-4 h-4 text-amber-300 shrink-0" />
+          <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
+            {t.tasksTab}
+          </span>
+          {readyTotalCount > 0 && (
+            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+              {readyTotalCount}
             </span>
-            {incomingFriendsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
-                +{incomingFriendsCount > 9 ? '9+' : incomingFriendsCount}
-              </span>
-            )}
-          </button>
+          )}
+        </button>
 
-          <button
-            type="button"
-            data-tour="nav-social"
-            onClick={() => onSwitchTab('social')}
-            className={`relative min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0 ${
-              state.activeTab === 'social'
-                ? 'bg-amber-500/15 border-amber-400/50 text-amber-100'
-                : unlockedFeatures.social
-                  ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
-                  : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              {unlockedFeatures.social ? (
-                <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
-              ) : (
-                <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-              )}
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.navTop}</span>
+        <button
+          type="button"
+          data-tour="nav-referral"
+          onClick={() => onSwitchTab('referral')}
+          className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
+            state.activeTab === 'referral'
+              ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+          }`}
+        >
+          <Link2 className="w-4 h-4 text-indigo-300 shrink-0" />
+          <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
+            {t.navReferral}
+          </span>
+          {claimableReferralCount > 0 && (
+            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+              {claimableReferralCount}
             </span>
-          </button>
+          )}
+        </button>
 
-          <button
-            type="button"
-            data-tour="nav-referral"
-            onClick={() => onSwitchTab('referral')}
-            className={`relative min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0 ${
-              state.activeTab === 'referral'
-                ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
-                : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Link2 className="w-4 h-4 text-indigo-300 shrink-0" />
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.navReferral}</span>
-            </span>
-            {claimableReferralCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none shrink-0">
-                !{claimableReferralCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-tour="nav-donate"
-            onClick={() => onSwitchTab('donate')}
-            className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 transition active:scale-95 min-w-0 ${
-              state.activeTab === 'donate'
-                ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
-                : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/35 text-amber-100'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Star className="w-4 h-4 text-amber-300 fill-amber-300/25 shrink-0" />
-              <span className="text-[11px] font-bold leading-[1.15] text-left truncate">{t.navDonate}</span>
-            </span>
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[10px] font-mono-num font-extrabold text-amber-200 leading-none shrink-0 whitespace-nowrap">
-              <StarHudIcon className="w-3 h-3 shrink-0" />
-              <span>{starsCount}</span>
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          data-tour="nav-donate"
+          onClick={() => onSwitchTab('donate')}
+          className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-95 min-w-0 ${
+            state.activeTab === 'donate'
+              ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/35 text-amber-100'
+          }`}
+        >
+          <Star className="w-4 h-4 text-amber-300 fill-amber-300/25 shrink-0" />
+          <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
+            {t.navDonate}
+          </span>
+          <span className="inline-flex items-center gap-0.5 text-[10px] font-mono-num font-extrabold text-amber-200 leading-none whitespace-nowrap">
+            <StarHudIcon className="w-2.5 h-2.5 shrink-0" />
+            <span>{starsCount}</span>
+          </span>
+        </button>
       </div>
     </div>
   );
 
   const moreHeaderActions = (
     <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('nav');
+          setMoreMenuOpen(false);
+          onOpenPortfolio();
+        }}
+        title={t.portfolioBtn}
+        aria-label={t.portfolioBtn}
+        className="relative h-8 px-2 rounded-xl border bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-emerald-300 flex items-center justify-center gap-1 transition active:scale-95"
+      >
+        <Wallet className="w-4 h-4 shrink-0" />
+        {vaultBadgeCount > 0 && (
+          <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold font-mono-num text-amber-300 leading-none">
+            <EnergyIcon className="w-3 h-3 shrink-0" />
+            <span>{vaultBadgeCount > 9 ? '9+' : vaultBadgeCount}</span>
+          </span>
+        )}
+      </button>
+
       <button
         type="button"
         onClick={() => {
@@ -554,12 +538,12 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
               type="button"
               data-tour={`nav-${item.id}`}
               onClick={() => {
+                setMoreMenuOpen(false);
+                setOpenNavMenu(null);
                 if (item.id === 'clans' && !unlockedFeatures.clans) {
                   onLockedFeature('clans');
                   return;
                 }
-                setMoreMenuOpen(false);
-                setOpenNavMenu(null);
                 onSwitchTab(item.id);
               }}
               className={`w-full relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
@@ -570,7 +554,7 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
                     : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
+              {item.icon}
               <span>{item.label}</span>
               {dotColor && <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />}
             </button>
@@ -719,8 +703,8 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1 px-1.5 pt-1 pb-0.5">
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
-            const primary = item.id === 'home' || item.id === 'market';
             const locked = item.id === 'clans' && !unlockedFeatures.clans;
+            const primary = item.id === 'home' || item.id === 'market';
             const dotColor =
               item.id === 'market'
                 ? state.activeListing
@@ -744,12 +728,12 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                   type="button"
                   data-tour={`nav-${item.id}`}
                   onClick={() => {
+                    setMoreMenuOpen(false);
+                    setOpenNavMenu(null);
                     if (item.id === 'clans' && !unlockedFeatures.clans) {
                       onLockedFeature('clans');
                       return;
                     }
-                    setMoreMenuOpen(false);
-                    setOpenNavMenu(null);
                     onSwitchTab(item.id);
                   }}
                   aria-current={active ? 'page' : undefined}
@@ -757,15 +741,15 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                     active
                       ? 'text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.3)]'
                       : locked
-                        ? 'text-slate-600'
+                        ? 'text-slate-600 active:text-slate-400'
                         : primary
                           ? 'text-slate-200 active:text-emerald-300'
                           : 'text-slate-400 active:text-slate-200'
                   }`}
                 >
                   {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
-                  {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
-                  <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
+                  {item.icon}
+                  <span className="text-[10.5px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
                   {dotColor && <span className={`absolute top-1.5 right-3 w-2 h-2 rounded-full ${dotColor}`} />}
                 </button>
               </div>

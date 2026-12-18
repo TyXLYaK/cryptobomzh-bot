@@ -319,8 +319,8 @@ export function useGameActionHandlers({
   ) => {
     if (isTourSandbox) {
       notifySandbox(
-        `🎓 Тестовый опцион ${direction === 'up' ? '▲ ВЫШЕ' : '▼ НИЖЕ'} (${durationSec}s · $${Math.round(stake)} учебных) — баланс не тронут!`,
-        `🎓 Sandbox option ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} (${durationSec}s · $${Math.round(stake)} test cash) — balance untouched!`
+        `🎓 Тестовый опцион ${direction === 'up' ? '▲ ВЫШЕ' : '▼ НИЖЕ'} (${durationSec}s | $${Math.round(stake)} учебных) — баланс не тронут!`,
+        `🎓 Sandbox option ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} (${durationSec}s | $${Math.round(stake)} test cash) — balance untouched!`
       );
       return { ok: true, state: stateRef.current };
     }
@@ -484,8 +484,8 @@ export function useGameActionHandlers({
     const title = state.lang === 'en' ? career.current.enTitle : career.current.ruTitle;
     const text =
       state.lang === 'en'
-        ? `${career.current.icon} CryptoHobo · Rank: ${title}\nDay ${state.day} · Net Worth: ${formatUsd(nw, 0)} (Peak: ${formatUsd(state.peakNetWorth, 0)})`
-        : `${career.current.icon} CryptoHobo · Статус: ${title}\nДень ${state.day} · Капитал: ${formatUsd(nw, 0)} (Пик: ${formatUsd(state.peakNetWorth, 0)})`;
+        ? `${career.current.icon} CryptoHobo | Rank: ${title}\nDay ${state.day} | Net Worth: ${formatUsd(nw, 0)} (Peak: ${formatUsd(state.peakNetWorth, 0)})`
+        : `${career.current.icon} CryptoHobo | Статус: ${title}\nДень ${state.day} | Капитал: ${formatUsd(nw, 0)} (Пик: ${formatUsd(state.peakNetWorth, 0)})`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
@@ -504,11 +504,11 @@ export function useGameActionHandlers({
     const text =
       state.lang === 'en'
         ? isProfit
-          ? `🚀 CryptoHobo · Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
-          : `📉 CryptoHobo · Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
+          ? `🚀 CryptoHobo | Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
+          : `📉 CryptoHobo | Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
         : isProfit
-          ? `🚀 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
-          : `📉 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
+          ? `🚀 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
+          : `📉 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
 
     if (target === 'global' || target === 'clan') {
       if (!sessionReady) {

@@ -17,20 +17,20 @@ import { TradingPracticeChart, type PracticeScenarioId } from './TradingPractice
 
 const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en: string }> = {
   home: { icon: '🏠', ru: 'Дом и социальный лифт', en: 'Home & Social Ladder' },
-  'market:spot': { icon: '📈', ru: 'Биржа · Спот', en: 'Exchange · Spot' },
+  'market:spot': { icon: '📈', ru: 'Биржа | Спот', en: 'Exchange | Spot' },
   'market:limit': { icon: '🎯', ru: 'Лимитные ордера', en: 'Limit Orders' },
   'market:futures': { icon: '⚡', ru: 'Фьючерсы и плечи', en: 'Futures & Leverage' },
   'market:options': { icon: '⏱️', ru: 'Быстрые опционы', en: 'Turbo Options' },
   'market:listing': { icon: '🚀', ru: 'Листинг токенов', en: 'Token Launchpad' },
   'market:copy': { icon: '👥', ru: 'Копитрейдинг', en: 'Copy Trading' },
   'market:p2p': { icon: '🤝', ru: 'P2P-обменник', en: 'P2P Exchange' },
-  'market:whales': { icon: '🐋', ru: 'Биржа · Волна китов', en: 'Exchange · Whale Waves' },
-  'city:shop': { icon: '🛒', ru: 'Город · Магазин', en: 'City · Shop' },
-  'city:bank': { icon: '🏦', ru: 'Город · Банк', en: 'City · Bank' },
-  'city:jobs': { icon: '🛵', ru: 'Город · Подработки', en: 'City · Side Jobs' },
-  'social:top': { icon: '🏆', ru: 'Топ · Рейтинг', en: 'Top · Rankings' },
-  'social:season': { icon: '⏳', ru: 'Топ · Сезон', en: 'Top · Season' },
-  'social:medals': { icon: '🎖️', ru: 'Топ · Медали', en: 'Top · Medals' },
+  'market:whales': { icon: '🐋', ru: 'Биржа | Волна китов', en: 'Exchange | Whale Waves' },
+  'city:shop': { icon: '🛒', ru: 'Город | Магазин', en: 'City | Shop' },
+  'city:bank': { icon: '🏦', ru: 'Город | Банк', en: 'City | Bank' },
+  'city:jobs': { icon: '🛵', ru: 'Город | Подработки', en: 'City | Side Jobs' },
+  'social:top': { icon: '🏆', ru: 'Топ | Рейтинг', en: 'Top | Rankings' },
+  'social:season': { icon: '⏳', ru: 'Топ | Сезон', en: 'Top | Season' },
+  'social:medals': { icon: '🎖️', ru: 'Топ | Медали', en: 'Top | Medals' },
   clans: { icon: '🛡️', ru: 'Кланы и турнир', en: 'Clans & Wars' },
   mafia: { icon: '🎭', ru: 'Крипто-Мафия', en: 'Crypto Mafia' },
   battleship: { icon: '⚓', ru: 'Морской бой', en: 'Battleship' },
@@ -686,9 +686,9 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
   const contextMeta = contextId ? TOUR_CONTEXT_TITLES[contextId] : null;
   const headerBadge = isTutorial
     ? en
-      ? `Smart Guide · ${activeIdx + 1}/${totalSteps}`
-      : `Умное обучение · ${activeIdx + 1}/${totalSteps}`
-    : `${contextMeta?.icon || '🎓'} ${en ? contextMeta?.en || 'Guide' : contextMeta?.ru || 'Обучение'} · ${activeIdx + 1}/${totalSteps}`;
+      ? `Smart Guide | ${activeIdx + 1}/${totalSteps}`
+      : `Умное обучение | ${activeIdx + 1}/${totalSteps}`
+    : `${contextMeta?.icon || '🎓'} ${en ? contextMeta?.en || 'Guide' : contextMeta?.ru || 'Обучение'} | ${activeIdx + 1}/${totalSteps}`;
 
   const isLast = activeIdx >= totalSteps - 1;
   const actionRequired = canInteractWithHole;
@@ -856,8 +856,8 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
             <GraduationCap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="truncate">
               {en
-                ? 'Training sandbox · test funds (balance safe)'
-                : 'Учебный режим · тестовые деньги (баланс цел)'}
+                ? 'Training sandbox | test funds (balance safe)'
+                : 'Учебный режим | тестовые деньги (баланс цел)'}
             </span>
           </div>
         )}

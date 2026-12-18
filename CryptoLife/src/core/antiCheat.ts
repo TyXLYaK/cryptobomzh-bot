@@ -288,7 +288,22 @@ export function computeSnapshotLeaderboardMetrics(
     const seasonStartNetWorth = clamp(Number(stateObj.seasonStartNetWorth) || 0, 0, 1_000_000_000);
     const seasonP2pProfit = clamp(Number(stateObj.seasonP2pProfit) || 0, -1_000_000_000, 1_000_000_000);
     const seasonBonusPoints = clamp(Math.round(Number(stateObj.seasonBonusPoints) || 0), 0, 100_000);
-    const seasonEffectiveNetWorth = metrics.netWorth - Math.max(0, seasonP2pProfit);
+    const claimedFreeSet = new Set(
+      Array.isArray(stateObj.seasonPassClaimedFree)
+        ? stateObj.seasonPassClaimedFree.map((n) => Math.floor(Number(n)))
+        : []
+    );
+    const claimedProSet = new Set(
+      Array.isArray(stateObj.seasonPassClaimedPro)
+        ? stateObj.seasonPassClaimedPro.map((n) => Math.floor(Number(n)))
+        : []
+    );
+    let claimedPassCash = 0;
+    for (const tierDef of SEASON_PASS_TIERS) {
+      if (claimedFreeSet.has(tierDef.tier)) claimedPassCash += Math.max(0, Number(tierDef.free.cash) || 0);
+      if (claimedProSet.has(tierDef.tier)) claimedPassCash += Math.max(0, Number(tierDef.pro.cash) || 0);
+    }
+    const seasonEffectiveNetWorth = metrics.netWorth - Math.max(0, seasonP2pProfit) - claimedPassCash;
     seasonPoints = clamp(
       Math.max(0, Math.round(seasonEffectiveNetWorth - seasonStartNetWorth)) + seasonBonusPoints,
       0,
@@ -1540,27 +1555,27 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
           allowedRolloverCash +
           allowedDailyTournamentCash
         : Math.max(prevMetrics.netWorth, nextMetrics.netWorth - requestedNewPassCash);
-    let unlockedPassCashSoFar = 0;
+    let existingClaimedPassCash = 0;
+    for (const tierDef of SEASON_PASS_TIERS) {
+      if (existingFreeTiers.has(tierDef.tier)) existingClaimedPassCash += Math.max(0, Number(tierDef.free.cash) || 0);
+      if (existingProTiers.has(tierDef.tier)) existingClaimedPassCash += Math.max(0, Number(tierDef.pro.cash) || 0);
+    }
+    const passEligiblePts =
+      Math.max(
+        0,
+        Math.round(prePassBaseNW - Math.max(0, seasonP2pProfit) - existingClaimedPassCash - seasonStartNetWorth)
+      ) + verifiedBonusForPass;
     let allowedSeasonPassCashGain = 0;
     for (const tierDef of SEASON_PASS_TIERS) {
       const isNewFree = incomingFreeTiers.includes(tierDef.tier) && !existingFreeTiers.has(tierDef.tier);
       const isNewPro = incomingProTiers.includes(tierDef.tier) && !existingProTiers.has(tierDef.tier);
       if (!isNewFree && !isNewPro) continue;
-      const curPassEligiblePts =
-        Math.max(
-          0,
-          Math.round(prePassBaseNW + unlockedPassCashSoFar - Math.max(0, seasonP2pProfit) - seasonStartNetWorth)
-        ) + verifiedBonusForPass;
-      if (curPassEligiblePts < tierDef.points) continue;
+      if (passEligiblePts < tierDef.points) continue;
       if (isNewFree) {
-        const c = tierDef.free.cash ?? 0;
-        allowedSeasonPassCashGain += c;
-        unlockedPassCashSoFar += c;
+        allowedSeasonPassCashGain += tierDef.free.cash ?? 0;
       }
       if (isNewPro) {
-        const c = tierDef.pro.cash ?? 0;
-        allowedSeasonPassCashGain += c;
-        unlockedPassCashSoFar += c;
+        allowedSeasonPassCashGain += tierDef.pro.cash ?? 0;
       }
     }
 
@@ -1675,27 +1690,22 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     }
     const startBonus = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
     const prePassBaseNW = Math.max(0, nextMetrics.netWorth - requestedNewPassCash);
-    let unlockedPassCashSoFar = 0;
+    const startPassEligiblePts =
+      Math.max(
+        0,
+        Math.round(prePassBaseNW - Math.max(0, seasonP2pProfit) - seasonStartNetWorth)
+      ) + startBonus;
     let allowedSeasonPassCashGain = 0;
     for (const tierDef of SEASON_PASS_TIERS) {
       const isNewFree = incomingFreeTiers.includes(tierDef.tier);
       const isNewPro = incomingProTiers.includes(tierDef.tier);
       if (!isNewFree && !isNewPro) continue;
-      const curPassEligiblePts =
-        Math.max(
-          0,
-          Math.round(prePassBaseNW + unlockedPassCashSoFar - Math.max(0, seasonP2pProfit) - seasonStartNetWorth)
-        ) + startBonus;
-      if (curPassEligiblePts < tierDef.points) continue;
+      if (startPassEligiblePts < tierDef.points) continue;
       if (isNewFree) {
-        const c = tierDef.free.cash ?? 0;
-        allowedSeasonPassCashGain += c;
-        unlockedPassCashSoFar += c;
+        allowedSeasonPassCashGain += tierDef.free.cash ?? 0;
       }
       if (isNewPro) {
-        const c = tierDef.pro.cash ?? 0;
-        allowedSeasonPassCashGain += c;
-        unlockedPassCashSoFar += c;
+        allowedSeasonPassCashGain += tierDef.pro.cash ?? 0;
       }
     }
     const allowedFirstSyncCash =
@@ -1708,8 +1718,13 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     }
   }
 
+  let totalClaimedPassCash = 0;
+  for (const tierDef of SEASON_PASS_TIERS) {
+    if (incomingFreeTiers.includes(tierDef.tier)) totalClaimedPassCash += Math.max(0, Number(tierDef.free.cash) || 0);
+    if (incomingProTiers.includes(tierDef.tier)) totalClaimedPassCash += Math.max(0, Number(tierDef.pro.cash) || 0);
+  }
   const seasonBonusPoints = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
-  const seasonEffectiveNetWorth = nextMetrics.netWorth - Math.max(0, seasonP2pProfit);
+  const seasonEffectiveNetWorth = nextMetrics.netWorth - Math.max(0, seasonP2pProfit) - totalClaimedPassCash;
   const seasonPoints = clamp(
     Math.max(0, Math.round(seasonEffectiveNetWorth - seasonStartNetWorth)) + seasonBonusPoints,
     0,

@@ -567,7 +567,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
                               <span>
-                                {cat.icon} #{tk.id} · {isEn ? cat.enLabel : cat.ruLabel}
+                                {cat.icon} #{tk.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{isEn ? cat.enLabel : cat.ruLabel}
                               </span>
                               <span
                                 className={`text-[10px] font-mono-num ${
@@ -585,8 +585,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
                               {tk.displayName}
-                              {tk.username ? ` (@${tk.username})` : ''} · ID {tk.userId} ·{' '}
-                              {isEn ? `Day ${tk.playerDay}` : `День ${tk.playerDay}`} · $
+                              {tk.username ? ` (@${tk.username})` : ''} | ID {tk.userId} |{' '}
+                              {isEn ? `Day ${tk.playerDay}` : `День ${tk.playerDay}`} | $
                               {Math.round(tk.playerNetWorth).toLocaleString('en-US')}
                             </div>
                           </div>
@@ -927,7 +927,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 <span className="text-emerald-300 font-semibold">
                                   {row.clickedUsers} ({clickPct}%)
                                 </span>{' '}
-                                · {isEn ? 'Engaged:' : 'Вовлечено:'}{' '}
+                                | {isEn ? 'Engaged:' : 'Вовлечено:'}{' '}
                                 <span className="text-sky-300 font-semibold">
                                   {row.retainedUsers} ({retPct}%)
                                 </span>
@@ -1101,7 +1101,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono-num truncate">
                           {p.usedCount}/{p.maxUses} {isEn ? 'used' : 'исп.'}
-                          {p.note ? ` · ${p.note}` : ''}
+                          {p.note ? ` | ${p.note}` : ''}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1251,7 +1251,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           </div>
                           <div className="text-[10px] text-slate-400 font-mono-num truncate">
                             ID {p.id}
-                            {p.username ? ` · @${p.username}` : ''} · 🖼️ {p.avatarsCount}/12
+                            {p.username ? ` | @${p.username}` : ''} | 🖼️ {p.avatarsCount}/12
                           </div>
                         </div>
                       </div>
@@ -1280,7 +1280,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </span>
                   {activePlayer && (
                     <span className="text-slate-400">
-                      🖼️ {activePlayer.avatarsCount}/12 · 🎨 {activePlayer.cosmeticsCount}
+                      🖼️ {activePlayer.avatarsCount}/12 | 🎨 {activePlayer.cosmeticsCount}
                     </span>
                   )}
                 </div>

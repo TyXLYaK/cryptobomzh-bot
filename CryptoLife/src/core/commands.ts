@@ -390,7 +390,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ? Math.min(-1, Math.round((item.stressGain - sb.foodStressRelief) * m.recoveryMult))
           : Math.max(0, Math.round(item.stressGain * sb.stressMult * m.stressGainMult));
       const displayCalm = -netStress;
-      const text = `${item.icon} ⚡ +${gainFocus} · 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`;
+      const text = `${item.icon} ⚡ +${gainFocus} | 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`;
       return {
         ok: true,
         sfx: 'consume',
@@ -595,8 +595,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'home_unlock',
         msg: {
-          ru: `${tier.icon} ${tier.ruTitle} · +${tier.seasonPtsReward} очк. сезона`,
-          en: `${tier.icon} ${tier.enTitle} · +${tier.seasonPtsReward} season pts`,
+          ru: `${tier.icon} ${tier.ruTitle} | +${tier.seasonPtsReward} очк. сезона`,
+          en: `${tier.icon} ${tier.enTitle} | +${tier.seasonPtsReward} season pts`,
         },
         state: {
           ...state,
@@ -704,8 +704,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'work',
         msg: {
-          ru: `Смена началась (${fmtShiftDur(durationSec, false)}) · +$${payout} по завершении`,
-          en: `Shift started (${fmtShiftDur(durationSec, true)}) · +$${payout} on finish`,
+          ru: `Смена началась (${fmtShiftDur(durationSec, false)}) | +$${payout} по завершении`,
+          en: `Shift started (${fmtShiftDur(durationSec, true)}) | +$${payout} on finish`,
         },
         state: {
           ...state,
@@ -779,8 +779,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         vaultNoteRu.push(`+${dep.storedStress}🧠`);
         vaultNoteEn.push(`+${dep.storedStress}🧠`);
       }
-      const vaultSuffixRu = vaultNoteRu.length > 0 ? ` · ${vaultNoteRu.join(' ')} на склад` : '';
-      const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
+      const vaultSuffixRu = vaultNoteRu.length > 0 ? ` | ${vaultNoteRu.join(' ')} на склад` : '';
+      const vaultSuffixEn = vaultNoteEn.length > 0 ? ` | ${vaultNoteEn.join(' ')} to Vault` : '';
       return {
         ok: true,
         sfx: allCompleted ? 'win' : 'reward',
@@ -834,19 +834,19 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         vaultNoteRu.push(`+${dep.storedStress}🧠`);
         vaultNoteEn.push(`+${dep.storedStress}🧠`);
       }
-      const vaultSuffixRu = vaultNoteRu.length > 0 ? ` · ${vaultNoteRu.join(' ')} на склад` : '';
-      const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
+      const vaultSuffixRu = vaultNoteRu.length > 0 ? ` | ${vaultNoteRu.join(' ')} на склад` : '';
+      const vaultSuffixEn = vaultNoteEn.length > 0 ? ` | ${vaultNoteEn.join(' ')} to Vault` : '';
       return {
         ok: true,
         sfx: allCompleted ? 'win' : 'reward',
         msg: allCompleted
           ? {
-              ru: `Недельный контракт закрыт полностью! +$${totalCash} · +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
-              en: `Weekly contract completed! +$${totalCash} · +${totalSeasonPts} season pts${vaultSuffixEn}`,
+              ru: `Недельный контракт закрыт полностью! +$${totalCash} | +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
+              en: `Weekly contract completed! +$${totalCash} | +${totalSeasonPts} season pts${vaultSuffixEn}`,
             }
           : {
-              ru: `Недельный контракт выполнен! +$${totalCash} · +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
-              en: `Weekly contract claimed! +$${totalCash} · +${totalSeasonPts} season pts${vaultSuffixEn}`,
+              ru: `Недельный контракт выполнен! +$${totalCash} | +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
+              en: `Weekly contract claimed! +$${totalCash} | +${totalSeasonPts} season pts${vaultSuffixEn}`,
             },
         state: {
           ...state,
@@ -937,8 +937,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'reward',
         msg: {
-          ru: `Пропуск · Уровень ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsRu.join(' · ')}${hasVaultStored ? ' (бусты на складе)' : ''}`,
-          en: `Pass Tier ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsEn.join(' · ')}${hasVaultStored ? ' (saved in Vault)' : ''}`,
+          ru: `Пропуск | Уровень ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsRu.join(' | ')}${hasVaultStored ? ' (бусты на складе)' : ''}`,
+          en: `Pass Tier ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsEn.join(' | ')}${hasVaultStored ? ' (saved in Vault)' : ''}`,
         },
         state: {
           ...state,
@@ -1068,8 +1068,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'reward',
         msg: {
-          ru: `Сезонный пропуск (${claimedCount}): ${partsRu.join(' · ')}${savedToVault ? ' → на склад' : ''}`,
-          en: `Season Pass (${claimedCount}): ${partsEn.join(' · ')}${savedToVault ? ' → to Vault' : ''}`,
+          ru: `Сезонный пропуск (${claimedCount}): ${partsRu.join(' | ')}${savedToVault ? ' → на склад' : ''}`,
+          en: `Season Pass (${claimedCount}): ${partsEn.join(' | ')}${savedToVault ? ' → to Vault' : ''}`,
         },
         state: {
           ...state,
@@ -2680,8 +2680,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const q = getReferralQualification(state, nw);
       if (!q.qualified) {
         return fail(state, 'locked', {
-          ru: `Нужна квалификация: ${q.tradesCurrent}/${q.tradesTarget} сделок · День ${q.dayCurrent}/${q.dayTarget} · $${q.netWorthCurrent}/$${q.netWorthTarget}`,
-          en: `Qualification required: ${q.tradesCurrent}/${q.tradesTarget} trades · Day ${q.dayCurrent}/${q.dayTarget} · $${q.netWorthCurrent}/$${q.netWorthTarget}`,
+          ru: `Нужна квалификация: ${q.tradesCurrent}/${q.tradesTarget} сделок | День ${q.dayCurrent}/${q.dayTarget} | $${q.netWorthCurrent}/$${q.netWorthTarget}`,
+          en: `Qualification required: ${q.tradesCurrent}/${q.tradesTarget} trades | Day ${q.dayCurrent}/${q.dayTarget} | $${q.netWorthCurrent}/$${q.netWorthTarget}`,
         });
       }
       return {
@@ -2785,8 +2785,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'reward',
         msg: {
-          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (на склад)' : ''}`,
-          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (to Vault)' : ''}`,
+          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} | +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (на склад)' : ''}`,
+          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} | +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (to Vault)' : ''}`,
         },
         state: {
           ...state,
@@ -3149,8 +3149,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
 
       const msgText =
         pnlUsd >= 0
-          ? `$${pos.ticker} · x${sellMult.toFixed(2)} (+${formatUsd(pnlUsd)})`
-          : `$${pos.ticker} · x${sellMult.toFixed(2)} (-${formatUsd(Math.abs(pnlUsd))})`;
+          ? `$${pos.ticker} | x${sellMult.toFixed(2)} (+${formatUsd(pnlUsd)})`
+          : `$${pos.ticker} | x${sellMult.toFixed(2)} (-${formatUsd(Math.abs(pnlUsd))})`;
 
       return {
         ok: true,
@@ -3287,8 +3287,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'trade',
         msg: {
-          ru: `Опцион ${dirArrow} ${coin.name} (${cmd.durationSec}с · x${mult.toFixed(2)}): $${rawStake}`,
-          en: `Option ${dirArrow} ${coin.name} (${cmd.durationSec}s · x${mult.toFixed(2)}): $${rawStake}`,
+          ru: `Опцион ${dirArrow} ${coin.name} (${cmd.durationSec}с | x${mult.toFixed(2)}): $${rawStake}`,
+          en: `Option ${dirArrow} ${coin.name} (${cmd.durationSec}s | x${mult.toFixed(2)}): $${rawStake}`,
         },
         state: {
           ...state,
@@ -3582,8 +3582,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         nextSeasonPts = state.seasonBonusPoints + 25;
         nextRewards = prevRewards + 1;
         hotHandMsg = {
-          ru: `🔥 Горячая рука (${nextStreak} побед подряд): +15⚡ · +10🧠 на склад и +25 оч. сезона!`,
-          en: `🔥 Hot Hand (${nextStreak}-win streak): +15⚡ · +10🧠 to Vault & +25 season pts!`,
+          ru: `🔥 Горячая рука (${nextStreak} побед подряд): +15⚡ | +10🧠 на склад и +25 оч. сезона!`,
+          en: `🔥 Hot Hand (${nextStreak}-win streak): +15⚡ | +10🧠 to Vault & +25 season pts!`,
         };
       }
 
@@ -3779,8 +3779,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `🏆 Спринт закрыт! +$${reward.cash} · +${reward.vaultEnergy}⚡ · 🛡️ +${reward.liquidationShields} щит · +${reward.seasonPts} оч.`,
-          en: `🏆 Sprint cleared! +$${reward.cash} · +${reward.vaultEnergy}⚡ · 🛡️ +${reward.liquidationShields} shield · +${reward.seasonPts} pts`,
+          ru: `🏆 Спринт закрыт! +$${reward.cash} | +${reward.vaultEnergy}⚡ | 🛡️ +${reward.liquidationShields} щит | +${reward.seasonPts} оч.`,
+          en: `🏆 Sprint cleared! +$${reward.cash} | +${reward.vaultEnergy}⚡ | 🛡️ +${reward.liquidationShields} shield | +${reward.seasonPts} pts`,
         },
         state: {
           ...state,

@@ -155,8 +155,8 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
               </h3>
             </div>
             <div className="text-[11px] text-slate-400 font-mono-num truncate mt-0.5">
-              {isEn ? gameMeta.en : gameMeta.ru} · #{roomCode}
-              {roomTitle ? ` · ${roomTitle}` : ''}
+              {isEn ? gameMeta.en : gameMeta.ru} | #{roomCode}
+              {roomTitle ? ` | ${roomTitle}` : ''}
             </div>
           </div>
           <button
@@ -263,7 +263,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
                           <span className={f.isOnline ? 'text-emerald-400' : 'text-slate-500'}>
                             {f.isOnline ? (isEn ? 'Online' : 'Онлайн') : isEn ? 'Offline' : 'Офлайн'}
                           </span>
-                          {' · '}
+                          {' | '}
                           {f.seasonPoints.toLocaleString('en-US')} {isEn ? 'pts' : 'очк.'}
                         </div>
                       </div>

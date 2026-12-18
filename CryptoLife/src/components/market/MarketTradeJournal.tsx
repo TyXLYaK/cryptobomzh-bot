@@ -97,7 +97,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                         histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
-                      · WR {histStats.winRatePct}%
+                      | WR {histStats.winRatePct}%
                     </span>
                   ) : null}
                 </div>
@@ -164,7 +164,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                             }`}
                           >
                             {allJournalStats.spotStats.closedCount > 0
-                              ? `${allJournalStats.spotStats.winRatePct}% · ${
+                              ? `${allJournalStats.spotStats.winRatePct}% | ${
                                   allJournalStats.spotStats.totalPnl >= 0 ? '+' : ''
                                 }${formatUsd(allJournalStats.spotStats.totalPnl, 0)}`
                               : '—'}
@@ -180,7 +180,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                             }`}
                           >
                             {allJournalStats.futuresStats.closedCount > 0
-                              ? `${allJournalStats.futuresStats.winRatePct}% · ${
+                              ? `${allJournalStats.futuresStats.winRatePct}% | ${
                                   allJournalStats.futuresStats.totalPnl >= 0 ? '+' : ''
                                 }${formatUsd(allJournalStats.futuresStats.totalPnl, 0)}`
                               : '—'}
@@ -305,7 +305,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                           : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${formatCoinQty(entry.qty, entry.coinId)} ${entry.coinId}`}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        D{entry.day} · {entry.time} · @{formatUsdUnit(entry.price)}
+                        D{entry.day}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{entry.time} | @{formatUsdUnit(entry.price)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

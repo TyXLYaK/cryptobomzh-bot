@@ -28,6 +28,7 @@ import {
   Plus,
   FlaskConical,
   Trophy,
+  Settings,
 } from 'lucide-react';
 import {
   CLAN_LEVELS,
@@ -44,6 +45,7 @@ import {
 import { ConfirmDialog } from './ConfirmDialog';
 import { AvatarDisplay } from './AvatarDisplay';
 import { InfoNotePopover } from './InfoNotePopover';
+import { SwipeSheet } from './SwipeSheet';
 import { ClanBrowseView } from './clan/ClanBrowseView';
 import type {
   ClanResearchBranchId,
@@ -81,7 +83,7 @@ import {
   hasUnreadClanAnnouncement,
   markClanAnnouncementRead,
 } from '../utils/gameEngine';
-import { getClanUpgradeChips, STAT_CHIP_CLASS, STAT_TEXT_CLASS } from '../utils/statChips';
+import { getClanUpgradeChips, STAT_TEXT_CLASS } from '../utils/statChips';
 import { useClockMs } from '../utils/clockStore';
 
 interface ClanPanelProps {
@@ -125,9 +127,6 @@ interface ClanPanelProps {
   onUpdateClanRoleNames?: (labels: ClanRoleLabels) => Promise<boolean>;
   onDisbandClan?: (confirmTag: string) => Promise<boolean>;
 }
-
-const DONATE_PRESETS = [25, 50, 100, 250];
-const TIER_ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
 
 const ClanPanelInner: React.FC<ClanPanelProps> = ({
   state,
@@ -200,7 +199,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   const [recruitCooldownUntilMs, setRecruitCooldownUntilMs] = useState(0);
   const [recruitExpanded, setRecruitExpanded] = useState(false);
 
-  // Research & contracts state
+  // Treasury donate & research & contracts state
+  const [donateAmt, setDonateAmt] = useState(100);
   const [selectedBranch, setSelectedBranch] = useState<ClanResearchBranchId>('trading');
   const [boostsExpanded, setBoostsExpanded] = useState(false);
   const [confirmResetResearchOpen, setConfirmResetResearchOpen] = useState(false);
@@ -504,7 +504,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <div
               className={`w-11 h-11 rounded-xl border flex items-center justify-center text-2xl shrink-0 ${
                 inClan
-                  ? 'bg-sky-500/10 border-sky-400/35'
+                  ? 'bg-emerald-500/10 border-emerald-400/30'
                   : 'bg-slate-900 border-slate-800'
               }`}
             >
@@ -524,14 +524,12 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
               <div className="mt-0.5 text-[11px] text-slate-400 truncate">
                 {inClan ? (
                   <>
-                    <span className="text-sky-300 font-semibold font-mono-num">
+                    <span className="text-emerald-300 font-semibold font-mono-num">
                       Lv.{clanLv.current.level}/{CLAN_LEVELS.length}
                     </span>
-                    <span className="mx-1 text-slate-600" aria-hidden="true">·</span>
-                    <span>{isEn ? clanLv.current.enTitle : clanLv.current.ruTitle}</span>
-                    <span className="mx-1 text-slate-600" aria-hidden="true">·</span>
-                    <span className="text-slate-200 font-medium">
-                      {myRoleIcon} {isEn ? clanRole.en : clanRole.ru}
+                    <span className="mx-1.5 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                    <span className="text-slate-300 font-medium">
+                      {isEn ? clanRole.en : clanRole.ru}
                     </span>
                   </>
                 ) : isOnCooldown ? (
@@ -541,8 +539,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                 ) : (
                   <span>
                     {isEn
-                      ? 'Free agent · Join a clan or found yours'
-                      : 'Без клана · Вступи в клан или создай свой'}
+                      ? 'Free agent | Join a clan or found yours'
+                      : 'Без клана | Вступи в клан или создай свой'}
                   </span>
                 )}
               </div>
@@ -550,17 +548,28 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
           </div>
 
           {inClan && (
-            <button
-              type="button"
-              onClick={onOpenClanChat}
-              className="relative min-h-[40px] px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-100 text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-indigo-300" />
-              <span>{t.openClanChatBtn}</span>
-              {state.unreadClanChat && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-              )}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenClanChat}
+                className="relative min-h-[38px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-emerald-300" />
+                <span>{t.openClanChatBtn}</span>
+                {state.unreadClanChat && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setManageExpanded(true)}
+                aria-label={isEn ? 'Clan Management' : 'Управление кланом'}
+                title={isEn ? 'Clan Management' : 'Управление кланом'}
+                className="min-h-[38px] w-9 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition active:scale-95"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
 
@@ -600,24 +609,24 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
         )}
       </div>
 
-      {/* 2. CLEAN SEGMENTED SUBTAB BAR */}
+      {/* 2. CLEAN UNDERLINE SUBTAB BAR */}
       <div
         className={`grid ${
           inClan ? 'grid-cols-5' : 'grid-cols-2'
-        } gap-1 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90`}
+        } border-b border-slate-800/90 bg-[#0a0f1c]/70 rounded-t-xl`}
       >
         {inClan ? (
           <>
             <button
               type="button"
               onClick={() => onSetClanView('hq')}
-              className={`relative min-h-[44px] px-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative min-h-[44px] px-1 rounded-t-xl transition flex flex-col items-center justify-center gap-0.5 ${
                 clanView === 'hq'
-                  ? 'bg-slate-800/95 text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Shield className="w-4 h-4 shrink-0" />
+              <Shield className={`w-4 h-4 shrink-0 ${clanView === 'hq' ? 'text-emerald-400' : ''}`} />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'HQ' : 'Штаб'}
               </span>
@@ -631,13 +640,13 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <button
               type="button"
               onClick={() => onSetClanView('research')}
-              className={`min-h-[44px] px-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative min-h-[44px] px-1 rounded-t-xl transition flex flex-col items-center justify-center gap-0.5 ${
                 clanView === 'research'
-                  ? 'bg-slate-800/95 text-emerald-300'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <FlaskConical className="w-4 h-4 shrink-0" />
+              <FlaskConical className={`w-4 h-4 shrink-0 ${clanView === 'research' ? 'text-emerald-400' : ''}`} />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Tech' : 'Наука'}
               </span>
@@ -645,13 +654,13 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <button
               type="button"
               onClick={() => onSetClanView('roster')}
-              className={`min-h-[44px] px-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative min-h-[44px] px-1 rounded-t-xl transition flex flex-col items-center justify-center gap-0.5 ${
                 clanView === 'roster'
-                  ? 'bg-slate-800/95 text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Users className="w-4 h-4 shrink-0" />
+              <Users className={`w-4 h-4 shrink-0 ${clanView === 'roster' ? 'text-emerald-400' : ''}`} />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Roster' : 'Состав'}
               </span>
@@ -659,13 +668,13 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <button
               type="button"
               onClick={() => onSetClanView('war')}
-              className={`min-h-[44px] px-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative min-h-[44px] px-1 rounded-t-xl transition flex flex-col items-center justify-center gap-0.5 ${
                 clanView === 'war'
-                  ? 'bg-slate-800/95 text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Swords className="w-4 h-4 shrink-0" />
+              <Swords className={`w-4 h-4 shrink-0 ${clanView === 'war' ? 'text-emerald-400' : ''}`} />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Wars' : 'Битвы'}
               </span>
@@ -673,13 +682,13 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <button
               type="button"
               onClick={() => onSetClanView('browse')}
-              className={`min-h-[44px] px-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative min-h-[44px] px-1 rounded-t-xl transition flex flex-col items-center justify-center gap-0.5 ${
                 clanView === 'browse'
-                  ? 'bg-slate-800/95 text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Trophy className="w-4 h-4 shrink-0" />
+              <Trophy className={`w-4 h-4 shrink-0 ${clanView === 'browse' ? 'text-emerald-400' : ''}`} />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Clans' : 'Кланы'}
               </span>
@@ -690,25 +699,25 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <button
               type="button"
               onClick={() => onSetClanView('browse')}
-              className={`min-h-[44px] px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+              className={`relative min-h-[44px] px-3 rounded-t-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
                 clanView === 'browse'
-                  ? 'bg-slate-800/95 text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-3 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Trophy className="w-4 h-4 shrink-0 text-amber-300" />
+              <Trophy className={`w-4 h-4 shrink-0 ${clanView === 'browse' ? 'text-amber-300' : ''}`} />
               <span>{isEn ? 'Clan Directory' : 'Каталог кланов'}</span>
             </button>
             <button
               type="button"
               onClick={() => onSetClanView('war')}
-              className={`min-h-[44px] px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+              className={`relative min-h-[44px] px-3 rounded-t-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
                 clanView === 'war'
-                  ? 'bg-slate-800/95 text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-3 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Swords className="w-4 h-4 shrink-0 text-rose-300" />
+              <Swords className={`w-4 h-4 shrink-0 ${clanView === 'war' ? 'text-rose-300' : ''}`} />
               <span>{isEn ? 'Daily Tournament' : 'Турнир дня'}</span>
             </button>
           </>
@@ -727,7 +736,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-amber-200 truncate">
                 {isEn ? 'New Announcement' : 'Новое объявление'}
-                {announcementBy ? ` · ${announcementBy}` : ''}
+                {announcementBy ? ` | ${announcementBy}` : ''}
               </div>
               <p className="text-xs text-amber-50 truncate">{currentAnnouncement}</p>
             </div>
@@ -761,7 +770,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                         [{inv.clanTag}] {inv.clanName}
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">
-                        {isEn ? 'From' : 'От'} <strong className="text-slate-200">{inv.inviterNick}</strong> ·{' '}
+                        {isEn ? 'From' : 'От'} <strong className="text-slate-200">{inv.inviterNick}</strong> |{' '}
                         {inv.members} {isEn ? 'members' : 'уч.'}
                       </div>
                     </div>
@@ -813,16 +822,31 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
             {/* LEFT COLUMN: INFO, DONATE, TECH SHORTCUT & MANAGEMENT */}
             <div className="lg:col-span-6 space-y-3">
-              {/* Surface A: Motto + Announcement + Quick Donate + Tech Shortcut (Hairline-divided) */}
-              <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-                {/* 1. Motto + Announcement */}
+              {/* Card 1: Motto + Announcement (standalone clean surface) */}
+              <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                      <Shield className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="text-[13px] font-bold text-sky-200 tracking-tight truncate">
+                      {isEn ? 'Clan Motto' : 'Девиз клана'}
+                    </span>
+                  </div>
+                  {myRoleDef.canEditMotto && onUpdateClanMotto && !editingMotto && (
+                    <button
+                      type="button"
+                      onClick={handleStartEditMotto}
+                      title={isEn ? 'Edit motto' : 'Изменить девиз'}
+                      className="h-7 w-7 rounded-lg text-sky-200/80 hover:text-white hover:bg-sky-500/15 flex items-center justify-center shrink-0 transition"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
                 <div className="px-3.5 py-3 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                        {isEn ? 'Clan Motto' : 'Девиз клана'}
-                      </div>
-                      {editingMotto ? (
+                  <div className="min-w-0">
+                    {editingMotto ? (
                         <div className="mt-1.5 space-y-2">
                           <input
                             type="text"
@@ -855,22 +879,10 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <p className="mt-0.5 text-xs text-slate-200 leading-relaxed break-words">
+                        <p className="text-xs text-slate-200 leading-relaxed break-words">
                           {isEn ? mySyndicate.enMotto : mySyndicate.ruMotto}
                         </p>
                       )}
-                    </div>
-
-                    {myRoleDef.canEditMotto && onUpdateClanMotto && !editingMotto && (
-                      <button
-                        type="button"
-                        onClick={handleStartEditMotto}
-                        title={isEn ? 'Edit motto' : 'Изменить девиз'}
-                        className="min-h-[34px] min-w-[34px] rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 flex items-center justify-center shrink-0 transition"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    )}
                   </div>
 
                   {/* Announcement: shown cleanly ONLY if active, unread, editing, or leader quick-add */}
@@ -939,7 +951,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             <Megaphone className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">
                               {isEn ? 'Announcement' : 'Объявление'}
-                              {announcementBy ? ` · ${announcementBy}` : ''}
+                              {announcementBy ? ` | ${announcementBy}` : ''}
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -983,130 +995,133 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                     )
                   )}
                 </div>
+              </div>
 
-                {/* 2. Treasury Donate Strip */}
-                <div className="px-3.5 py-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span>{t.clanDonateTitle}</span>
+              {/* Card 2: Treasury Donate (standalone clean card) */}
+              <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                      <Coins className="w-3.5 h-3.5" />
                     </span>
-                    <span className="text-[11px] font-mono-num text-slate-400">
-                      {t.clanContribLabel}:{' '}
-                      <strong className="text-amber-300">{formatUsd(state.clanContribTotal, 0)}</strong>
+                    <span className="text-[13px] font-bold text-amber-200 tracking-tight truncate">
+                      {t.clanDonateTitle}
                     </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {DONATE_PRESETS.map((amt) => {
-                      const xpGain = Math.max(5, Math.round(amt * 0.6));
-                      const canAfford = state.balance >= amt;
-                      return (
-                        <button
-                          key={amt}
-                          type="button"
-                          disabled={!canAfford}
-                          onClick={() => onContributeClan(amt)}
-                          className={`min-h-[44px] px-1 rounded-xl border flex flex-col items-center justify-center leading-tight transition ${
-                            canAfford
-                              ? 'bg-[#070a12] hover:bg-amber-500/15 border-slate-800 hover:border-amber-400/50 text-white active:scale-95'
-                              : 'bg-[#070a12] border-slate-800/60 text-slate-500 opacity-50 cursor-not-allowed'
-                          }`}
-                        >
-                          <span className="text-xs font-extrabold font-mono-num">${amt}</span>
-                          <span className="text-[10px] font-mono-num text-sky-300">+{xpGain} XP</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  </span>
+                  <span className="text-[11px] font-mono-num text-amber-200/75 shrink-0">
+                    {t.clanContribLabel}:{' '}
+                    <strong className="text-amber-100">{formatUsd(state.clanContribTotal, 0)}</strong>
+                  </span>
                 </div>
+                <div className="p-3.5 space-y-2.5">
+                  {(() => {
+                    const clampedDonate = Math.min(5000, Math.max(25, Math.round(donateAmt / 25) * 25));
+                    const xpGain = Math.max(5, Math.round(clampedDonate * 0.6));
+                    const canAfford = state.balance >= clampedDonate;
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-black text-amber-200">
+                              ${clampedDonate.toLocaleString('en-US')}
+                            </span>
+                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                            <span className="text-[11px] font-bold text-emerald-300">+{xpGain} XP</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 shrink-0">$25 — $5,000</span>
+                        </div>
 
-                {/* 3. Research Tree Quick Row with 5 Branch Icons */}
-                <div className="px-3.5 py-3 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => onSetClanView('research')}
-                    className="w-full flex items-center justify-between gap-2 text-left group"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span className="text-xs font-bold text-white truncate">
-                        {isEn ? 'Clan Research Tree' : 'Древо науки клана'}
-                      </span>
-                      <span className="text-[11px] font-mono-num font-bold text-emerald-300 shrink-0">
-                        {boughtUpgradesCount}/{CLAN_MAX_RESEARCH_NODES}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-semibold text-emerald-300 group-hover:text-emerald-200 flex items-center gap-0.5 shrink-0">
-                      <span>{isEn ? 'Open' : 'Открыть'}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
-                  </button>
-
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {CLAN_RESEARCH_BRANCHES.map((b) => {
-                      const count = CLAN_UPGRADES.filter(
-                        (u) => u.branch === b.id && Boolean(state.clanUpgrades[u.id])
-                      ).length;
-                      const maxed = count >= 5;
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedBranch(b.id);
-                            onSetClanView('research');
-                          }}
-                          title={isEn ? b.enName : b.ruName}
-                          className={`min-h-[42px] rounded-xl border flex flex-col items-center justify-center leading-tight transition ${
-                            maxed
-                              ? 'bg-emerald-950/35 border-emerald-400/50 text-emerald-200'
-                              : count > 0
-                                ? 'bg-[#070a12] border-sky-500/40 text-sky-200 hover:border-sky-400'
-                                : 'bg-[#070a12] border-slate-800/80 text-slate-400 hover:border-slate-700'
-                          }`}
-                        >
-                          <span className="text-sm leading-none">{b.icon}</span>
-                          <span className="text-[9.5px] font-mono-num font-bold mt-0.5">{count}/5</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="range"
+                            min={25}
+                            max={5000}
+                            step={25}
+                            value={clampedDonate}
+                            onChange={(e) => setDonateAmt(Number(e.target.value))}
+                            aria-label={t.clanDonateTitle}
+                            className="flex-1 min-w-0 h-2 accent-amber-400 cursor-pointer"
+                          />
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => onContributeClan(clampedDonate)}
+                            className={`h-10 px-4 rounded-xl border text-xs font-extrabold shrink-0 transition whitespace-nowrap ${
+                              canAfford
+                                ? 'bg-amber-500 hover:bg-amber-400 border-amber-300/60 text-slate-950 shadow-[0_3px_12px_rgba(245,158,11,0.22)] active:scale-95'
+                                : 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed opacity-60'
+                            }`}
+                          >
+                            {isEn ? 'Donate' : 'Внести'}
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
-              {/* Surface C: Clan Management, Recruitment, Roles & Exit (Single clean drawer card) */}
-              <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setManageExpanded((v) => !v)}
-                  className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.02] transition"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Crown className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span className="text-xs font-bold text-white truncate">
-                      {canManageResearch
-                        ? isEn
-                          ? 'Clan Management & Recruitment'
-                          : 'Управление кланом и набор'
-                        : isEn
-                          ? 'Clan Roles & Exit'
-                          : 'Роли в клане и выход'}
-                    </span>
+              {/* Card 3: Compact Research Tree Link (keeps HQ uncluttered; branches live in Tech tab) */}
+              <button
+                type="button"
+                onClick={() => onSetClanView('research')}
+                className="w-full rounded-2xl bg-[#0c101b] hover:bg-[#111828] border border-slate-800/90 px-3.5 py-3 flex items-center justify-between gap-2 text-left group transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
+                    <FlaskConical className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-bold text-slate-100 tracking-tight truncate">
+                      {isEn ? 'Clan Research Tree' : 'Древо науки клана'}
+                    </div>
+                    <div className="text-[11px] font-mono-num text-slate-400">
+                      {isEn ? 'Researched:' : 'Изучено:'}{' '}
+                      <span className="text-indigo-300 font-semibold">
+                        {boughtUpgradesCount}/{CLAN_MAX_RESEARCH_NODES}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs tracking-wider text-slate-300">
-                      {CLAN_ROLES.map((r) => getClanRoleIcon(r.id, roleLabels)).join(' ')}
-                    </span>
-                    {manageExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-slate-400" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-slate-400" />
-                    )}
-                  </div>
-                </button>
+                </div>
+                <span className="text-xs font-semibold text-slate-400 group-hover:text-indigo-200 flex items-center gap-1 shrink-0 transition">
+                  <span>{isEn ? 'Open' : 'Открыть'}</span>
+                  <ChevronRight className="w-4 h-4" />
+                </span>
+              </button>
 
-                {manageExpanded && (
-                  <div className="divide-y divide-slate-800/70 bg-[#080c15]">
+              {/* Surface C moved to clean SwipeSheet drawer triggered by ⚙️ button in Clan Hero Header */}
+              {manageExpanded && (
+                <div
+                  onClick={(e) => e.target === e.currentTarget && setManageExpanded(false)}
+                  className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                >
+                  <SwipeSheet
+                    onClose={() => setManageExpanded(false)}
+                    className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+                  >
+                    <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span className="text-sm font-extrabold text-white truncate">
+                          {canManageResearch
+                            ? isEn
+                              ? 'Clan Management'
+                              : 'Управление кланом'
+                            : isEn
+                              ? 'Clan Roles & Exit'
+                              : 'Роли и выход'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setManageExpanded(false)}
+                        className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+                        aria-label={isEn ? 'Close' : 'Закрыть'}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="overflow-y-auto divide-y divide-slate-800/70 bg-[#080c15]">
                     {/* Global Recruitment Row */}
                     {canManageResearch && onSendGlobalClanRecruitment && (
                       <div className="px-3.5 py-3 space-y-2">
@@ -1313,8 +1328,6 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                         </div>
                       )}
                     </div>
-                  </div>
-                )}
 
                 {/* Leave Clan Row */}
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
@@ -1325,8 +1338,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                     <div className="text-[11px] text-slate-400 font-mono-num">
                       {myRoleId === 'leader'
                         ? isEn
-                          ? '👑 → Deputy · 24h cooldown'
-                          : '👑 → Заму · кд 24ч'
+                          ? '👑 → Deputy | 24h cooldown'
+                          : '👑 → Заму | кд 24ч'
                         : isEn
                           ? '24h cooldown before rejoining'
                           : 'Ожидание 24ч перед вступлением'}
@@ -1356,6 +1369,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setManageExpanded(false);
                         setDisbandTagInput('');
                         setDisbandModalOpen(true);
                       }}
@@ -1366,28 +1380,34 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                     </button>
                   </div>
                 )}
-              </div>
+                    </div>
+                  </SwipeSheet>
+                </div>
+              )}
             </div>
 
-            {/* RIGHT COLUMN: SHARED WEEKLY CLAN CONTRACTS (Hairline Ledger) */}
+            {/* RIGHT COLUMN: SHARED WEEKLY CLAN CONTRACTS (Restrained Header + Distinct Contract Rows) */}
             <div className="lg:col-span-6">
-              <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-                <div className="px-3.5 py-3 flex items-center justify-between gap-2">
+              <div className="rounded-2xl bg-[#0a0e18] border border-slate-800/90 overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Swords className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span className="font-bold text-xs text-white truncate">
+                    <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                      <Swords className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="text-[13px] font-bold text-emerald-200 tracking-tight truncate">
                       {isEn ? 'Weekly Contracts' : 'Контракты недели'}
                     </span>
-                    <span className="text-xs font-mono-num font-bold text-amber-300 shrink-0">
+                    <span className="text-[11px] font-mono-num font-semibold text-emerald-300/80 shrink-0">
                       {doneContractsCount}/{CLAN_WEEKLY_CONTRACTS.length}
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono-num text-slate-400 flex items-center gap-1 whitespace-nowrap shrink-0">
-                    <Clock className="w-3 h-3 text-slate-500" />
+                  <span className="text-[11px] font-mono-num text-emerald-200/75 flex items-center gap-1 whitespace-nowrap shrink-0">
+                    <Clock className="w-3 h-3 text-emerald-300/80" />
                     {weekResetLabel}
                   </span>
                 </div>
 
+                <div className="divide-y divide-slate-800/70">
                 {CLAN_WEEKLY_CONTRACTS.map((def) => {
                   const rawVal = Number(wc[def.metric] || 0);
                   const val = def.metric === 'treasuryUsd' ? Math.round(rawVal) : Math.floor(rawVal);
@@ -1410,26 +1430,23 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                           ? 'Counts online wins by clan members in Mafia, Battleship, and Crypto Racing in the Games tab.'
                           : 'Считаются победы соклановцев в онлайн-Мафии, Морском бое и Крипто-Гонках во вкладке «Игры».'
                         : isEn
-                          ? 'Counts all cash donations made by clan members to the Clan Treasury ($25–$250 buttons in HQ) this week.'
-                          : 'Считаются любые пополнения казны клана участниками (кнопки $25–$250 в Штабе) за текущую неделю.';
+                          ? 'Counts all cash donations made by clan members to the Clan Treasury ($25–$5,000 slider in HQ) this week.'
+                          : 'Считаются любые пополнения казны клана участниками (ползунок $25–$5,000 в Штабе) за текущую неделю.';
 
                   return (
                     <div
                       key={def.id}
-                      className={`px-3.5 py-3 space-y-2 ${
+                      className={`px-3.5 py-3.5 space-y-2.5 ${
                         completed && !claimed ? 'bg-amber-500/[0.04]' : ''
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <span className="text-base leading-none mt-0.5 shrink-0">{def.icon}</span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-white leading-snug">
-                              {isEn ? def.enTitle : def.ruTitle}
-                            </div>
-                            <div className="text-[11px] text-slate-400 leading-snug">
-                              {isEn ? def.enDesc : def.ruDesc}
-                            </div>
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-white leading-snug">
+                            {isEn ? def.enTitle : def.ruTitle}
+                          </div>
+                          <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                            {isEn ? def.enDesc : def.ruDesc}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1452,23 +1469,31 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                               ? 'bg-emerald-400'
                               : completed
                                 ? 'bg-amber-400'
-                                : 'bg-sky-400/80'
+                                : 'bg-emerald-400/70'
                           }`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-num text-slate-300">
-                          <span className="text-sky-300">+{def.clanXpReward} XP</span>
-                          <span className="text-amber-300">+${def.clanTreasuryReward}</span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-slate-400">
+                          <span className="text-amber-300 font-semibold">+${def.clanTreasuryReward}</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-slate-300">+{def.clanXpReward} XP</span>
                           {'memberVaultEnergy' in def && def.memberVaultEnergy ? (
-                            <span className="text-emerald-300">+{def.memberVaultEnergy}⚡</span>
+                            <>
+                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                              <span className="text-emerald-300">+{def.memberVaultEnergy}⚡</span>
+                            </>
                           ) : null}
                           {'memberVaultStress' in def && def.memberVaultStress ? (
-                            <span className="text-indigo-300">+{def.memberVaultStress}🧠</span>
+                            <>
+                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                              <span className="text-emerald-300">+{def.memberVaultStress}🧠</span>
+                            </>
                           ) : null}
-                          <span className="text-slate-300">+{def.memberSeasonPts}🏆</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-slate-300">+{def.memberSeasonPts} pts</span>
                         </div>
 
                         {claimed ? (
@@ -1501,6 +1526,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                     </div>
                   );
                 })}
+                </div>
               </div>
             </div>
           </div>
@@ -1517,8 +1543,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                 {isOnCooldown
                   ? `⏳ ${cooldownText}`
                   : isEn
-                    ? 'Tech · Treasury · Weekly Contracts'
-                    : 'Наука · Казна · Контракты недели'}
+                    ? 'Tech | Treasury | Weekly Contracts'
+                    : 'Наука | Казна | Контракты недели'}
               </p>
             </div>
             <button
@@ -1539,37 +1565,45 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
       {clanView === 'research' && inClan && (
         <div className="space-y-3">
           {/* Overview + Expandable Boosts Ledger */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-            <div className="px-3.5 py-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                    <span>🧬</span>
-                    <span>{isEn ? 'Clan Research Tree' : 'Древо науки клана'}</span>
-                    <span
-                      className={`font-mono-num ${
-                        researchLimitReached ? 'text-amber-300' : 'text-emerald-300'
-                      }`}
-                    >
-                      {boughtUpgradesCount}/{CLAN_MAX_RESEARCH_NODES}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
-                    {t.clanTreasuryLabel}:{' '}
-                    <strong className="text-emerald-400">{formatUsd(state.clanTreasury, 0)}</strong>
-                  </div>
-                </div>
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
+                  <FlaskConical className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-[13px] font-bold text-indigo-200 tracking-tight truncate">
+                  {isEn ? 'Clan Research Tree' : 'Древо науки клана'}
+                </span>
+                <span
+                  className={`text-[11px] font-mono-num font-semibold shrink-0 ${
+                    researchLimitReached ? 'text-amber-300' : 'text-indigo-300/85'
+                  }`}
+                >
+                  {boughtUpgradesCount}/{CLAN_MAX_RESEARCH_NODES}
+                </span>
+              </div>
 
-                {canManageResearch && boughtUpgradesCount > 0 && onResetClanResearch && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetResearchOpen(true)}
-                    className="min-h-[36px] px-3 rounded-xl bg-rose-950/35 hover:bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1.5 transition shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{isEn ? 'Reset' : 'Сброс'}</span>
-                  </button>
-                )}
+              {canManageResearch && boughtUpgradesCount > 0 && onResetClanResearch && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetResearchOpen(true)}
+                  className="h-7 px-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/35 text-rose-200 text-[11px] font-bold flex items-center gap-1 transition shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{isEn ? 'Reset' : 'Сброс'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="px-3.5 py-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num text-slate-400">
+                <span>
+                  {t.clanTreasuryLabel}:{' '}
+                  <strong className="text-amber-300">{formatUsd(state.clanTreasury, 0)}</strong>
+                </span>
+                <span className="text-emerald-300 font-semibold">
+                  +{researchSummary.totalWarPnlPct}% War PnL
+                </span>
               </div>
 
               <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
@@ -1577,7 +1611,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                   className={`h-full transition-all ${
                     researchLimitReached
                       ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                      : 'bg-gradient-to-r from-emerald-400 to-sky-400'
+                      : 'bg-gradient-to-r from-emerald-400 to-teal-300'
                   }`}
                   style={{
                     width: `${Math.min(100, Math.round((boughtUpgradesCount / CLAN_MAX_RESEARCH_NODES) * 100))}%`,
@@ -1586,20 +1620,17 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
               </div>
             </div>
 
-            {/* Clean Expandable Active Boosts Summary with Visual Icons */}
-            <div>
+            {/* Clean Expandable Active Boosts Summary */}
+            <div className="border-t border-slate-800/70">
               <button
                 type="button"
                 onClick={() => setBoostsExpanded((v) => !v)}
-                className="w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/[0.02] transition"
+                className="w-full min-h-[42px] px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/[0.02] transition"
               >
                 <div className="min-w-0 flex items-center gap-2">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="text-xs font-semibold text-slate-200 truncate">
                     {isEn ? 'Active Clan Boosts' : 'Активные бонусы клана'}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10.5px] font-mono-num text-emerald-300 font-bold shrink-0">
-                    ⚔️ +{researchSummary.totalWarPnlPct}% PnL
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-slate-400 shrink-0">
@@ -1619,11 +1650,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                       key={item.label}
                       className="flex items-center justify-between gap-2 py-1 border-b border-slate-800/40 last:border-b-0 text-[11px]"
                     >
-                      <span className="text-slate-300 truncate flex items-center gap-1.5">
-                        <span className="shrink-0">{item.icon}</span>
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      <span className={`font-mono-num font-bold shrink-0 ${STAT_TEXT_CLASS[item.tone]}`}>
+                      <span className="text-slate-300 truncate">{item.label}</span>
+                      <span className="font-mono-num font-bold shrink-0 text-emerald-300">
                         {item.value}
                       </span>
                     </div>
@@ -1633,8 +1661,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             </div>
           </div>
 
-          {/* 5 Branch Switcher */}
-          <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+          {/* 5 Branch Switcher (Recessed Borderless Tray) */}
+          <div className="grid grid-cols-5 gap-0.5 p-0.5 rounded-xl bg-[#070a12] ring-1 ring-slate-800/80">
             {CLAN_RESEARCH_BRANCHES.map((b) => {
               const count = CLAN_UPGRADES.filter(
                 (u) => u.branch === b.id && Boolean(state.clanUpgrades[u.id])
@@ -1646,19 +1674,19 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                   key={b.id}
                   type="button"
                   onClick={() => setSelectedBranch(b.id)}
-                  className={`min-h-[52px] px-1 rounded-xl text-center transition flex flex-col items-center justify-center gap-0.5 ${
+                  className={`min-h-[48px] px-1 rounded-lg text-center transition flex flex-col items-center justify-center gap-0.5 ${
                     isSelected
-                      ? 'bg-emerald-500/20 text-white border border-emerald-400/50'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 border border-transparent'
+                      ? 'bg-emerald-500/20 text-emerald-50 ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
                   }`}
                 >
-                  <span className="text-base leading-none">{b.icon}</span>
+                  <span className="text-sm leading-none">{b.icon}</span>
                   <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
                     {isEn ? b.enTab : b.ruTab}
                   </span>
                   <span
                     className={`text-[9.5px] font-mono-num font-bold leading-none ${
-                      isMaxed ? 'text-emerald-300' : count > 0 ? 'text-sky-300' : 'text-slate-500'
+                      isMaxed ? 'text-emerald-300' : isSelected ? 'text-emerald-200' : 'text-slate-500'
                     }`}
                   >
                     {count}/5
@@ -1668,15 +1696,15 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             })}
           </div>
 
-          {/* Selected Branch Nodes (Restored Icons, Badges & Clean Hierarchy) */}
+          {/* Selected Branch Nodes (Clean Hierarchy, No Boxed Pill Walls) */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-            <div className="px-3.5 py-3 flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-lg shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-sm shrink-0">
                   {activeBranchDef.icon}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-white truncate">
+                  <div className="text-[13px] font-bold text-emerald-200 tracking-tight truncate">
                     {isEn ? activeBranchDef.enName : activeBranchDef.ruName}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">
@@ -1689,7 +1717,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
               </span>
             </div>
 
-            {activeBranchNodes.map((upg, idx) => {
+            {activeBranchNodes.map((upg) => {
               const bought = Boolean(state.clanUpgrades[upg.id]);
               const prevBought = !upg.requiresId || Boolean(state.clanUpgrades[upg.requiresId]);
               const levelMet = clanLv.current.level >= upg.minLevel;
@@ -1703,10 +1731,13 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                 treasuryMet;
               const chips = getClanUpgradeChips(upg.id, state.lang);
 
+              const rawTitle = isEn ? upg.enName : upg.ruName;
+              const cleanTitle = rawTitle.replace(/\s+(I|II|III|IV|V)$/, '');
+
               return (
                 <div
                   key={upg.id}
-                  className={`px-3.5 py-3 space-y-2 ${
+                  className={`flex items-stretch ${
                     bought
                       ? 'bg-emerald-500/[0.04]'
                       : !prevBought
@@ -1714,71 +1745,69 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                         : ''
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="relative shrink-0">
-                        <div
-                          className={`w-9 h-9 rounded-xl border text-base flex items-center justify-center ${
-                            bought
-                              ? 'bg-emerald-500/15 border-emerald-400/50'
-                              : prevBought
-                                ? 'bg-sky-500/10 border-sky-400/40'
-                                : 'bg-slate-900 border-slate-800 grayscale opacity-70'
-                          }`}
-                        >
-                          {upg.icon}
-                        </div>
+                  <div
+                    className={`relative w-12 sm:w-14 shrink-0 flex items-center justify-center border-r ${
+                      bought
+                        ? 'bg-emerald-500/12 border-emerald-400/25'
+                        : prevBought
+                          ? 'bg-[#090d17]/75 border-slate-700/80'
+                          : 'bg-[#070a12] border-slate-800/80'
+                    }`}
+                  >
+                    <span className="text-xl leading-none">{upg.icon}</span>
+                    {bought && (
+                      <span className="absolute bottom-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500 border border-[#0c101b] text-slate-950 flex items-center justify-center">
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 px-3 sm:px-3.5 py-3 flex items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[13px] font-semibold text-white leading-snug">
+                          {cleanTitle}
+                        </span>
+                        <span className="text-slate-400/90 font-semibold select-none text-[11px]" aria-hidden="true">
+                          |
+                        </span>
                         <span
-                          className={`absolute -bottom-1 -right-1 px-1 min-w-[16px] h-4 rounded-md border text-[9px] font-mono-num font-extrabold flex items-center justify-center ${
-                            bought
-                              ? 'bg-emerald-500 text-slate-950 border-emerald-300'
-                              : prevBought
-                                ? 'bg-[#0c101b] text-sky-300 border-sky-400/50'
-                                : 'bg-slate-900 text-slate-500 border-slate-700'
+                          className={`text-[10.5px] font-mono-num shrink-0 ${
+                            levelMet ? 'text-slate-400' : 'text-amber-300 font-semibold'
                           }`}
                         >
-                          {bought ? '✓' : TIER_ROMAN[idx] || upg.tier}
+                          Lv.{upg.minLevel}+
                         </span>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-bold text-white leading-snug">
-                            {isEn ? upg.enName : upg.ruName}
-                          </span>
-                          <span
-                            className={`text-[10px] font-mono-num px-1.5 py-0.2 rounded shrink-0 ${
-                              levelMet
-                                ? 'bg-slate-900 text-slate-400 border border-slate-800'
-                                : 'bg-amber-950/50 text-amber-300 border border-amber-500/35'
-                            }`}
-                          >
-                            Lv.{upg.minLevel}+
-                          </span>
-                        </div>
-                        {!bought && (
-                          <div className="text-[10.5px] font-mono-num text-slate-400 mt-0.5">
-                            <span className={treasuryMet ? 'text-emerald-300 font-semibold' : 'text-slate-400'}>
-                              ${upg.costTreasury} {isEn ? 'treasury' : 'из казны'}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-slate-400 mt-1">
+                        {chips.map((chip, chipIdx) => (
+                          <React.Fragment key={chip.text}>
+                            {chipIdx > 0 && (
+                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">
+                                |
+                              </span>
+                            )}
+                            <span className={`font-semibold ${STAT_TEXT_CLASS[chip.tone]}`}>
+                              {chip.text}
                             </span>
-                          </div>
-                        )}
+                          </React.Fragment>
+                        ))}
                       </div>
                     </div>
 
                     {bought ? (
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300 flex items-center gap-1 shrink-0 whitespace-nowrap">
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Done' : 'Изучено'}</span>
+                      <span className="text-[11px] font-bold text-emerald-400 shrink-0 whitespace-nowrap">
+                        {isEn ? 'Done' : 'Изучено'}
                       </span>
                     ) : !prevBought ? (
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-500 flex items-center gap-1 shrink-0 whitespace-nowrap">
+                      <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 shrink-0 whitespace-nowrap">
                         <Lock className="w-3 h-3" />
                         <span>
-                          {isEn ? `Tier ${upg.tier - 1}` : `Ступ. ${TIER_ROMAN[idx - 1] || upg.tier - 1}`}
+                          {isEn ? `Tier ${upg.tier - 1}` : `Ступ. ${upg.tier - 1}`}
                         </span>
                       </span>
                     ) : researchLimitReached ? (
-                      <span className="px-2.5 py-1 rounded-lg bg-amber-950/35 border border-amber-500/35 text-[11px] font-mono-num font-bold text-amber-300 shrink-0 whitespace-nowrap">
+                      <span className="text-[11px] font-mono-num font-bold text-amber-300 shrink-0 whitespace-nowrap">
                         15/15 MAX
                       </span>
                     ) : !canManageResearch ? (
@@ -1788,36 +1817,24 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             ? 'Only Clan Leader and Deputies can research'
                             : 'Изучать могут глава и заместители'
                         }
-                        className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap"
+                        className="text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap"
                       >
-                        {isEn ? 'Leader/Dep' : 'Глава/Зам'}
+                        ${upg.costTreasury}
                       </span>
                     ) : (
                       <button
                         type="button"
                         disabled={!canResearch}
                         onClick={() => onBuyClanUpgrade(upg.id)}
-                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold font-mono-num shrink-0 transition whitespace-nowrap ${
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-bold font-mono-num shrink-0 transition whitespace-nowrap ${
                           canResearch
-                            ? 'bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 active:scale-95'
+                            ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 active:scale-95'
                             : 'bg-slate-900 border border-slate-800 text-slate-500 cursor-not-allowed'
                         }`}
                       >
                         {!levelMet ? `Lv.${upg.minLevel}` : `$${upg.costTreasury}`}
                       </button>
                     )}
-                  </div>
-
-                  {/* Restored Visual Stat Chips with Icons */}
-                  <div className="pl-11 flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num font-bold">
-                    {chips.map((chip) => (
-                      <span
-                        key={chip.text}
-                        className={`px-2 py-0.5 rounded-md border whitespace-nowrap ${STAT_CHIP_CLASS[chip.tone]}`}
-                      >
-                        {chip.text}
-                      </span>
-                    ))}
                   </div>
                 </div>
               );
@@ -1838,36 +1855,47 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                 <div className="text-slate-400 text-[10px]">
                   {getClanRoleLabel('leader', roleLabels, state.lang)}
                 </div>
-                <div className="font-bold text-amber-300 mt-0.5">
-                  {getClanRoleIcon('leader', roleLabels)} 1/1
-                </div>
+                <div className="font-bold text-amber-300 mt-0.5">1/1</div>
               </div>
               <div className="px-2 py-2.5">
                 <div className="text-slate-400 text-[10px]">
                   {getClanRoleLabel('deputy', roleLabels, state.lang)}
                 </div>
-                <div className={`font-bold mt-0.5 ${deputyCount >= deputyLimit ? 'text-amber-400' : 'text-sky-300'}`}>
-                  {getClanRoleIcon('deputy', roleLabels)} {deputyCount}/{deputyLimit}
+                <div className={`font-bold mt-0.5 ${deputyCount >= deputyLimit ? 'text-amber-300' : 'text-slate-200'}`}>
+                  {deputyCount}/{deputyLimit}
                 </div>
               </div>
               <div className="px-2 py-2.5">
                 <div className="text-slate-400 text-[10px]">
                   {getClanRoleLabel('officer', roleLabels, state.lang)}
                 </div>
-                <div className={`font-bold mt-0.5 ${officerCount >= officerLimit ? 'text-amber-400' : 'text-sky-300'}`}>
-                  {getClanRoleIcon('officer', roleLabels)} {officerCount}/{officerLimit}
+                <div className={`font-bold mt-0.5 ${officerCount >= officerLimit ? 'text-amber-300' : 'text-slate-200'}`}>
+                  {officerCount}/{officerLimit}
                 </div>
               </div>
               <div className="px-2 py-2.5">
                 <div className="text-slate-400 text-[10px]">{isEn ? 'Members' : 'Состав'}</div>
                 <div className="font-bold text-emerald-400 mt-0.5">
-                  👥 {clanRoster.length}/{maxMembers}
+                  {clanRoster.length}/{maxMembers}
                 </div>
               </div>
             </div>
 
-            {/* Clean Hairline Member Rows */}
+            {/* Clean Hairline Member Rows with Emerald Header */}
             <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
+              <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                    <Users className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="text-[13px] font-bold text-emerald-200 tracking-tight truncate">
+                    {isEn ? 'Clan Members' : 'Участники клана'}
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono-num font-semibold text-emerald-300/80 shrink-0">
+                  {clanRoster.length}/{maxMembers}
+                </span>
+              </div>
               {clanRoster.map((m) => {
                 const canInspect = Boolean(onInspectPlayer && (m.isPlayer || /^\d+$/.test(m.id)));
                 const targetRoleId: ClanRoleId = m.roleId || (m.isFounder ? 'leader' : 'member');
@@ -1941,7 +1969,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             {m.isPlayer && state.profileHidden && (
                               <EyeOff className="w-3 h-3 text-slate-400 shrink-0" />
                             )}
-                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                             <span className="text-[11px] text-sky-300 font-medium shrink-0">
                               {targetRoleIcon} {targetRoleLabel}
                             </span>
@@ -2092,85 +2120,91 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
         <div className="space-y-3">
           {/* Whale Wave Card */}
           <div
-            className={`rounded-2xl p-3.5 border space-y-3 ${
+            className={`rounded-2xl border overflow-hidden ${
               whale.isActive
-                ? 'bg-sky-950/30 border-sky-400/50'
+                ? 'bg-[#0c101b] border-sky-400/45'
                 : 'bg-[#0c101b] border-slate-800/90'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-2xl shrink-0">🐋</span>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-white leading-snug">{t.whalePanelTitle}</div>
-                  <div className="text-xs font-mono-num text-sky-300">
-                    {whale.isActive
-                      ? isEn
-                        ? `${whale.coinId} · Live · +10% PnL`
-                        : `${whale.coinId} · Активно · +10% PnL`
-                      : isEn
-                        ? `${whale.coinId} · 10 min`
-                        : `${whale.coinId} · 10 мин`}
-                  </div>
-                </div>
+            <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sm shrink-0">
+                  🐋
+                </span>
+                <span className="text-[13px] font-bold text-sky-200 tracking-tight truncate">
+                  {t.whalePanelTitle}
+                </span>
               </div>
-              <div className="text-right shrink-0">
-                <div className="text-[10px] text-slate-400">
-                  {whale.isActive
-                    ? isEn
-                      ? 'Ends in'
-                      : 'До конца'
-                    : isEn
-                      ? 'Starts in'
-                      : 'Старт через'}
-                </div>
-                <div className="text-base font-extrabold text-amber-300 font-mono-num">
-                  {formatMmSs(whale.secLeft)}
-                </div>
-              </div>
+              <span className="text-xs font-extrabold text-amber-300 font-mono-num shrink-0">
+                {formatMmSs(whale.secLeft)}
+              </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onJumpToWhale(whale.coinId)}
-              className="w-full min-h-[44px] rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-            >
-              <span>{isEn ? `Trade ${whale.coinId} Now` : `Открыть ${whale.coinId} на бирже`}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-mono-num font-bold text-white">
+                  {whale.coinId}{' '}
+                  <span className="text-slate-400 font-normal">
+                    | {whale.isActive
+                      ? isEn ? 'Live | +10% PnL' : 'Активно | +10% PnL'
+                      : isEn ? '10 min wave' : 'Волна 10 мин'}
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-400 shrink-0">
+                  {whale.isActive
+                    ? isEn ? 'Ends in' : 'До конца'
+                    : isEn ? 'Starts in' : 'Старт через'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onJumpToWhale(whale.coinId)}
+                className="w-full min-h-[42px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+              >
+                <span>{isEn ? `Trade ${whale.coinId} Now` : `Открыть ${whale.coinId} на бирже`}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Daily Standings Table */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-            <div className="px-3.5 py-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-white leading-snug">{t.dailyTournamentTitle}</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {inClan ? (
-                    <>
-                      {mySyndicate.icon} <strong className="text-amber-300">[{mySyndicate.tag}]</strong> ·{' '}
-                      {isEn ? 'Your PnL:' : 'Твой PnL:'}{' '}
-                      <strong className={state.dailyTournamentPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                        {state.dailyTournamentPnl >= 0 ? '+' : ''}
-                        {formatUsd(state.dailyTournamentPnl)}
-                      </strong>
-                    </>
-                  ) : (
-                    <span>
-                      {isEn
-                        ? 'Join or found a clan for daily prizes'
-                        : 'Вступи в клан или создай свой для участия в призах'}
-                    </span>
-                  )}
-                </div>
+            <div className="px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                  <Trophy className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-[13px] font-bold text-amber-200 tracking-tight truncate">
+                  {t.dailyTournamentTitle}
+                </span>
               </div>
-              <div className="text-right shrink-0 font-mono-num">
-                <div className="text-[10px] text-slate-400 flex items-center justify-end gap-1">
-                  <Clock className="w-3 h-3" />
-                  <span>{t.tournamentResetLabel}</span>
-                </div>
-                <div className="text-xs font-bold text-amber-300">{utcDaily.hhmmss}</div>
+              <div className="text-[11px] font-mono-num font-bold text-amber-300 flex items-center gap-1 shrink-0">
+                <Clock className="w-3 h-3 text-amber-300/80" />
+                <span>{utcDaily.hhmmss}</span>
               </div>
+            </div>
+
+            <div className="px-3.5 py-2 bg-[#080c15] text-[11px] text-slate-400 flex items-center justify-between gap-2">
+              {inClan ? (
+                <>
+                  <span className="truncate">
+                    <strong className="text-amber-300 font-mono-num">[{mySyndicate.tag}]</strong> |{' '}
+                    {isEn ? 'Your PnL:' : 'Твой PnL:'}{' '}
+                    <strong className={`font-mono-num ${state.dailyTournamentPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {state.dailyTournamentPnl >= 0 ? '+' : ''}
+                      {formatUsd(state.dailyTournamentPnl)}
+                    </strong>
+                  </span>
+                  <span className="text-[10.5px] text-slate-500 shrink-0">{t.tournamentResetLabel}</span>
+                </>
+              ) : (
+                <span>
+                  {isEn
+                    ? 'Join or found a clan for daily prizes'
+                    : 'Вступи в клан или создай свой для участия в призах'}
+                </span>
+              )}
             </div>
 
             {directoryClans.length === 0 ? (
@@ -2198,8 +2232,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono-num">
                           {syn.members} {isEn ? 'm.' : 'уч.'}
-                          {syn.onlineCount > 0 ? ` · ${syn.onlineCount} ${isEn ? 'online' : 'онлайн'}` : ''}
-                          {idx < 3 ? ` · 🏆 $${idx === 0 ? 120 : idx === 1 ? 75 : 40}` : ''}
+                          {syn.onlineCount > 0 ? ` | ${syn.onlineCount} ${isEn ? 'online' : 'онлайн'}` : ''}
+                          {idx < 3 ? ` | 🏆 $${idx === 0 ? 120 : idx === 1 ? 75 : 40}` : ''}
                         </div>
                       </div>
                     </div>

@@ -169,7 +169,7 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
                 {league.current.icon} {state.lang === 'en' ? league.current.enTitle : league.current.ruTitle}
               </span>
               <span className={`inline-flex items-center gap-1 font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-                <span>{syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} ·</span>
+                <span>{syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} |</span>
                 <MedalHudIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>{state.seasonMedals.length}</span>
               </span>

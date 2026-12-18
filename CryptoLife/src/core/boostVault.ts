@@ -34,8 +34,8 @@ export const BOOST_VAULT_TICKETS: readonly BoostVaultTicketDef[] = [
     icon: '👑',
     ruTitle: 'VIP-день (24ч)',
     enTitle: 'VIP Day (24h)',
-    ruEffect: 'VIP-статус · +20⚡/+10🧠 лимиты · ускор. реген',
-    enEffect: 'VIP badge · +20⚡/+10🧠 caps · faster regen',
+    ruEffect: 'VIP-статус | +20⚡/+10🧠 лимиты | ускор. реген',
+    enEffect: 'VIP badge | +20⚡/+10🧠 caps | faster regen',
     accent: 'amber',
   },
   {

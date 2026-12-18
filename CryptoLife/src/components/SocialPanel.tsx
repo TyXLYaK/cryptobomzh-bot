@@ -449,7 +449,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
           </div>
           <div className="text-[10px] font-mono-num text-slate-500 mt-0.5">
             {syn.members} {isEn ? 'mbr' : 'уч.'}
-            {syn.onlineCount > 0 ? ` · ${syn.onlineCount} online` : ''}
+            {syn.onlineCount > 0 ? ` | ${syn.onlineCount} online` : ''}
           </div>
         </div>
       </div>
@@ -483,47 +483,47 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
-      {/* 3-Tab Segmented Navigation: Рейтинг, Сезон, Медали */}
+      {/* 3-Tab Underline Navigation: Рейтинг, Сезон, Медали */}
       <div
-        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1"
+        className="grid grid-cols-3 border-b border-slate-800/90 bg-[#0a0f1c]/70 rounded-t-xl"
         data-tour="social-tabs"
       >
         <button
           type="button"
           onClick={() => onSetSubtab('top')}
-          className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+          className={`relative min-h-[42px] px-2 rounded-t-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
             state.socialSubtab === 'top'
-              ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
+              ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-amber-400'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Trophy className="w-3.5 h-3.5 shrink-0" />
+          <Trophy className={`w-3.5 h-3.5 shrink-0 ${state.socialSubtab === 'top' ? 'text-amber-400' : ''}`} />
           <span>{t.topTab}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSetSubtab('season')}
-          className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+          className={`relative min-h-[42px] px-2 rounded-t-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
             state.socialSubtab === 'season'
-              ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
+              ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-sky-400'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Award className="w-3.5 h-3.5 shrink-0" />
+          <Award className={`w-3.5 h-3.5 shrink-0 ${state.socialSubtab === 'season' ? 'text-sky-400' : ''}`} />
           <span>{t.seasonTab}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSetSubtab('medals')}
-          className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+          className={`relative min-h-[42px] px-2 rounded-t-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
             state.socialSubtab === 'medals'
-              ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
+              ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Medal className="w-3.5 h-3.5 shrink-0" />
+          <Medal className={`w-3.5 h-3.5 shrink-0 ${state.socialSubtab === 'medals' ? 'text-emerald-400' : ''}`} />
           <span>{t.medalsTab}</span>
         </button>
       </div>
@@ -535,9 +535,12 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
           className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3.5"
         >
           {/* Header + Season Context */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="-mx-3.5 -mt-3.5 px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 rounded-t-2xl flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="font-extrabold text-sm text-white">
+              <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                <Trophy className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-[13px] text-amber-200 tracking-tight truncate">
                 {topBoardMode === 'players'
                   ? isEn
                     ? 'Season Players'
@@ -551,36 +554,36 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                       : 'Топ кланов'}
               </span>
             </div>
-            <span className="text-[11px] text-amber-300/90 font-semibold font-mono-num flex items-center gap-1 shrink-0 whitespace-nowrap">
+            <span className="text-[11px] text-amber-300 font-bold font-mono-num flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Clock className="w-3 h-3" />
               {topBoardMode === 'all_time'
                 ? isEn
-                  ? `All Seasons · ${activeTotalPlayers}`
-                  : `Все сезоны · ${activeTotalPlayers}`
+                  ? `All Seasons | ${activeTotalPlayers}`
+                  : `Все сезоны | ${activeTotalPlayers}`
                 : isEn
-                  ? `Season #${seasonClock.seasonNumber} · ${seasonCountdownLabel}`
-                  : `Сезон #${seasonClock.seasonNumber} · ${seasonCountdownLabel}`}
+                  ? `Season #${seasonClock.seasonNumber} | ${seasonCountdownLabel}`
+                  : `Сезон #${seasonClock.seasonNumber} | ${seasonCountdownLabel}`}
             </span>
           </div>
 
-          {/* Season / All-Time / Clans Switcher */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+          {/* Season / All-Time / Clans Recessed Filter Tray */}
+          <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80">
             <button
               type="button"
               onClick={() => {
                 setTopBoardMode('players');
                 setShowFullPlayers(false);
               }}
-              className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[34px] px-1.5 rounded-md text-[11px] flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'players'
-                  ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
               }`}
             >
-              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <Crown className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'players' ? 'text-amber-300' : ''}`} />
               <span>{isEn ? 'Season' : 'Сезон'}</span>
               {playerSeasonRank > 0 && (
-                <span className="text-[10px] font-mono-num px-1 py-0.5 rounded bg-black/30 text-amber-200">
+                <span className={`text-[10px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'players' ? 'bg-amber-400/20 text-amber-100' : 'bg-black/30 text-amber-200/80'}`}>
                   #{playerSeasonRank}
                 </span>
               )}
@@ -592,16 +595,16 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 setTopBoardMode('all_time');
                 setShowFullPlayers(false);
               }}
-              className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[34px] px-1.5 rounded-md text-[11px] flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'all_time'
-                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
               }`}
             >
-              <Trophy className="w-3.5 h-3.5 shrink-0" />
+              <Trophy className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'all_time' ? 'text-emerald-300' : ''}`} />
               <span>{isEn ? 'All-Time' : 'Общий'}</span>
               {playerAllTimeRank > 0 && (
-                <span className="text-[10px] font-mono-num px-1 py-0.5 rounded bg-black/30 text-emerald-200">
+                <span className={`text-[10px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'all_time' ? 'bg-emerald-400/20 text-emerald-100' : 'bg-black/30 text-emerald-200/80'}`}>
                   #{playerAllTimeRank}
                 </span>
               )}
@@ -610,16 +613,16 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             <button
               type="button"
               onClick={() => setTopBoardMode('clans')}
-              className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[34px] px-1.5 rounded-md text-[11px] flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'clans'
-                  ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-sky-500/20 text-sky-50 font-bold ring-1 ring-sky-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
               }`}
             >
-              <Users className="w-3.5 h-3.5 shrink-0" />
+              <Users className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'clans' ? 'text-sky-300' : ''}`} />
               <span>{isEn ? 'Clans' : 'Кланы'}</span>
               {playerClanSeasonRank > 0 && (
-                <span className="text-[10px] font-mono-num px-1 py-0.5 rounded bg-black/30 text-sky-200">
+                <span className={`text-[10px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'clans' ? 'bg-sky-400/20 text-sky-100' : 'bg-black/30 text-sky-200/80'}`}>
                   #{playerClanSeasonRank}
                 </span>
               )}
@@ -817,7 +820,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                                 {isEn ? syn.enName : syn.ruName}
                               </div>
                               <div className="text-[10px] font-mono-num text-sky-300 truncate">
-                                [{syn.tag}] · {syn.members} {isEn ? 'mbr' : 'уч.'}
+                                [{syn.tag}] | {syn.members} {isEn ? 'mbr' : 'уч.'}
                               </div>
                             </div>
                             <div className="mt-1 text-[11px] font-extrabold font-mono-num text-sky-300 whitespace-nowrap">
@@ -984,11 +987,14 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
       {state.socialSubtab === 'season' && (
         <div className="space-y-3" data-tour="social-content">
           {/* 1. Clean Season Summary Card */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
-            {/* Title + Countdown */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-sm font-black text-white">
-                {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            {/* Tinted Header + Countdown */}
+            <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold text-sky-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                  <Trophy className="w-3.5 h-3.5" />
+                </span>
+                <span>{isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}</span>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold font-mono-num text-amber-300">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -998,79 +1004,81 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               </span>
             </div>
 
-            {/* 3-Column Hairline Metrics Strip (no nested boxes) */}
-            <div className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] py-2.5 text-center">
-              <div className="px-1.5 min-w-0">
-                <div className="text-[10px] text-slate-400">{isEn ? 'League' : 'Лига'}</div>
-                <div className="text-xs font-extrabold text-white truncate mt-0.5">
-                  {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
+            <div className="p-3.5 space-y-3">
+              {/* 3-Column Hairline Metrics Strip (no nested boxes) */}
+              <div className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] py-2.5 text-center">
+                <div className="px-1.5 min-w-0">
+                  <div className="text-[10px] text-slate-400">{isEn ? 'League' : 'Лига'}</div>
+                  <div className="text-xs font-extrabold text-white truncate mt-0.5">
+                    {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
+                  </div>
                 </div>
+                <div className="px-1.5 min-w-0 font-mono-num">
+                  <div className="text-[10px] text-slate-400">{isEn ? 'Points' : 'Очки'}</div>
+                  <div className="text-xs font-extrabold text-emerald-400 mt-0.5">
+                    {seasonPoints.toLocaleString('en-US')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTopBoardMode('players');
+                    onSetSubtab('top');
+                  }}
+                  className="px-1.5 min-w-0 font-mono-num hover:opacity-85 transition"
+                >
+                  <div className="text-[10px] text-slate-400">{isEn ? 'Rank' : 'Место'}</div>
+                  <div className={`text-xs font-extrabold mt-0.5 ${getRankTone(playerSeasonRank || 999)}`}>
+                    {playerSeasonRank > 0 ? `#${playerSeasonRank}` : '—'}
+                  </div>
+                </button>
               </div>
-              <div className="px-1.5 min-w-0 font-mono-num">
-                <div className="text-[10px] text-slate-400">{isEn ? 'Points' : 'Очки'}</div>
-                <div className="text-xs font-extrabold text-emerald-400 mt-0.5">
-                  {seasonPoints.toLocaleString('en-US')}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setTopBoardMode('players');
-                  onSetSubtab('top');
-                }}
-                className="px-1.5 min-w-0 font-mono-num hover:opacity-85 transition"
-              >
-                <div className="text-[10px] text-slate-400">{isEn ? 'Rank' : 'Место'}</div>
-                <div className={`text-xs font-extrabold mt-0.5 ${getRankTone(playerSeasonRank || 999)}`}>
-                  {playerSeasonRank > 0 ? `#${playerSeasonRank}` : '—'}
-                </div>
-              </button>
-            </div>
 
-            {/* Slim League Progress + Minimal Icon Track */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
-                <span className="text-slate-400">
-                  {league.next
-                    ? `${isEn ? 'Next' : 'До'} ${league.next.icon} ${isEn ? league.next.enTitle : league.next.ruTitle}`
-                    : 'MAX'}
-                </span>
-                <span className="text-slate-300 font-bold">
-                  {league.next ? `${seasonPoints.toLocaleString('en-US')} / ${league.next.minSeasonPoints}` : '100%'}
-                </span>
+              {/* Slim League Progress + Minimal Icon Track */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
+                  <span className="text-slate-400">
+                    {league.next
+                      ? `${isEn ? 'Next' : 'До'} ${league.next.icon} ${isEn ? league.next.enTitle : league.next.ruTitle}`
+                      : 'MAX'}
+                  </span>
+                  <span className="text-slate-300 font-bold">
+                    {league.next ? `${seasonPoints.toLocaleString('en-US')} / ${league.next.minSeasonPoints}` : '100%'}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all"
+                    style={{ width: `${league.progressPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-0.5 px-0.5">
+                  {LEAGUES.map((lg) => {
+                    const reached = seasonPoints >= lg.minSeasonPoints;
+                    return (
+                      <div
+                        key={lg.id}
+                        className={`flex items-center gap-1 text-[10px] font-mono-num ${
+                          reached ? 'text-amber-200 font-bold' : 'text-slate-600'
+                        }`}
+                      >
+                        <span className={reached ? '' : 'opacity-45 grayscale'}>{lg.icon}</span>
+                        <span>{lg.minSeasonPoints}</span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all"
-                  style={{ width: `${league.progressPct}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between pt-0.5 px-0.5">
-                {LEAGUES.map((lg) => {
-                  const reached = seasonPoints >= lg.minSeasonPoints;
-                  return (
-                    <div
-                      key={lg.id}
-                      className={`flex items-center gap-1 text-[10px] font-mono-num ${
-                        reached ? 'text-amber-200 font-bold' : 'text-slate-600'
-                      }`}
-                    >
-                      <span className={reached ? '' : 'opacity-45 grayscale'}>{lg.icon}</span>
-                      <span>{lg.minSeasonPoints}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
 
-            {/* Clean Inline League Reward Line */}
-            <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs">
-              <span className="text-slate-300 font-semibold">
-                🏅 {isEn ? 'League finish reward' : 'Приз твоей лиги'}
-              </span>
-              <span className="font-mono-num font-extrabold text-emerald-400">
-                +{formatUsd(league.current.endCashReward, 0)}
-              </span>
+              {/* Clean Inline League Reward Line */}
+              <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-300 font-semibold">
+                  {isEn ? 'League finish reward' : 'Приз твоей лиги'}
+                </span>
+                <span className="font-mono-num font-extrabold text-emerald-400">
+                  +{formatUsd(league.current.endCashReward, 0)}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -1118,8 +1126,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
                       {isEn
-                        ? `Tier ${reachedCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO ⭐' : 'Standard'}`
-                        : `Уровень ${reachedCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO ⭐' : 'Стандартный'}`}
+                        ? `Tier ${reachedCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO ⭐' : 'Standard'}`
+                        : `Уровень ${reachedCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO ⭐' : 'Стандартный'}`}
                     </div>
                   </div>
 
@@ -1145,20 +1153,22 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
           })()}
 
           {/* 2. Clean Top-10 Rewards Card */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-sm font-extrabold text-white">
-                <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[13px] font-bold text-indigo-200">
+                <span className="w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
+                  <Gift className="w-3.5 h-3.5" />
+                </span>
                 <span>{isEn ? 'Top-10 Rewards' : 'Призы Топ-10'}</span>
               </div>
 
-              <div className="inline-flex p-0.5 rounded-xl bg-[#070a12] border border-slate-800/90">
+              <div className="inline-flex gap-1 p-0.5 rounded-xl bg-[#070a12]">
                 <button
                   type="button"
                   onClick={() => setRewardBoardMode('players')}
-                  className={`h-8 px-3 rounded-lg text-[11px] font-bold transition ${
+                  className={`h-7 px-3 rounded-lg text-[11px] font-bold transition ${
                     rewardBoardMode === 'players'
-                      ? 'bg-amber-500/20 text-amber-100'
+                      ? 'bg-amber-500/20 text-amber-50 ring-1 ring-amber-400/60'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1167,9 +1177,9 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setRewardBoardMode('clans')}
-                  className={`h-8 px-3 rounded-lg text-[11px] font-bold transition ${
+                  className={`h-7 px-3 rounded-lg text-[11px] font-bold transition ${
                     rewardBoardMode === 'clans'
-                      ? 'bg-violet-500/20 text-violet-100'
+                      ? 'bg-indigo-500/25 text-indigo-50 ring-1 ring-indigo-400/65'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1178,8 +1188,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               </div>
             </div>
 
-            {/* Clean Spacious Tier Cards (1 tap opens live visual preview) */}
-            <div className="space-y-2">
+            {/* Clean Flat Hairline-Divided Rewards List (1 tap opens live visual preview) */}
+            <div className="divide-y divide-slate-800/75">
               {(rewardBoardMode === 'players'
                 ? SEASON_PERSONAL_TOP_REWARDS
                 : SEASON_CLAN_TOP_REWARDS
@@ -1194,77 +1204,64 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                     key={tier.id}
                     type="button"
                     onClick={() => openTierPreview(tier, rewardBoardMode)}
-                    className={`w-full text-left rounded-2xl border p-3 space-y-2.5 transition active:scale-[0.99] ${
+                    className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition active:bg-slate-900/90 ${
                       idx === 0
                         ? rewardBoardMode === 'players'
-                          ? 'bg-amber-950/20 hover:bg-amber-950/30 border-amber-400/45'
-                          : 'bg-violet-950/20 hover:bg-violet-950/30 border-violet-400/45'
-                        : 'bg-[#070a12] hover:bg-slate-900/70 border-slate-800/90'
+                          ? 'bg-amber-950/15 hover:bg-amber-950/25'
+                          : 'bg-violet-950/15 hover:bg-violet-950/25'
+                        : 'hover:bg-slate-900/50'
                     }`}
                   >
-                    {/* Tier Title + Cash/XP */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-lg leading-none shrink-0">{tier.icon}</span>
-                        <span className="text-xs font-extrabold text-white truncate">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-lg leading-none shrink-0">{tier.icon}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white truncate">
                           {isEn ? tier.enRankLabel : tier.ruRankLabel}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 font-mono-num">
-                        <span className="text-xs font-black text-emerald-400">
-                          +{formatUsd(tier.cashReward, 0)}
-                        </span>
-                        {tier.clanXpReward ? (
-                          <span className="text-[11px] font-bold text-sky-300">
-                            +{tier.clanXpReward} XP
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate mt-0.5">
+                          {primaryCos && (
+                            <span className={`font-semibold truncate ${primaryCos.accentTextClass}`}>
+                              {isEn ? primaryCos.enTitle : primaryCos.ruTitle}
+                            </span>
+                          )}
+                          {primaryCos && primaryFrame && (
+                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          )}
+                          {primaryFrame && (
+                            <span className="shrink-0">
+                              {isEn ? 'Chat frame' : 'Рамка чата'}
+                            </span>
+                          )}
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-amber-300/90 shrink-0">
+                            {isEn ? 'Medal' : 'Медаль'}
                           </span>
-                        ) : null}
-                        <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        </div>
                       </div>
                     </div>
 
-                    {/* Compact Visual Reward Strip (Avatar Frame + Chat Style + Medal) */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {primaryCos && (
-                        <div className="inline-flex items-center gap-1.5 pr-2.5 pl-1 py-1 rounded-xl bg-slate-900/90 border border-slate-800 min-w-0 max-w-full">
-                          <span
-                            className={`w-6 h-6 rounded-lg bg-slate-950 border overflow-hidden flex items-center justify-center shrink-0 ${primaryCos.ringClass}`}
-                          >
-                            <AvatarDisplay
-                              avatar={state.avatar}
-                              emojiClassName="text-xs"
-                              alt={playerName}
-                            />
-                          </span>
-                          <span className={`text-[11px] font-bold truncate ${primaryCos.accentTextClass}`}>
-                            {isEn ? primaryCos.enTitle : primaryCos.ruTitle}
-                          </span>
+                    <div className="flex items-center gap-2 shrink-0 font-mono-num tabular-nums">
+                      <div className="text-right">
+                        <div className="text-xs font-black text-emerald-400">
+                          +{formatUsd(tier.cashReward, 0)}
                         </div>
-                      )}
-
-                      {primaryFrame && (
-                        <div
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-[11px] font-bold ${primaryFrame.selfBubbleClass}`}
-                        >
-                          <span>{primaryFrame.badge || '💬'}</span>
-                          <span className="text-slate-100">{isEn ? 'Chat frame' : 'Чат'}</span>
-                        </div>
-                      )}
-
-                      <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] font-bold text-amber-200">
-                        <span>🏅</span>
-                        <span>{isEn ? 'Medal' : 'Медаль'}</span>
+                        {tier.clanXpReward ? (
+                          <div className="text-[11px] font-bold text-sky-300">
+                            +{tier.clanXpReward} XP
+                          </div>
+                        ) : null}
                       </div>
+                      <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     </div>
                   </button>
                 );
               })}
             </div>
 
-            <div className="text-[11px] text-slate-500 text-center">
+            <div className="px-3.5 py-2.5 border-t border-slate-800/75 text-[11px] text-slate-500 text-center">
               {isEn
-                ? 'Tap any tier to preview frames · Medals & frames stay forever.'
-                : 'Нажми на уровень, чтобы примерить рамку · Медали и рамки остаются навсегда.'}
+                ? 'Tap any row to preview | Medals & frames stay forever.'
+                : 'Нажми на строку для примерки | Медали и рамки остаются навсегда.'}
             </div>
           </div>
         </div>
@@ -1273,55 +1270,67 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
       {/* SUBTAB 3: MEDALS & COSMETICS */}
       {state.socialSubtab === 'medals' && (
         <div className="space-y-3" data-tour="social-content">
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-sm text-white">{t.eternalMedalsTitle}</div>
-              <span className="text-xs font-mono-num text-amber-300">{state.seasonMedals.length}</span>
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold text-amber-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
+                  <Medal className="w-3.5 h-3.5" />
+                </span>
+                <span>{t.eternalMedalsTitle}</span>
+              </div>
+              <span className="text-xs font-mono-num text-amber-300 font-semibold">{state.seasonMedals.length}</span>
             </div>
-            {state.seasonMedals.length === 0 ? (
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 text-xs text-slate-400 leading-relaxed">
-                {t.noMedalsYet}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {state.seasonMedals.map((medal) => (
-                  <div
-                    key={medal.id}
-                    className="rounded-xl bg-amber-950/20 border border-amber-500/35 p-3 flex items-center gap-3"
-                  >
+            <div className="p-3.5">
+              {state.seasonMedals.length === 0 ? (
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 text-xs text-slate-400 leading-relaxed">
+                  {t.noMedalsYet}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {state.seasonMedals.map((medal) => (
                     <div
-                      className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                        medal.rank === 1
-                          ? 'bg-gradient-to-br from-amber-400/25 to-yellow-700/20 border-amber-400/50 text-amber-300'
-                          : medal.rank <= 3
-                            ? 'bg-gradient-to-br from-slate-300/20 to-slate-700/20 border-slate-400/45 text-slate-200'
-                            : 'bg-gradient-to-br from-orange-500/20 to-amber-900/20 border-orange-400/40 text-orange-300'
-                      }`}
+                      key={medal.id}
+                      className="rounded-xl bg-amber-950/20 border border-amber-500/35 p-3 flex items-center gap-3"
                     >
-                      {medal.rank === 1 ? <Crown className="w-5 h-5" /> : <Medal className="w-5 h-5" />}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
-                        {isEn ? medal.enTitle : medal.ruTitle}
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                          medal.rank === 1
+                            ? 'bg-gradient-to-br from-amber-400/25 to-yellow-700/20 border-amber-400/50 text-amber-300'
+                            : medal.rank <= 3
+                              ? 'bg-gradient-to-br from-slate-300/20 to-slate-700/20 border-slate-400/45 text-slate-200'
+                              : 'bg-gradient-to-br from-orange-500/20 to-amber-900/20 border-orange-400/40 text-orange-300'
+                        }`}
+                      >
+                        {medal.rank === 1 ? <Crown className="w-5 h-5" /> : <Medal className="w-5 h-5" />}
                       </div>
-                      <div className="text-[11px] text-amber-200 font-mono-num">
-                        S{medal.season} · #{medal.rank} · {medal.points.toLocaleString('en-US')} pts
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {isEn ? medal.enTitle : medal.ruTitle}
+                        </div>
+                        <div className="text-[11px] text-amber-200 font-mono-num">
+                          S{medal.season} | #{medal.rank}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{medal.points.toLocaleString('en-US')} pts
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-sm text-white">{t.cosmeticsTitle}</div>
-              <span className="text-xs font-mono-num text-emerald-300">
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold text-emerald-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                  <Crown className="w-3.5 h-3.5" />
+                </span>
+                <span>{t.cosmeticsTitle}</span>
+              </div>
+              <span className="text-xs font-mono-num text-emerald-300 font-semibold">
                 {state.unlockedCosmetics.length}/{COSMETICS.length}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
               {COSMETICS.map((cos) => {
                 const unlocked = state.unlockedCosmetics.includes(cos.id);
                 const equipped = state.equippedCosmeticId === cos.id;
@@ -1396,14 +1405,19 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-sm text-white">{t.careerTiersTitle}</div>
-              <span className="text-xs font-mono-num text-emerald-300">
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold text-sky-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                  <Trophy className="w-3.5 h-3.5" />
+                </span>
+                <span>{t.careerTiersTitle}</span>
+              </div>
+              <span className="text-xs font-mono-num text-sky-300 font-semibold">
                 {state.claimedCareerTierIds.length}/{CAREER_TIERS.length}
               </span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            <div className="p-3.5 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
               {CAREER_TIERS.map((tier) => {
                 const reached = state.claimedCareerTierIds.includes(tier.id) || playerNetWorth >= tier.minNetWorth;
                 return (
@@ -1429,23 +1443,25 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             <button
               type="button"
               onClick={() => setShowAchievements((v) => !v)}
-              className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-800/35 transition"
+              className="w-full px-3.5 py-2.5 bg-indigo-500/[0.06] hover:bg-indigo-500/[0.1] flex items-center justify-between gap-2 text-left transition"
             >
-              <div className="font-bold text-sm text-white flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-amber-300" />
+              <div className="text-[13px] font-bold text-indigo-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
+                  <Award className="w-3.5 h-3.5" />
+                </span>
                 <span>{t.achTitle}</span>
-                <span className="text-xs font-mono-num text-slate-400">
-                  ({unlockedAchCount}/{ACHIEVEMENTS.length})
+                <span className="text-xs font-mono-num text-indigo-300/80">
+                  {unlockedAchCount}/{ACHIEVEMENTS.length}
                 </span>
               </div>
               {showAchievements ? (
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronDown className="w-4 h-4 text-indigo-300 shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-indigo-300 shrink-0" />
               )}
             </button>
             {showAchievements && (
-              <div className="p-3.5 pt-3 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="p-3.5 pt-3 border-t border-indigo-400/20 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {ACHIEVEMENTS.map((ach) => {
                   const done = Boolean(state.upgrades[`ach_${ach.id}`]);
                   return (
@@ -1543,11 +1559,11 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                       <div className="text-[11px] font-semibold text-amber-300 font-mono-num">
                         {board === 'players'
                           ? isEn
-                            ? `Players Top-10 · Season #${seasonClock.seasonNumber}`
-                            : `Личный Топ-10 · Сезон #${seasonClock.seasonNumber}`
+                            ? `Players Top-10 | Season #${seasonClock.seasonNumber}`
+                            : `Личный Топ-10 | Сезон #${seasonClock.seasonNumber}`
                           : isEn
-                            ? `Clans Top-10 · Season #${seasonClock.seasonNumber}`
-                            : `Кланы Топ-10 · Сезон #${seasonClock.seasonNumber}`}
+                            ? `Clans Top-10 | Season #${seasonClock.seasonNumber}`
+                            : `Кланы Топ-10 | Сезон #${seasonClock.seasonNumber}`}
                       </div>
                       <h3 className="text-base font-extrabold text-white mt-0.5">
                         {tier.icon} {isEn ? tier.enRankLabel : tier.ruRankLabel}
@@ -1587,7 +1603,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                           </button>
                         ) : (
                           <span className="text-[10px] font-semibold text-amber-300/85">
-                            {isEn ? 'Exclusive · Not for sale' : 'Эксклюзив · Нельзя купить'}
+                            {isEn ? 'Exclusive | Not for sale' : 'Эксклюзив | Нельзя купить'}
                           </span>
                         )}
                       </div>
@@ -1812,8 +1828,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold text-white truncate">{medalTitle}</div>
                         <div className="text-[11px] text-amber-200/90 font-mono-num">
-                          S{seasonClock.seasonNumber} · #{tier.minRank}
-                          {tier.maxRank > tier.minRank ? `–${tier.maxRank}` : ''} ·{' '}
+                          S{seasonClock.seasonNumber} | #{tier.minRank}
+                          {tier.maxRank > tier.minRank ? `–${tier.maxRank}` : ''} |{' '}
                           {isEn ? 'Forever in profile' : 'Навсегда в профиле'}
                         </div>
                       </div>

@@ -140,7 +140,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
                         : null,
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(' | ')}
                   </span>
                 ) : (
                   <span>

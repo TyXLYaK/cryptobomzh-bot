@@ -455,12 +455,12 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                       </div>
                       <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
                         <span className="text-emerald-300 whitespace-nowrap">+${Math.round(DAILY_ALL_COMPLETE_BONUS.cash * housingQuestMult)}</span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="inline-flex items-center gap-0.5 text-amber-300 whitespace-nowrap">
                           <span>+{DAILY_ALL_COMPLETE_BONUS.focus}</span>
                           <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="inline-flex items-center gap-0.5 text-sky-300 whitespace-nowrap">
                           <span>+{Math.abs(DAILY_ALL_COMPLETE_BONUS.stress)}</span>
                           <MentalIcon className="w-3.5 h-3.5 shrink-0" />
@@ -724,11 +724,11 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                       </div>
                       <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
                         <span className="text-emerald-300 whitespace-nowrap">+${WEEKLY_ALL_COMPLETE_BONUS.cash}</span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="text-amber-200 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts</span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="text-amber-300 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡</span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="text-sky-300 whitespace-nowrap">+{Math.abs(WEEKLY_ALL_COMPLETE_BONUS.stress)}🧠</span>
                       </div>
                     </div>

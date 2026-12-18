@@ -989,8 +989,8 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                 </span>
                 <span className="block text-[10.5px] text-slate-400 leading-tight truncate mt-0.5">
                   {en
-                    ? 'Saves locally · Link account anytime'
-                    : 'Офлайн-сейв · Аккаунт можно привязать позже'}
+                    ? 'Saves locally | Link account anytime'
+                    : 'Офлайн-сейв | Аккаунт можно привязать позже'}
                 </span>
               </span>
             </button>
@@ -1019,7 +1019,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               </button>
               {!isScreen && (
                 <>
-                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                   <button
                     type="button"
                     disabled={anyBusy || sendingCode}

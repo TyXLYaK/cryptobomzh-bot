@@ -158,8 +158,8 @@ export async function renderProfileShareCardBlob(
 
   // Season badge pill on top right
   const seasonLabel = en
-    ? `SEASON #${params.seasonNumber}  ·  TOP #${params.seasonRank}`
-    : `СЕЗОН #${params.seasonNumber}  ·  МЕСТО #${params.seasonRank}`;
+    ? `SEASON #${params.seasonNumber}  |  TOP #${params.seasonRank}`
+    : `СЕЗОН #${params.seasonNumber}  |  МЕСТО #${params.seasonRank}`;
   ctx.font = '800 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   const badgeW = ctx.measureText(seasonLabel).width + 36;
   drawRoundedRect(ctx, W - 60 - badgeW, 54, badgeW, 44, 14);
@@ -219,7 +219,7 @@ export async function renderProfileShareCardBlob(
 
   ctx.font = '700 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   ctx.fillStyle = '#fbbf24';
-  const subLine = `${params.careerTitle}  ·  ${params.leagueTitle}`;
+  const subLine = `${params.careerTitle}  |  ${params.leagueTitle}`;
   ctx.fillText(trimText(ctx, subLine, W - nameX - 70), nameX, 224);
 
   // 3 KPI Boxes
@@ -291,7 +291,7 @@ export async function renderProfileShareCardBlob(
 
   ctx.font = '700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   ctx.fillStyle = '#e2e8f0';
-  const assetsLine = `${params.housingName}  ·  ${params.carName}`;
+  const assetsLine = `${params.housingName}  |  ${params.carName}`;
   ctx.fillText(trimText(ctx, assetsLine, 640), 86, footY + 44);
 
   ctx.font = '800 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -314,8 +314,8 @@ export async function shareOrDownloadProfileCard(
     const file = new File([blob], 'cryptohobo-profile.png', { type: 'image/png' });
     const en = params.lang === 'en';
     const caption = en
-      ? `My CryptoHobo profile: ${formatUsd(params.netWorth)} · ${params.careerTitle} (Season #${params.seasonNumber}, #${params.seasonRank})`
-      : `Мой профиль в CryptoHobo: ${formatUsd(params.netWorth)} · ${params.careerTitle} (Сезон #${params.seasonNumber}, место #${params.seasonRank})`;
+      ? `My CryptoHobo profile: ${formatUsd(params.netWorth)} | ${params.careerTitle} (Season #${params.seasonNumber}, #${params.seasonRank})`
+      : `Мой профиль в CryptoHobo: ${formatUsd(params.netWorth)} | ${params.careerTitle} (Сезон #${params.seasonNumber}, место #${params.seasonRank})`;
 
     if (
       typeof navigator !== 'undefined' &&

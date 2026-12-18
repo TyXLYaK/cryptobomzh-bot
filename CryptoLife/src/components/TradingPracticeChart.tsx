@@ -27,8 +27,8 @@ interface ScenarioConfig {
 const SCENARIOS: Record<PracticeScenarioId, ScenarioConfig> = {
   spot: {
     pair: 'TON / USD',
-    ruBadge: 'Симулятор · Спот',
-    enBadge: 'Practice · Spot',
+    ruBadge: 'Симулятор | Спот',
+    enBadge: 'Practice | Spot',
     // Pullback to support $4.75 -> rally to peak $5.92 (+24.6%) -> pullback to $5.22
     prices: [
       5.38, 5.34, 5.41, 5.31, 5.22, 5.16, 5.05, 4.96, 4.88, 4.81, 4.75,
@@ -45,8 +45,8 @@ const SCENARIOS: Record<PracticeScenarioId, ScenarioConfig> = {
   },
   limit: {
     pair: 'SOL / USD',
-    ruBadge: 'Симулятор · Лимит',
-    enBadge: 'Practice · Limit',
+    ruBadge: 'Симулятор | Лимит',
+    enBadge: 'Practice | Limit',
     // Starts at $100 -> dips to $91.8 (triggers $92.0 limit) -> rebounds to $106.4
     prices: [
       101.2, 100.8, 101.5, 100.6, 100.2, 100.0,
@@ -62,9 +62,9 @@ const SCENARIOS: Record<PracticeScenarioId, ScenarioConfig> = {
     decimals: 1,
   },
   futures: {
-    pair: 'BTC / USD · x5',
-    ruBadge: 'Симулятор · Фьючерс',
-    enBadge: 'Practice · Futures',
+    pair: 'BTC / USD | x5',
+    ruBadge: 'Симулятор | Фьючерс',
+    enBadge: 'Practice | Futures',
     // Starts at $50.0 -> slight dip to $48.7 (above SL $48.0, way above Liq $40.0) -> hits TP $52.50 (+25% ROE)
     prices: [
       50.9, 50.6, 50.2, 49.8, 50.1, 50.0,
@@ -78,9 +78,9 @@ const SCENARIOS: Record<PracticeScenarioId, ScenarioConfig> = {
     decimals: 2,
   },
   options: {
-    pair: 'ETH · 30s',
-    ruBadge: 'Симулятор · Опцион',
-    enBadge: 'Practice · Option',
+    pair: 'ETH | 30s',
+    ruBadge: 'Симулятор | Опцион',
+    enBadge: 'Practice | Option',
     // Pullback to $20.00 -> user taps HIGHER -> breaks up to $20.68 by expiry
     prices: [
       20.25, 20.18, 20.09, 19.98, 19.95, 20.0,
@@ -94,9 +94,9 @@ const SCENARIOS: Record<PracticeScenarioId, ScenarioConfig> = {
     decimals: 2,
   },
   listing: {
-    pair: 'PEPE2 · IEO',
-    ruBadge: 'Симулятор · Листинг',
-    enBadge: 'Practice · Listing',
+    pair: 'PEPE2 | IEO',
+    ruBadge: 'Симулятор | Листинг',
+    enBadge: 'Practice | Listing',
     // Subscription 1.00x -> launch surge to 2.75x -> pause at peak -> post-hype dump to 0.88x
     prices: [
       1.0, 1.0, 1.0, 1.0,
@@ -665,8 +665,8 @@ export const TradingPracticeChart: React.FC<TradingPracticeChartProps> = ({
             className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition active:scale-[0.98]"
           >
             {en
-              ? `Buy TON (${spotAllocPct}% · $${stakeUsd})`
-              : `Купить TON (${spotAllocPct}% · $${stakeUsd})`}
+              ? `Buy TON (${spotAllocPct}% | $${stakeUsd})`
+              : `Купить TON (${spotAllocPct}% | $${stakeUsd})`}
           </button>
         </div>
       )}
@@ -678,8 +678,8 @@ export const TradingPracticeChart: React.FC<TradingPracticeChartProps> = ({
           className="w-full min-h-[42px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition active:scale-[0.98]"
         >
           {en
-            ? `Sell at Peak (+$${(pnlInfo?.usd ?? 0).toFixed(2)} · 0⚡)`
-            : `Продать на пике (+$${(pnlInfo?.usd ?? 0).toFixed(2)} · 0⚡)`}
+            ? `Sell at Peak (+$${(pnlInfo?.usd ?? 0).toFixed(2)} | 0⚡)`
+            : `Продать на пике (+$${(pnlInfo?.usd ?? 0).toFixed(2)} | 0⚡)`}
         </button>
       )}
 
@@ -709,7 +709,7 @@ export const TradingPracticeChart: React.FC<TradingPracticeChartProps> = ({
           onClick={handleAction1}
           className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition active:scale-[0.98]"
         >
-          {en ? '▲ HIGHER · Lock Strike $20.00' : '▲ ВЫШЕ · Зафиксировать $20.00'}
+          {en ? '▲ HIGHER | Lock Strike $20.00' : '▲ ВЫШЕ | Зафиксировать $20.00'}
         </button>
       )}
 
@@ -729,7 +729,7 @@ export const TradingPracticeChart: React.FC<TradingPracticeChartProps> = ({
           onClick={handleAction2}
           className="w-full min-h-[42px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition active:scale-[0.98]"
         >
-          {en ? 'Sell on Hype Peak (2.75x · +175%)' : 'Продать на пике (2.75x · +175%)'}
+          {en ? 'Sell on Hype Peak (2.75x | +175%)' : 'Продать на пике (2.75x | +175%)'}
         </button>
       )}
 

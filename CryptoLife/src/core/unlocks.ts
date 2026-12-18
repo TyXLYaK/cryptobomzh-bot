@@ -53,8 +53,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'sky',
     ruName: 'Городской Банк и кредиты',
     enName: 'City Bank & Loans',
-    ruBadge: 'Этап 1 · Город · Банк',
-    enBadge: 'Stage 1 · City · Bank',
+    ruBadge: 'Этап 1 | Город | Банк',
+    enBadge: 'Stage 1 | City | Bank',
     ruSummary:
       'Теперь можно брать кредиты под оборот и гасить долги, чтобы не сгореть на аренде или поймать крупный откат на бирже.',
     enSummary:
@@ -92,8 +92,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'sky',
     ruName: 'Лимитные ордера',
     enName: 'Limit Orders',
-    ruBadge: 'Этап 2 · Авто-заявки',
-    enBadge: 'Stage 2 · Auto Orders',
+    ruBadge: 'Этап 2 | Авто-заявки',
+    enBadge: 'Stage 2 | Auto Orders',
     ruSummary:
       'Не нужно постоянно смотреть на график: задай нужную цену заранее, и биржа сама купит на падении или продаст на росте.',
     enSummary:
@@ -132,8 +132,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'amber',
     ruName: 'Быстрые опционы (30с / 60с)',
     enName: 'Turbo Options (30s / 60s)',
-    ruBadge: 'Этап 3 · Прогнозы',
-    enBadge: 'Stage 3 · Predictions',
+    ruBadge: 'Этап 3 | Прогнозы',
+    enBadge: 'Stage 3 | Predictions',
     ruSummary:
       'Короткие прогнозы «ВЫШЕ» или «НИЖЕ» цены входа за 30 или 60 секунд с заранее известной выплатой.',
     enSummary:
@@ -175,8 +175,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'P2P-обменник',
     enName: 'P2P Exchange',
-    ruBadge: 'Этап 4 · Живой обмен',
-    enBadge: 'Stage 4 · Player Desk',
+    ruBadge: 'Этап 4 | Живой обмен',
+    enBadge: 'Stage 4 | Player Desk',
     ruSummary:
       'Торговля напрямую с реальными игроками через эскроу: забирай чужие предложения или выставляй свой курс обмена.',
     enSummary:
@@ -215,8 +215,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'emerald',
     ruName: 'Рейтинг, Сезон и Медали',
     enName: 'Top, Season & Medals',
-    ruBadge: 'Этап 5 · Лиги и Топ',
-    enBadge: 'Stage 5 · Rankings',
+    ruBadge: 'Этап 5 | Лиги и Топ',
+    enBadge: 'Stage 5 | Rankings',
     ruSummary:
       'Живой рейтинг всех игроков и кланов, 21-дневная сезонная гонка и эксклюзивные награды для Топ-10.',
     enSummary:
@@ -254,8 +254,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'Листинг новых токенов',
     enName: 'Token Launchpad Listing',
-    ruBadge: 'Этап 6 · Ранний запуск',
-    enBadge: 'Stage 6 · Launchpad',
+    ruBadge: 'Этап 6 | Ранний запуск',
+    enBadge: 'Stage 6 | Launchpad',
     ruSummary:
       'Покупка новых мемкоинов и токенов до старта публичных торгов: заходи на этапе подписки и продавай на волне иксов.',
     enSummary:
@@ -297,8 +297,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'Фьючерсы и плечи',
     enName: 'Futures & Leverage',
-    ruBadge: 'Этап 7 · Про-режим',
-    enBadge: 'Stage 7 · Pro Trading',
+    ruBadge: 'Этап 7 | Про-режим',
+    enBadge: 'Stage 7 | Pro Trading',
     ruSummary:
       'Мощный режим для разгона капитала: можно зарабатывать как на росте (LONG), так и на падении (SHORT) с плечом x2–x50.',
     enSummary:
@@ -340,8 +340,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'sky',
     ruName: 'Копитрейдинг лидеров',
     enName: 'Copy Trading',
-    ruBadge: 'Этап 8 · Авто-копирование',
-    enBadge: 'Stage 8 · Mirror Pros',
+    ruBadge: 'Этап 8 | Авто-копирование',
+    enBadge: 'Stage 8 | Mirror Pros',
     ruSummary:
       'Доверь часть капитала авто-повторению сделок реальных топ-трейдеров рейтинга со встроенной защитой Стоп-Лосс.',
     enSummary:
@@ -383,8 +383,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'sky',
     ruName: 'Кланы (20 уровней) и Сезон кланов',
     enName: 'Clans (20 Levels) & Clan Season',
-    ruBadge: 'Этап 9 · Финал прогрессии',
-    enBadge: 'Stage 9 · Endgame Teamplay',
+    ruBadge: 'Этап 9 | Финал прогрессии',
+    enBadge: 'Stage 9 | Endgame Teamplay',
     ruSummary:
       'Объединяйся с игроками: качай клан до 20 уровня, открывай баффы казны и борись за Топ-10 кланов сезона.',
     enSummary:

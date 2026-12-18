@@ -204,7 +204,7 @@ export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold">
                 <span>{t.streetEventLabel}</span>
-                <span aria-hidden="true">·</span>
+                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                 <span className="font-mono-num flex items-center gap-1">
                   <Clock className="w-3 h-3" />
                   {secsLeft}s

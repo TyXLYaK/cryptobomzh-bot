@@ -46,8 +46,8 @@ const ActiveFuturesStripInner: React.FC<ActiveFuturesStripProps> = ({
   const slLabel =
     pos.slPct !== null && pos.slPct !== undefined
       ? pos.slPct <= 0
-        ? ` · SL B/E +${Math.abs(pos.slPct)}%`
-        : ` · SL -${pos.slPct}%`
+        ? ` | SL B/E +${Math.abs(pos.slPct)}%`
+        : ` | SL -${pos.slPct}%`
       : '';
 
   if (minimized) {
@@ -148,8 +148,8 @@ const ActiveFuturesStripInner: React.FC<ActiveFuturesStripProps> = ({
               <ArrowUpRight className="w-3 h-3 text-slate-400 group-hover:text-white shrink-0" />
             </div>
             <div className="text-[10px] font-mono-num text-slate-400 truncate mt-0.5">
-              ${pos.margin} · {en ? 'Liq' : 'Ликв.'} {formatUsdUnit(liqPrice)}
-              {pos.tpPct ? ` · TP +${pos.tpPct}%` : ''}
+              ${pos.margin}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{en ? 'Liq' : 'Ликв.'} {formatUsdUnit(liqPrice)}
+              {pos.tpPct ? ` | TP +${pos.tpPct}%` : ''}
               {slLabel}
             </div>
           </div>

@@ -86,6 +86,7 @@ export interface MafiaPanelProps {
   onRefreshFriends?: () => void;
   onClearPendingCode?: () => void;
   onMatchFinished?: (won: boolean) => void;
+  onMatchActiveChange?: (active: boolean) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
@@ -168,7 +169,7 @@ function phaseLabel(phase: MafiaPhase, roundNum: number, isEn: boolean): { text:
   switch (phase) {
     case 'lobby':
       return {
-        text: isEn ? 'Lobby' : 'Лобби · Набор',
+        text: isEn ? 'Lobby' : 'Лобби | Набор',
         tone: 'bg-indigo-500/20 border-indigo-400/45 text-indigo-200',
       };
     case 'role_reveal':
@@ -183,12 +184,12 @@ function phaseLabel(phase: MafiaPhase, roundNum: number, isEn: boolean): { text:
       };
     case 'day_discuss':
       return {
-        text: isEn ? `Day ${roundNum} · Debate` : `День ${roundNum} · Обсуждение`,
+        text: isEn ? `Day ${roundNum} | Debate` : `День ${roundNum} | Обсуждение`,
         tone: 'bg-amber-500/20 border-amber-400/45 text-amber-200',
       };
     case 'day_vote':
       return {
-        text: isEn ? `Day ${roundNum} · Vote` : `День ${roundNum} · Голосование`,
+        text: isEn ? `Day ${roundNum} | Vote` : `День ${roundNum} | Голосование`,
         tone: 'bg-rose-500/20 border-rose-400/50 text-rose-200',
       };
     case 'finished':
@@ -208,6 +209,7 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   onRefreshFriends,
   onClearPendingCode,
   onMatchFinished,
+  onMatchActiveChange,
   onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
@@ -261,6 +263,14 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   const [wsLive, setWsLive] = useState<boolean>(() => isWsConnected());
 
   useEffect(() => onWsStatusChange(setWsLive), []);
+
+  const isInActiveRoom = Boolean(room);
+  useEffect(() => {
+    onMatchActiveChange?.(isInActiveRoom);
+    return () => {
+      onMatchActiveChange?.(false);
+    };
+  }, [isInActiveRoom, onMatchActiveChange]);
 
   const chatFeedRef = useRef<HTMLDivElement | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
@@ -853,7 +863,7 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-white">
                         {r.icon} {isEn ? r.enTitle : r.ruTitle}
-                        {isMyRole ? (isEn ? ' · You' : ' · Вы') : ''}
+                        {isMyRole ? (isEn ? ' | You' : ' | Вы') : ''}
                       </span>
                       <span
                         className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
@@ -1227,7 +1237,7 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
                       </span>
                       {!room.me.alive && (
                         <span className="text-slate-400">
-                          · {isEn ? 'Eliminated' : 'Выбыли'}
+                          | {isEn ? 'Eliminated' : 'Выбыли'}
                         </span>
                       )}
                     </div>
@@ -1382,8 +1392,8 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
               <span>
                 {room.status === 'lobby'
                   ? isEn
-                    ? `Players (${room.players.length}/${room.maxPlayers}) · Ready ${readyCountLobby}/${room.players.length}`
-                    : `Игроки (${room.players.length}/${room.maxPlayers}) · Готовы ${readyCountLobby}/${room.players.length}`
+                    ? `Players (${room.players.length}/${room.maxPlayers}) | Ready ${readyCountLobby}/${room.players.length}`
+                    : `Игроки (${room.players.length}/${room.maxPlayers}) | Готовы ${readyCountLobby}/${room.players.length}`
                   : isEn
                     ? `Alive: ${room.aliveCount}/${room.players.length}`
                     : `В живых: ${room.aliveCount}/${room.players.length}`}
@@ -1391,8 +1401,8 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
             </span>
             <span className="text-[10px] text-slate-400 font-mono-num">
               {isEn
-                ? `Day ${room.config.discussSec}s · Night ${room.config.nightSec}s`
-                : `День ${room.config.discussSec}с · Ночь ${room.config.nightSec}с`}
+                ? `Day ${room.config.discussSec}s | Night ${room.config.nightSec}s`
+                : `День ${room.config.discussSec}с | Ночь ${room.config.nightSec}с`}
             </span>
           </div>
 
@@ -1918,10 +1928,10 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
             <span className="text-lg leading-none shrink-0">🎭</span>
             <div className="min-w-0">
               <div className="font-extrabold text-[15px] text-white leading-tight truncate">
-                {isEn ? 'New Mafia Table' : 'Новый стол · Мафия'}
+                {isEn ? 'New Mafia Table' : 'Новый стол | Мафия'}
               </div>
               <div className="text-xs text-slate-400 font-mono-num truncate">
-                {createMaxPlayers} {isEn ? 'seats' : 'мест'} · {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} ·{' '}
+                {createMaxPlayers} {isEn ? 'seats' : 'мест'} | {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} |{' '}
                 {createIsPublic ? (isEn ? 'Public' : 'Открытый') : isEn ? 'Private' : 'По коду'}
               </div>
             </div>
@@ -1949,8 +1959,8 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
                   icon: '⚡',
                   ru: 'Блиц',
                   en: 'Blitz',
-                  sub: '6 · 45с',
-                  enSub: '6 · 45s',
+                  sub: '6 | 45с',
+                  enSub: '6 | 45s',
                   seats: 6,
                   discuss: 45,
                   night: 20,
@@ -1961,8 +1971,8 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
                   icon: '🎭',
                   ru: 'Классика',
                   en: 'Classic',
-                  sub: '8 · 60с',
-                  enSub: '8 · 60s',
+                  sub: '8 | 60с',
+                  enSub: '8 | 60s',
                   seats: 8,
                   discuss: 60,
                   night: 25,
@@ -2119,7 +2129,7 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
                   {isEn ? 'More options' : 'Доп. настройки'}
                 </span>
                 <span className="text-[11px] text-slate-400 font-mono-num truncate">
-                  {createDiscussSec}/{createNightSec}{isEn ? 's' : 'с'} ·{' '}
+                  {createDiscussSec}/{createNightSec}{isEn ? 's' : 'с'} |{' '}
                   {createIsPublic ? (isEn ? 'Public' : 'Открытый') : isEn ? 'Private' : 'По коду'}
                 </span>
               </div>
@@ -2461,15 +2471,15 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
                         <span className="text-slate-300 font-sans font-semibold truncate max-w-[115px]">
                           {rm.hostNick}
                         </span>
-                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span>{rm.playerCount}/{rm.maxPlayers}</span>
                         {(rm.entryFeeUsd || 0) > 0 && (
                           <>
-                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                             <span className="text-amber-300 font-extrabold">${rm.entryFeeUsd}</span>
                           </>
                         )}
-                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span>{rm.discussSec}{secUnit}/{rm.nightSec}{secUnit}</span>
                       </div>
                     </div>

@@ -454,7 +454,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
       snapPrice = cd.close;
       const cdDelta = cd.open > 0 ? ((cd.close - cd.open) / cd.open) * 100 : 0;
       badgeLine1 = `${formatUsdUnit(cd.close)} (${cdDelta >= 0 ? '+' : ''}${cdDelta.toFixed(2)}%)`;
-      badgeLine2 = `H ${formatUsdUnit(cd.high)} · L ${formatUsdUnit(cd.low)}`;
+      badgeLine2 = `H ${formatUsdUnit(cd.high)} | L ${formatUsdUnit(cd.low)}`;
     } else if (series.length > 1) {
       const rawIdx = Math.round(((clampedX - padX) / plotW) * (series.length - 1));
       const idx = Math.max(0, Math.min(series.length - 1, rawIdx));

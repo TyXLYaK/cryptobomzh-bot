@@ -92,21 +92,26 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
-        {/* Header + Visual Gross-Assets Cap Meter */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-sm text-white flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{t.sideJobTitle}</span>
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+        {/* Elevated Section Header + Visual Gross-Assets Cap Meter */}
+        <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+              <Briefcase className="w-3.5 h-3.5" />
+            </span>
+            <span className="font-bold text-[13px] text-emerald-200 tracking-tight truncate">
+              {t.sideJobTitle}
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-mono-num">
+          <div className="flex items-center gap-1.5 text-xs font-mono-num shrink-0">
             {!jobsUnlocked && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
-            <span className={jobsUnlocked ? 'text-emerald-300 font-bold' : 'text-amber-300 font-bold'}>
+            <span className={jobsUnlocked ? 'text-emerald-300 font-extrabold' : 'text-amber-300 font-extrabold'}>
               {formatUsd(grossAssets, 0)}
             </span>
-            <span className="text-slate-500">/ ${SIDE_JOB_MAX_GROSS_ASSETS}</span>
+            <span className="text-slate-400">/ ${SIDE_JOB_MAX_GROSS_ASSETS}</span>
           </div>
         </div>
+        <div className="p-3.5 space-y-3">
 
         <div className="space-y-1">
           <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
@@ -257,6 +262,7 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
           })}
         </div>
         )}
+        </div>
       </div>
     </div>
   );

@@ -80,30 +80,30 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
           </span>
         </div>
 
-        {/* 2-tab switcher: Assets / Boost Vault */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+        {/* 2-tab underline switcher: Assets / Boost Vault */}
+        <div className="grid grid-cols-2 border-b border-slate-800/90">
           <button
             type="button"
             onClick={() => setActiveTab('assets')}
-            className={`min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+            className={`relative min-h-[36px] px-2 rounded-t-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
               activeTab === 'assets'
-                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
-                : 'border border-transparent text-slate-400 hover:text-slate-200'
+                ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Wallet className="w-3.5 h-3.5 shrink-0" />
+            <Wallet className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'assets' ? 'text-emerald-400' : ''}`} />
             <span>{en ? 'Assets' : 'Активы'}</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('vault')}
-            className={`min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+            className={`relative min-h-[36px] px-2 rounded-t-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
               activeTab === 'vault'
-                ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
-                : 'border border-transparent text-slate-400 hover:text-slate-200'
+                ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-amber-400'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Package className="w-3.5 h-3.5 shrink-0" />
+            <Package className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'vault' ? 'text-amber-400' : ''}`} />
             <span>{en ? 'Boosts' : 'Склад'}</span>
             {vaultBadgeCount > 0 && (
               <span className="px-1.5 py-[1px] rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none">
@@ -146,7 +146,7 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
                   {league.current.icon} {en ? league.current.enTitle : league.current.ruTitle}
                 </span>
                 <span className={`inline-flex items-center gap-1 font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-                  <span>{syndicate.tag ? `[${syndicate.tag}]` : en ? 'Solo' : 'Соло'} ·</span>
+                  <span>{syndicate.tag ? `[${syndicate.tag}]` : en ? 'Solo' : 'Соло'} |</span>
                   <MedalHudIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{state.seasonMedals.length}</span>
                 </span>
@@ -304,7 +304,7 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
           </span>
         ) : (
           state.unreadChat && (
-            <span className="text-[11px] text-emerald-300 font-mono-num">· NEW</span>
+            <span className="text-[11px] text-emerald-300 font-mono-num">| NEW</span>
           )
         )}
       </button>

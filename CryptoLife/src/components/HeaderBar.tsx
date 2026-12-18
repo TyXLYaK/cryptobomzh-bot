@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Moon,
   Package,
+  Pencil,
 } from 'lucide-react';
 import { BANKRUPTCY_DEBT_LIMIT, HOUSING, I18N } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
@@ -116,7 +117,7 @@ const HeaderVitalTimer: React.FC<HeaderVitalTimerProps> = React.memo(
       if (displayFuturesDrainSec > 0) {
         return (
           <span className="text-[10px] text-rose-300 font-semibold leading-none">
-            -{futuresDrainAmount}·{displayFuturesDrainSec}
+            -{futuresDrainAmount}|{displayFuturesDrainSec}
             {secSuffix}
           </span>
         );
@@ -128,7 +129,7 @@ const HeaderVitalTimer: React.FC<HeaderVitalTimerProps> = React.memo(
               kind === 'focus' ? 'text-emerald-400/85' : 'text-sky-400/85'
             }`}
           >
-            +{regenAmount}·{formatCompactClock(displayRegenSec)}
+            +{regenAmount}|{formatCompactClock(displayRegenSec)}
           </span>
         );
       }
@@ -203,6 +204,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
   const en = state.lang === 'en';
   const [expanded, setExpanded] = useState(false);
   const [quickVaultOpen, setQuickVaultOpen] = useState(false);
+  const [vaultInfoOpen, setVaultInfoOpen] = useState(false);
   const [scrolledCompact, setScrolledCompact] = useState(false);
   const [stageImgFailed, setStageImgFailed] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
@@ -391,6 +393,11 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
       ? 'Expand header stats'
       : 'Развернуть верхнюю панель';
 
+  const showVitalsRow =
+    state.activeTab === 'home' ||
+    state.activeTab === 'market' ||
+    state.activeTab === 'city';
+
   const renderQuickVaultStrip = () => (
     <div className="rounded-xl bg-[#070b16] border border-amber-400/35 px-2 py-1.5 space-y-1.5 text-[11px]">
       <div className="flex items-center justify-between gap-1.5">
@@ -399,7 +406,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={() => onUseVaultEnergy?.()}
             disabled={quickEnergyStep <= 0}
-            className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+            className="min-h-[34px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
           >
             <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -412,7 +419,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={() => onUseVaultAntistress?.()}
             disabled={quickStressStep <= 0}
-            className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+            className="min-h-[34px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
           >
             <MentalIcon className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -422,44 +429,58 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             </span>
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setQuickVaultOpen(false);
-            onOpenBoostVault?.();
-          }}
-          className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
-        >
-          <Package className="w-3.5 h-3.5 shrink-0" />
-          <span>{en ? 'Vault' : 'Склад'}</span>
-          {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
-            <span className="px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold font-mono-num leading-tight">
-              {vaultTicketsCount}
-            </span>
-          )}
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setVaultInfoOpen((v) => !v)}
+            aria-label={en ? 'About energy and calm' : 'Об энергии и спокойствии'}
+            className={`min-h-[34px] w-8 rounded-lg border flex items-center justify-center transition active:scale-95 ${
+              vaultInfoOpen
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickVaultOpen(false);
+              onOpenBoostVault?.();
+            }}
+            className="min-h-[34px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+          >
+            <Package className="w-3.5 h-3.5 shrink-0" />
+            <span>{en ? 'Vault' : 'Склад'}</span>
+            {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
+              <span className="px-1 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-tight">
+                {vaultTicketsCount}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
-      <div className="pt-1 border-t border-slate-800/80 text-[10px] leading-snug text-slate-300 space-y-0.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>
+      {vaultInfoOpen && (
+        <div className="pt-1.5 border-t border-slate-800/80 text-[11px] leading-snug text-slate-300 space-y-1">
+          <div>
             <strong className="text-emerald-300">{en ? '⚡ Energy' : '⚡ Энергия'}</strong>
-            {en ? ' — spent on trades (low = wider spread)' : ' — тратится на сделки (низкая = выше спред)'}
-          </span>
-          <span>
+            {en ? ' — spent on trades (low = wider spread).' : ' — тратится на сделки (низкая = выше спред).'}
+          </div>
+          <div>
             <strong className="text-sky-300">{en ? '🧠 Calm' : '🧠 Спокойствие'}</strong>
-            {en ? ' — shields from tilt & extra fees' : ' — защита от тильта и доп. комиссий'}
-          </span>
+            {en ? ' — shields from tilt & extra fees.' : ' — защита от тильта и доп. комиссий.'}
+          </div>
+          <div className="text-slate-400">
+            {vault.energyPool > 0 || vault.antistressPool > 0
+              ? en
+                ? 'Tap the buttons above to refill from your Boost Vault.'
+                : 'Нажми кнопки выше, чтобы перелить запас со Склада бустов.'
+              : en
+                ? 'Recovers over time, via Sleep (10s), or with food in Shop.'
+                : 'Восстанавливается со временем, сном (10с) или едой в Магазине.'}
+          </div>
         </div>
-        <div className="text-slate-400">
-          {vault.energyPool > 0 || vault.antistressPool > 0
-            ? en
-              ? 'Numbers like +150 up top are stored in your Boost Vault — tap the buttons above to refill.'
-              : 'Числа вида +150 сверху — это запас на Складе бустов. Жми кнопки выше, чтобы перелить в шкалу.'
-            : en
-              ? 'Both bars recover over time, via Sleep (10s), or with food & rests in Shop.'
-              : 'Обе шкалы восстанавливаются со временем, сном (10с) или едой в Магазине.'}
-        </div>
-      </div>
+      )}
     </div>
   );
 
@@ -476,18 +497,26 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           }`}
         >
           <div className="max-w-6xl mx-auto px-2 py-1 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 min-h-[30px]">
+            <div className="flex items-center justify-between gap-2 min-h-[34px]">
               <button
                 type="button"
                 tabIndex={isCompactHud ? 0 : -1}
                 onClick={onOpenProfile}
                 aria-label={en ? 'Player profile' : 'Профиль игрока'}
-                className={`relative w-7 h-7 rounded-lg bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
+                className={`relative w-8 h-8 rounded-xl bg-slate-900 border border-sky-400/55 flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
               >
-                <AvatarDisplay avatar={state.avatar} emojiClassName="text-sm" alt={playerName} />
+                <span className="w-full h-full rounded-[10px] overflow-hidden flex items-center justify-center">
+                  <AvatarDisplay avatar={state.avatar} emojiClassName="text-base" alt={playerName} />
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-sky-400 text-slate-950 border border-[#090d18] flex items-center justify-center shadow-sm"
+                >
+                  <Pencil className="w-2 h-2 stroke-[3]" />
+                </span>
               </button>
 
-              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
                 <span
                   className={`text-xs font-extrabold font-mono-num truncate tabular-nums transition-colors ${
                     balFlash === 'up'
@@ -504,11 +533,14 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   type="button"
                   tabIndex={isCompactHud ? 0 : -1}
                   onClick={() => setQuickVaultOpen((v) => !v)}
-                  className="inline-flex items-center gap-0.5 text-[10.5px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap"
                   title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
                 >
-                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{focusVal}</span>
+                  <EnergyIcon className="w-3 h-3 shrink-0" />
+                  <span>
+                    {focusVal}
+                    <span className="text-slate-400 font-semibold">/{m.maxFocus}</span>
+                  </span>
                   <HeaderVitalTimer
                     kind="focus"
                     compact
@@ -525,7 +557,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   type="button"
                   tabIndex={isCompactHud ? 0 : -1}
                   onClick={() => setQuickVaultOpen((v) => !v)}
-                  className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap ${
+                  className={`inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap ${
                     m.stressTier === 'tilt'
                       ? 'text-rose-400'
                       : m.stressTier === 'panicked'
@@ -536,8 +568,11 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   }`}
                   title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
                 >
-                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{stressVal}</span>
+                  <MentalIcon className="w-3 h-3 shrink-0" />
+                  <span>
+                    {stressVal}
+                    <span className="text-slate-400 font-semibold">/{m.maxStress}</span>
+                  </span>
                   <HeaderVitalTimer
                     kind="stress"
                     compact
@@ -557,7 +592,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   tabIndex={isCompactHud ? 0 : -1}
                   onClick={onOpenChat}
                   aria-label={t.chatTitle}
-                  className={`relative h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+                  className={`relative h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
                     unreadDmCount > 0
                       ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 border-amber-400/80 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
                       : 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200'
@@ -582,7 +617,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   }}
                   title={en ? 'Scroll to full header' : 'К полной шапке'}
                   aria-label={en ? 'Scroll to full header' : 'К полной шапке'}
-                  className="h-7 w-7 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition"
+                  className="h-8 w-8 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition"
                 >
                   <ChevronDown className="w-3.5 h-3.5 rotate-180" />
                 </button>
@@ -601,15 +636,23 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
       >
         <div className="max-w-6xl mx-auto px-2 sm:px-3 pt-1 pb-1.5 space-y-1">
           {/* Row 1: Character + day/time + quick actions + expand toggle */}
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onOpenProfile}
-            title={en ? 'Player profile' : 'Профиль игрока'}
-            aria-label={en ? 'Player profile' : 'Профиль игрока'}
-            className={`relative w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/70 active:scale-95 transition shadow-sm ${cosmetic.ringClass}`}
+            title={en ? 'Open & edit profile' : 'Открыть и изменить профиль'}
+            aria-label={en ? 'Open & edit profile' : 'Открыть и изменить профиль'}
+            className={`group relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-slate-900 border border-sky-400/55 ring-1 ring-sky-400/20 flex items-center justify-center shrink-0 hover:border-emerald-400/80 hover:ring-emerald-400/30 active:scale-95 transition shadow-[0_0_10px_rgba(56,189,248,0.16)] ${cosmetic.ringClass}`}
           >
-            <AvatarDisplay avatar={state.avatar} emojiClassName="text-base" alt={playerName} />
+            <span className="w-full h-full rounded-[10px] overflow-hidden flex items-center justify-center">
+              <AvatarDisplay avatar={state.avatar} emojiClassName="text-xl sm:text-2xl" alt={playerName} />
+            </span>
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-sky-400 group-hover:bg-emerald-400 text-slate-950 border border-[#090d18] flex items-center justify-center shadow-sm transition-colors"
+            >
+              <Pencil className="w-2.5 h-2.5 stroke-[2.75]" />
+            </span>
           </button>
 
           <button
@@ -636,7 +679,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   [{syndicate.tag}]
                 </span>
               )}
-              {tgActive && <span className="hidden sm:inline text-[10.5px] font-medium text-sky-400 shrink-0 leading-none">· TMA</span>}
+              {tgActive && <span className="hidden sm:inline text-[10.5px] font-medium text-sky-400 shrink-0 leading-none">| TMA</span>}
             </div>
             <div className="flex items-center gap-1 min-w-0 overflow-hidden text-[10px] sm:text-[10.5px] text-slate-400 whitespace-nowrap leading-tight tabular-nums">
               <span className="font-mono-num shrink-0">
@@ -650,9 +693,9 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 )}
                 <strong className="text-slate-100">{state.day}</strong>
               </span>
-              <span aria-hidden="true" className="shrink-0">·</span>
+              <span className="shrink-0 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <HeaderDayClock fallbackSecLeft={state.daySecLeft} />
-              <span aria-hidden="true" className="hidden sm:inline shrink-0">·</span>
+              <span className="hidden sm:inline shrink-0 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="truncate text-slate-300 hidden sm:inline">
                 {activeHome.icon} {homeLabel}
               </span>
@@ -666,7 +709,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               onClick={onOpenHelp ?? onOpenTour}
               title={en ? 'Help & Glossary' : 'Помощь и справочник'}
               aria-label={en ? 'Help & Glossary' : 'Помощь и справочник'}
-              className="flex h-7 w-7 sm:w-auto sm:px-2 rounded-lg border text-[11px] font-bold items-center justify-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/35 text-sky-200"
+              className="hidden sm:flex h-8 w-8 sm:w-auto sm:px-2.5 rounded-lg border text-[11px] font-bold items-center justify-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/35 text-sky-200"
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{en ? 'Help' : 'Помощь'}</span>
@@ -677,7 +720,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               onClick={onOpenChat}
               title={unreadDmCount > 0 ? (en ? `Direct messages (${unreadDmCount})` : `Личные сообщения (${unreadDmCount})`) : t.chatTitle}
               aria-label={t.chatTitle}
-              className={`relative h-7 px-1.5 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap ${
+              className={`relative h-8 px-2 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap ${
                 unreadDmCount > 0
                   ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 hover:from-amber-500/35 hover:to-fuchsia-500/35 border-amber-400/80 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
                   : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-200'
@@ -723,7 +766,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                       : t.sleepAction
               }
               aria-label={t.sleepAction}
-              className={`h-7 px-1.5 sm:px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-0.5 sm:gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
+              className={`h-8 px-2 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-0.5 sm:gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
                 state.sleepSecLeft > 0
                   ? 'bg-purple-600/30 border-purple-400/60 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.35)]'
                   : state.sleptToday
@@ -764,10 +807,63 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        {/* Row 2: Crisp 3-column Balance, Focus & Stress HUD strip */}
+        {/* Row 2: Contextual slim balance strip on social/minigame/pass tabs (mobile), full 3-col HUD on active trading/city tabs */}
+        {!showVitalsRow && (
+          <div className="sm:hidden flex items-center justify-between gap-2 rounded-lg bg-[#060912]/90 border border-slate-800/80 px-2.5 py-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`text-xs font-extrabold leading-none truncate font-mono-num tabular-nums transition-colors ${
+                  balFlash === 'up'
+                    ? 'text-emerald-300 stat-pop'
+                    : balFlash === 'down'
+                      ? 'text-rose-300 stat-pop'
+                      : 'text-emerald-400'
+                }`}
+              >
+                {formatUsd(state.balance)}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenDonate}
+                className="inline-flex items-center gap-0.5 text-[11px] font-extrabold font-mono-num text-amber-200 whitespace-nowrap shrink-0 active:scale-95"
+              >
+                <StarHudIcon className="w-3 h-3 shrink-0" />
+                <span>{starsBalance}</span>
+              </button>
+              {state.rentDaysLeft <= 1 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-mono-num text-amber-300 whitespace-nowrap shrink-0">
+                  <Home className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{state.rentDaysLeft}{en ? 'd' : 'д'}</span>
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuickVaultOpen((v) => !v)}
+              className="inline-flex items-center gap-2 text-[10.5px] font-mono-num font-bold text-slate-300 shrink-0 active:scale-95 whitespace-nowrap"
+              title={en ? 'Quick Boost Vault' : 'Склад бустов'}
+            >
+              <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                <EnergyIcon className="w-3 h-3 shrink-0" />
+                <span>
+                  {focusVal}
+                  <span className="text-slate-400 font-semibold">/{m.maxFocus}</span>
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-sky-300">
+                <MentalIcon className="w-3 h-3 shrink-0" />
+                <span>
+                  {stressVal}
+                  <span className="text-slate-400 font-semibold">/{m.maxStress}</span>
+                </span>
+              </span>
+            </button>
+          </div>
+        )}
+
         <div
           data-tour="header-stats"
-          className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden"
+          className={`${showVitalsRow ? 'grid' : 'hidden sm:grid'} grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden`}
         >
           {/* Column 1: Balance, Stars & Rent */}
           <div className="px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5">
@@ -817,8 +913,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             title={
               vault.energyPool > 0
                 ? en
-                  ? `Energy · ${vault.energyPool}⚡ in Boost Vault (tap for quick use)`
-                  : `Энергия · ${vault.energyPool}⚡ на складе бустов (нажми для быстрого доступа)`
+                  ? `Energy | ${vault.energyPool}⚡ in Boost Vault (tap for quick use)`
+                  : `Энергия | ${vault.energyPool}⚡ на складе бустов (нажми для быстрого доступа)`
                 : focusTierLabel || t.statFocus
             }
             className={`px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5 text-left transition overflow-hidden ${
@@ -840,8 +936,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{focusVal}</span>
-                  <span className="text-slate-500 font-semibold">/</span>
-                  <span className="text-slate-300 font-bold">{m.maxFocus}</span>
+                  <span className="text-slate-400 font-semibold">/</span>
+                  <span className="text-slate-200 font-bold">{m.maxFocus}</span>
                 </span>
               </span>
               {vault.energyPool > 0 && (
@@ -879,8 +975,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             title={
               vault.antistressPool > 0
                 ? en
-                  ? `Mental Reserve · +${vault.antistressPool} in Boost Vault (tap for quick use)`
-                  : `Спокойствие · +${vault.antistressPool} на складе бустов (нажми для быстрого доступа)`
+                  ? `Mental Reserve | +${vault.antistressPool} in Boost Vault (tap for quick use)`
+                  : `Спокойствие | +${vault.antistressPool} на складе бустов (нажми для быстрого доступа)`
                 : stressTierLabel || t.statStress
             }
             className={`px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5 text-left transition overflow-hidden ${
@@ -902,8 +998,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{stressVal}</span>
-                  <span className="text-slate-500 font-semibold">/</span>
-                  <span className="text-slate-300 font-bold">{m.maxStress}</span>
+                  <span className="text-slate-400 font-semibold">/</span>
+                  <span className="text-slate-200 font-bold">{m.maxStress}</span>
                 </span>
               </span>
               {vault.antistressPool > 0 && (
@@ -949,7 +1045,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                       <span>{focusTierLabel}</span>
                     </span>
                   )}
-                  {focusTierLabel && stressTierLabel && <span className="text-slate-600">·</span>}
+                  {focusTierLabel && stressTierLabel && <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>}
                   {stressTierLabel && (
                     <span className="inline-flex items-center gap-1 text-sky-300 whitespace-nowrap">
                       <MentalIcon className="w-3.5 h-3.5 shrink-0" />
@@ -959,8 +1055,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 </span>
                 <span className="text-slate-300">
                   {en
-                    ? `Fee ${spotFeePct}% · Slip +${(m.spotSlipRate * 100).toFixed(1)}% · Max x${m.maxLeverage}${m.extraFocusCost > 0 ? ` · +${m.extraFocusCost} EN` : ''}`
-                    : `Ком. ${spotFeePct}% · Спред +${(m.spotSlipRate * 100).toFixed(1)}% · Макс x${m.maxLeverage}${m.extraFocusCost > 0 ? ` · +${m.extraFocusCost} ЭН` : ''}`}
+                    ? `Fee ${spotFeePct}% | Slip +${(m.spotSlipRate * 100).toFixed(1)}% | Max x${m.maxLeverage}${m.extraFocusCost > 0 ? ` | +${m.extraFocusCost} EN` : ''}`
+                    : `Ком. ${spotFeePct}% | Спред +${(m.spotSlipRate * 100).toFixed(1)}% | Макс x${m.maxLeverage}${m.extraFocusCost > 0 ? ` | +${m.extraFocusCost} ЭН` : ''}`}
                 </span>
               </div>
             )}
@@ -980,8 +1076,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
                   <span className="leading-snug">
                     {en
-                      ? `Debt ${formatUsd(state.debt, 0)} · grows 5%/day`
-                      : `Долг ${formatUsd(state.debt, 0)} · растёт 5%/день`}
+                      ? `Debt ${formatUsd(state.debt, 0)} | grows 5%/day`
+                      : `Долг ${formatUsd(state.debt, 0)} | растёт 5%/день`}
                   </span>
                 </div>
               )
@@ -1009,9 +1105,9 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 truncate">
                     <span className={`font-bold truncate ${stageArt.accentText}`}>{homeLabel}</span>
-                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                     <span className="truncate text-slate-300">{careerLabel}</span>
-                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                     <span className="font-mono-num text-[10.5px] text-slate-400 shrink-0">
                       {en ? `Rent in ${state.rentDaysLeft}d` : `Аренда через ${state.rentDaysLeft}д`}
                     </span>
@@ -1035,7 +1131,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     </div>
                   ) : (
                     <div className="text-[11px] font-mono-num text-amber-200 font-semibold">
-                      {en ? 'Peak estate unlocked · Net Worth ' : 'Топ-жильё открыто · Капитал '}
+                      {en ? 'Peak estate unlocked | Net Worth ' : 'Топ-жильё открыто | Капитал '}
                       <span className="text-emerald-300 font-bold">{formatUsd(netWorth, 0)}</span>
                     </div>
                   )}

@@ -569,25 +569,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     ? en
       ? 'Muted'
       : 'Выкл'
-    : `${state.soundEnabled ? `SFX ${sfxVolPct}%` : 'SFX —'} · ${
+    : `${state.soundEnabled ? `SFX ${sfxVolPct}%` : 'SFX —'} | ${
         state.musicEnabled !== false ? `${en ? 'Music' : 'Муз'} ${musicVolPct}%` : `${en ? 'Music' : 'Муз'} —`
       }`;
 
   const regionSummary = `${state.lang.toUpperCase()}${
     serverRegion
-      ? ` · ${serverRegion === 'ru' ? (en ? 'CIS/Russia' : 'СНГ/Россия') : 'EU/US'}`
+      ? ` | ${serverRegion === 'ru' ? (en ? 'CIS/Russia' : 'СНГ/Россия') : 'EU/US'}`
       : ''
   }`;
 
   const accountSummary =
     blockedPlayers.length > 0
-      ? `${providerBadge} · ${en ? 'Blocked' : 'ЧС'} ${blockedPlayers.length}`
+      ? `${providerBadge} | ${en ? 'Blocked' : 'ЧС'} ${blockedPlayers.length}`
       : providerBadge;
 
   const appSummary = pwa.isInstallable || pwa.isIOS
     ? en
-      ? 'Guide · Install'
-      : 'Гайд · Установка'
+      ? 'Guide | Install'
+      : 'Гайд | Установка'
     : en
       ? 'Guide & Legal'
       : 'Гайд и инфо';
@@ -654,7 +654,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {playerName || 'CryptoHobo'}
                 </span>
                 <span className="text-[10px] font-bold text-emerald-300 shrink-0">
-                  · {providerBadge}
+                  | {providerBadge}
                 </span>
               </div>
               {authEmail && !tgActive && (
@@ -695,7 +695,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </span>
                   <span className="block text-[10.5px] text-slate-400 truncate">
                     {audioSummary}
-                    {reduceMotion ? (en ? ' · Calm UI' : ' · Без анимаций') : ''}
+                    {reduceMotion ? (en ? ' | Calm UI' : ' | Без анимаций') : ''}
                   </span>
                 </span>
               </span>

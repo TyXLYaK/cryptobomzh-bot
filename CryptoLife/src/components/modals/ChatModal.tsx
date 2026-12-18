@@ -398,10 +398,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <div className="rounded-lg bg-amber-950/35 border border-amber-500/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num">
               <span className="text-amber-200 font-semibold truncate">
                 {SIDE_JOB_META[activeJob.job]?.icon ?? '💼'}{' '}
-                {isEn ? 'On shift · Chat only' : 'Идёт смена · Доступен чат'}
+                {isEn ? 'On shift | Chat only' : 'Идёт смена | Доступен чат'}
               </span>
               <span className="font-bold text-amber-300 shrink-0">
-                {shiftLeftSec}s · +${activeJob.payout}
+                {shiftLeftSec}s | +${activeJob.payout}
               </span>
             </div>
           )}
@@ -904,7 +904,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       )}
                       {m.role && (
                         <span className="text-[10px] font-semibold text-sky-300 shrink-0">
-                          · {m.role}
+                          | {m.role}
                         </span>
                       )}
                       {adClanTag && (

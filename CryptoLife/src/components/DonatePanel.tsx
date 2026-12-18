@@ -132,7 +132,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   const isTelegram = storeChannel === 'telegram';
   const canUseRubCheckout = !isGooglePlay && !isTelegram && rubPaymentsEnabled;
   const formatBuyButtonLabel = (sku: DonateSkuDef, extend = false) => {
-    const prefix = extend ? (isEn ? 'Extend · ' : 'Продлить · ') : '';
+    const prefix = extend ? (isEn ? 'Extend | ' : 'Продлить | ') : '';
     if (starsBalance >= sku.stars) {
       return `${prefix}${sku.stars} ⭐`;
     }
@@ -342,14 +342,14 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                 {isEn ? starterPackSku.enTitle : starterPackSku.ruTitle}
               </span>
               <span className="text-[10.5px] font-bold text-amber-300/90">
-                · {isEn ? starterPackSku.enTag : starterPackSku.ruTag}
+                | {isEn ? starterPackSku.enTag : starterPackSku.ruTag}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
               <span className="text-emerald-300">+$1,000</span>
-              <span className="text-slate-600">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-amber-200">{isEn ? '24h VIP' : '24ч VIP'}</span>
-              <span className="text-slate-600">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-sky-200 inline-flex items-center gap-0.5">
                 <span>{isEn ? '24h' : '24ч'}</span>
                 <EnergyIcon className="w-3 h-3 shrink-0" />
@@ -372,10 +372,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
         </div>
       )}
 
-      {/* 4-Tab Segmented Switcher */}
+      {/* 4-Tab Underline Switcher */}
       <div
         data-tour="donate-tabs"
-        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1 grid grid-cols-4 gap-1"
+        className="grid grid-cols-4 border-b border-slate-800/90 bg-[#0a0f1c]/70 rounded-t-xl"
       >
         {tabs.map((item) => {
           const active = tab === item.id;
@@ -384,13 +384,13 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[44px] sm:min-h-[40px] px-1.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition leading-tight text-center ${
+              className={`relative min-h-[44px] sm:min-h-[40px] px-1.5 py-1 rounded-t-xl text-[11px] sm:text-xs font-extrabold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition leading-tight text-center ${
                 active
-                  ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-amber-400'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              {item.icon}
+              <span className={active ? 'text-amber-400' : ''}>{item.icon}</span>
               <span>{item.label}</span>
             </button>
           );
@@ -404,7 +404,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
           {renderTryOnPanel()}
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 overflow-x-auto no-scrollbar">
               {filterOptions.map((opt) => {
                 const active = avatarFilter === opt.id;
                 return (
@@ -412,10 +412,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setAvatarFilter(opt.id)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold shrink-0 transition whitespace-nowrap border ${
+                    className={`min-h-[30px] px-2.5 rounded-md text-[11px] shrink-0 transition whitespace-nowrap ${
                       active
-                        ? 'bg-amber-500/20 border-amber-400/45 text-amber-100'
-                        : 'bg-[#070a12] border-slate-800/90 text-slate-400 hover:text-slate-200'
+                        ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                     }`}
                   >
                     {opt.label}
@@ -861,7 +861,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                     <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
                       {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip, idx) => (
                         <React.Fragment key={chip.text}>
-                          {idx > 0 && <span className="text-slate-600">·</span>}
+                          {idx > 0 && <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>}
                           <span
                             className={`whitespace-nowrap ${
                               chip.tone === 'emerald'

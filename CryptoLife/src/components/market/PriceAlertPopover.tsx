@@ -45,8 +45,8 @@ export const PriceAlertPopover: React.FC<PriceAlertPopoverProps> = ({
           <BellRing className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span className="truncate">
             {en
-              ? `Price Alert · ${activeCoin.name} (${priceAlerts.length}/${MAX_PRICE_ALERTS})`
-              : `Алерт цены · ${activeCoin.name} (${priceAlerts.length}/${MAX_PRICE_ALERTS})`}
+              ? `Price Alert | ${activeCoin.name} (${priceAlerts.length}/${MAX_PRICE_ALERTS})`
+              : `Алерт цены | ${activeCoin.name} (${priceAlerts.length}/${MAX_PRICE_ALERTS})`}
           </span>
         </div>
         <button

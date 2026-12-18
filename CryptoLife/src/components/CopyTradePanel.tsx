@@ -170,7 +170,7 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 font-mono-num flex-wrap">
                   <span className="text-rose-300 font-semibold">SL -{activePos.stopLossPct}%</span>
-                  <span aria-hidden="true">·</span>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                   <span>
                     {Math.round(activePos.profitShareRate * 100)}%{' '}
                     {isEn ? 'profit share' : 'с прибыли'}
@@ -291,7 +291,7 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                         </span>
                         <div className="min-w-0 truncate">
                           <span className="font-bold text-white">{tr.coinId}</span>
-                          <span className="text-slate-400 mx-1">·</span>
+                          <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span
                             className={
                               tr.side === 'SHORT'
@@ -316,7 +316,7 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                           {tr.returnPct >= 0 ? '+' : ''}
                           {tr.returnPct.toFixed(2)}%
                         </span>
-                        <span className="text-slate-500 mx-1">·</span>
+                        <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span
                           className={
                             tr.pnlUsd >= 0 ? 'text-emerald-300' : 'text-rose-300'
@@ -349,8 +349,8 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
             )}
             <span>
               {isEn
-                ? `Close & Collect · ${formatUsd(activeComputed.payoutUsd)}`
-                : `Зафиксировать и забрать · ${formatUsd(activeComputed.payoutUsd)}`}
+                ? `Close & Collect | ${formatUsd(activeComputed.payoutUsd)}`
+                : `Зафиксировать и забрать | ${formatUsd(activeComputed.payoutUsd)}`}
             </span>
           </button>
         </div>
@@ -366,7 +366,7 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 </h2>
               </div>
               <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
-                {BALANCE.copy.maxTradesPerSession} × 30s · SL
+                {BALANCE.copy.maxTradesPerSession} × 30s | SL
               </span>
             </div>
 
@@ -462,12 +462,12 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
 
                       <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-slate-400 flex-wrap">
                         <span className={`font-semibold ${risk.tone}`}>{risk.label}</span>
-                        <span aria-hidden="true">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span>
                           {Math.round(trader.profitShareRate * 100)}%{' '}
                           {isEn ? 'share' : 'доля'}
                         </span>
-                        <span aria-hidden="true">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="text-sky-300 font-bold whitespace-nowrap">
                           🧠 -{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}
                         </span>
@@ -534,12 +534,12 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 <span>
                   {isEn ? 'Pairs:' : 'Монеты:'}{' '}
                   <strong className="text-slate-200">
-                    {normalizeFavCoins(selectedTrader.favCoins, selectedTrader.id).join(' · ')}
+                    {normalizeFavCoins(selectedTrader.favCoins, selectedTrader.id).join(' | ')}
                   </strong>
                 </span>
                 {selectedTrader.netWorth > 0 && (
                   <>
-                    <span aria-hidden="true">·</span>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                     <span>
                       {isEn ? 'Net worth:' : 'Капитал:'}{' '}
                       <strong className="text-slate-200">
@@ -596,17 +596,17 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                     className="w-full h-11 rounded-xl bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-sky-400 font-mono-num"
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
+                <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-xl bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
                   {presetValues.map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       disabled={maxAllowed < preset}
                       onClick={() => onSetStake(preset)}
-                      className={`h-11 rounded-xl border text-[11px] font-bold font-mono-num transition disabled:opacity-35 ${
+                      className={`h-10 rounded-lg text-[11px] font-mono-num transition disabled:opacity-35 ${
                         effectiveStake === preset
-                          ? 'bg-sky-500/20 border-sky-400/50 text-sky-100'
-                          : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
+                          ? 'bg-sky-500/20 text-sky-50 font-bold ring-1 ring-sky-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(56,189,248,0.16)]'
+                          : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                       }`}
                     >
                       ${preset}
@@ -616,7 +616,11 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                     type="button"
                     disabled={!canAffordMin}
                     onClick={() => onSetStake(maxAllowed)}
-                    className="h-11 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-[11px] font-bold text-sky-200 font-mono-num whitespace-nowrap disabled:opacity-35"
+                    className={`h-10 rounded-lg text-[11px] font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
+                      canAffordMin && effectiveStake === maxAllowed && !presetValues.includes(effectiveStake)
+                        ? 'bg-sky-500/20 text-sky-50 font-bold ring-1 ring-sky-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(56,189,248,0.16)]'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
+                    }`}
                   >
                     MAX
                   </button>
@@ -634,14 +638,29 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 className="w-full accent-sky-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
               />
 
-              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400 gap-2">
-                <span className="truncate">
-                  {isEn
-                    ? `Net stake (-${(effFeeRate * 100).toFixed(1)}%):`
-                    : `В работе (-${(effFeeRate * 100).toFixed(1)}%):`}{' '}
-                  <strong className="text-slate-200">{formatUsd(netPreview)}</strong>
-                </span>
-                <span className="shrink-0">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11px] font-mono-num">
+                <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 min-w-0">
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span className="text-slate-400 font-semibold">
+                      {isEn ? 'Fee' : 'Комиссия'}
+                    </span>
+                    <strong className="text-amber-300 font-extrabold">
+                      {(effFeeRate * 100).toFixed(1)}%
+                    </strong>
+                    {effectiveStake > 0 && (
+                      <span className="text-amber-200/90 font-bold">
+                        (-{formatUsd(Math.max(0, effectiveStake - netPreview), 2)})
+                      </span>
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span className="text-slate-400 font-semibold">
+                      {isEn ? 'Net' : 'В работе'}
+                    </span>
+                    <strong className="text-white font-extrabold">{formatUsd(netPreview)}</strong>
+                  </span>
+                </div>
+                <span className="text-slate-300 font-semibold shrink-0">
                   {isEn ? 'Cap:' : 'Лимит:'} ${hardCap} (40%)
                 </span>
               </div>
@@ -660,8 +679,8 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 <span>
                   {canAffordMin
                     ? isEn
-                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}`
-                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}`
+                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} | ${formatUsd(effectiveStake)} | ⚡ -${copyFocusCost}`
+                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} | ${formatUsd(effectiveStake)} | ⚡ -${copyFocusCost}`
                     : isEn
                       ? `Need at least $${BALANCE.copy.minStake}`
                       : `Нужно минимум $${BALANCE.copy.minStake}`}
@@ -698,14 +717,14 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="font-bold text-white truncate">
-                      #{item.traderRank || 1} {item.traderNick || item.traderId} ·{' '}
+                      #{item.traderRank || 1} {item.traderNick || item.traderId} |{' '}
                       {item.tradesCount}/{BALANCE.copy.maxTradesPerSession}
                       {item.slTriggered && (
                         <span className="text-rose-300 ml-1.5 font-semibold">SL</span>
                       )}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      {isEn ? `D${item.day}` : `Д${item.day}`} · {item.time} ·{' '}
+                      {isEn ? `D${item.day}` : `Д${item.day}`} | {item.time} |{' '}
                       {formatUsd(item.investedUsd)} → {formatUsd(item.payoutUsd)}
                     </div>
                   </div>

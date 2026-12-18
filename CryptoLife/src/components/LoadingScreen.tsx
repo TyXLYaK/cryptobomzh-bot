@@ -89,7 +89,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             CryptoHobo
           </h1>
           <p className="text-xs font-semibold text-emerald-300/90">
-            {isEn ? 'Road to the Moon · Trading & Street Survival' : 'Путь на Туземун · Крипто-симулятор'}
+            {isEn ? 'Road to the Moon | Trading & Street Survival' : 'Путь на Туземун | Крипто-симулятор'}
           </p>
         </div>
 

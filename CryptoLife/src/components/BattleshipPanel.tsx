@@ -95,6 +95,7 @@ export interface BattleshipPanelProps {
   onRefreshFriends?: () => void;
   onClearPendingCode?: () => void;
   onMatchFinished?: (mode: 'pvp' | 'bot', won: boolean) => void;
+  onMatchActiveChange?: (active: boolean) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
@@ -233,6 +234,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   onRefreshFriends,
   onClearPendingCode,
   onMatchFinished,
+  onMatchActiveChange,
   onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
@@ -275,6 +277,14 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   // Solo Bot Duel state
   const [botMatch, setBotMatch] = useState<BotMatchState | null>(null);
   const botMatchSeqRef = useRef(1);
+
+  const isInActiveMatch = Boolean(room || botMatch);
+  useEffect(() => {
+    onMatchActiveChange?.(isInActiveMatch);
+    return () => {
+      onMatchActiveChange?.(false);
+    };
+  }, [isInActiveMatch, onMatchActiveChange]);
 
   // Fleet placement builder state (shared between PvP placing & Bot placing)
   const [draftShips, setDraftShips] = useState<BattleshipShip[]>(() => generateRandomFleet());
@@ -554,16 +564,16 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
             botSkills: nextBotSkills,
             lastEventRu:
               salvoRes.sunkShips.length > 0
-                ? `💥 Бот · ${labelRu} (${coordRu}): потоплено ${salvoRes.sunkShips.length}!${salvoRes.keepTurn ? ' Бьёт ещё...' : ' Ваш ход!'}`
+                ? `💥 Бот | ${labelRu} (${coordRu}): потоплено ${salvoRes.sunkShips.length}!${salvoRes.keepTurn ? ' Бьёт ещё...' : ' Ваш ход!'}`
                 : salvoRes.hitCount > 0
-                  ? `🔥 Бот · ${labelRu} (${coordRu}): попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Бьёт ещё...' : ' Ваш ход!'}`
-                  : `🌊 Бот · ${labelRu} (${coordRu}) — мимо! Ваш ход!`,
+                  ? `🔥 Бот | ${labelRu} (${coordRu}): попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Бьёт ещё...' : ' Ваш ход!'}`
+                  : `🌊 Бот | ${labelRu} (${coordRu}) — мимо! Ваш ход!`,
             lastEventEn:
               salvoRes.sunkShips.length > 0
-                ? `💥 Bot · ${labelEn} (${coordEn}): ${salvoRes.sunkShips.length} sunk!${salvoRes.keepTurn ? ' Firing again...' : ' Your turn!'}`
+                ? `💥 Bot | ${labelEn} (${coordEn}): ${salvoRes.sunkShips.length} sunk!${salvoRes.keepTurn ? ' Firing again...' : ' Your turn!'}`
                 : salvoRes.hitCount > 0
-                  ? `🔥 Bot · ${labelEn} (${coordEn}): ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Firing again...' : ' Your turn!'}`
-                  : `🌊 Bot · ${labelEn} (${coordEn}) — missed! Your turn!`,
+                  ? `🔥 Bot | ${labelEn} (${coordEn}): ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Firing again...' : ' Your turn!'}`
+                  : `🌊 Bot | ${labelEn} (${coordEn}) — missed! Your turn!`,
           };
         }
 
@@ -1576,7 +1586,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
                   <span className="truncate">{isEn ? 'Sonar' : 'Сонар'}</span>
                 </span>
                 <span className="text-[9px] font-mono-num opacity-80 leading-none">
-                  3×3 · {params.mySkills.sonar}
+                  3×3 | {params.mySkills.sonar}
                 </span>
               </button>
 
@@ -1604,7 +1614,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
                   <span className="truncate">{isEn ? 'Torpedo' : 'Торпеда'}</span>
                 </span>
                 <span className="text-[9px] font-mono-num opacity-80 leading-none">
-                  1×3 {torpedoDir === 'H' ? '↔' : '↕'} · {params.mySkills.torpedo}
+                  1×3 {torpedoDir === 'H' ? '↔' : '↕'}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{params.mySkills.torpedo}
                 </span>
               </button>
 
@@ -1628,7 +1638,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
                   <span className="truncate">{isEn ? 'Cross' : 'Крест'}</span>
                 </span>
                 <span className="text-[9px] font-mono-num opacity-80 leading-none">
-                  +5 · {params.mySkills.cross}
+                  +5 | {params.mySkills.cross}
                 </span>
               </button>
             </div>
@@ -1873,7 +1883,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
               </span>
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-white truncate">
-                  {isEn ? 'Battleship · vs Bot' : 'Морской бой · Бот'}
+                  {isEn ? 'Battleship | vs Bot' : 'Морской бой | Бот'}
                 </div>
                 <span className={`inline-flex items-center px-1.5 py-0.5 mt-0.5 rounded-md border text-[10px] font-bold ${phaseMeta.tone}`}>
                   {phaseMeta.text}
@@ -2363,10 +2373,10 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
             <span className="text-lg leading-none shrink-0">⚓</span>
             <div className="min-w-0">
               <div className="font-extrabold text-[15px] text-white leading-tight truncate">
-                {isEn ? 'New Battleship Duel' : 'Новый стол · Морской бой'}
+                {isEn ? 'New Battleship Duel' : 'Новый стол | Морской бой'}
               </div>
               <div className="text-xs text-slate-400 font-mono-num truncate">
-                10×10 · {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} · {createTurnSec}{secUnit}
+                10×10 | {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} | {createTurnSec}{secUnit}
               </div>
             </div>
           </div>
@@ -2720,7 +2730,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
         <div className="rounded-xl bg-amber-950/35 border border-amber-500/40 px-3 py-2 flex items-center gap-2 text-xs text-amber-100">
           <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
           <span className="font-semibold">
-            {isEn ? 'PvP needs server — Bot mode works offline.' : 'PvP требует сеть · игра с ботом доступна всегда.'}
+            {isEn ? 'PvP needs server — Bot mode works offline.' : 'PvP требует сеть | игра с ботом доступна всегда.'}
           </span>
         </div>
       )}
@@ -2763,15 +2773,15 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num flex-wrap leading-tight">
                         <span className="text-slate-300 font-sans font-semibold truncate max-w-[120px]">{rm.hostNick}</span>
-                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span>{rm.guestUserId ? '2/2' : '1/2'}</span>
                         {(rm.entryFeeUsd || 0) > 0 && (
                           <>
-                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                             <span className="text-amber-300 font-extrabold">${rm.entryFeeUsd}</span>
                           </>
                         )}
-                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span>{rm.turnSec}{secUnit}</span>
                       </div>
                     </div>

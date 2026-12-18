@@ -109,7 +109,7 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
                   {isEn ? `Need ${missing} more ⭐` : `Не хватает ещё ${missing} ⭐`}
                 </div>
                 <div className="text-[11px] text-slate-200 mt-0.5 leading-snug">
-                  {isEn ? shortageForSku.enTitle : shortageForSku.ruTitle} ·{' '}
+                  {isEn ? shortageForSku.enTitle : shortageForSku.ruTitle} |{' '}
                   <span className="font-mono-num font-bold text-amber-300">
                     {shortageForSku.stars} ⭐
                   </span>{' '}
@@ -138,11 +138,11 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
                       : 'Оформляем...'
                     : isTelegram
                       ? isEn
-                        ? `Pay directly · ${getSkuTgStarsPrice(shortageForSku.stars)} ⭐ TG`
-                        : `Оплатить напрямую · ${getSkuTgStarsPrice(shortageForSku.stars)} ⭐ TG`
+                        ? `Pay directly | ${getSkuTgStarsPrice(shortageForSku.stars)} ⭐ TG`
+                        : `Оплатить напрямую | ${getSkuTgStarsPrice(shortageForSku.stars)} ⭐ TG`
                       : isEn
-                        ? `Buy item directly · ${getSkuRubPrice(shortageForSku.stars)} ₽`
-                        : `Купить товар напрямую · ${getSkuRubPrice(shortageForSku.stars)} ₽`}
+                        ? `Buy item directly | ${getSkuRubPrice(shortageForSku.stars)} ₽`
+                        : `Купить товар напрямую | ${getSkuRubPrice(shortageForSku.stars)} ₽`}
                 </span>
               </button>
             )}
@@ -259,8 +259,8 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
                       : rubPaymentsEnabled
                         ? `${rubPrice} ₽`
                         : isEn
-                          ? `${rubPrice} ₽ · Soon`
-                          : `${rubPrice} ₽ · Скоро`}
+                          ? `${rubPrice} ₽ | Soon`
+                          : `${rubPrice} ₽ | Скоро`}
                 </button>
               </div>
             );
@@ -274,7 +274,7 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
                 {isEn ? 'Free Stars for video' : 'Бесплатные ⭐ за видео'}
               </div>
               <div className="text-[10px] font-mono-num text-slate-400">
-                +{AD_REWARD_CONFIG.rewardStars} ⭐ · +{AD_REWARD_CONFIG.rewardFocus} ⚡ ({dailyAdsUsed}/{dailyAdsLimit})
+                +{AD_REWARD_CONFIG.rewardStars} ⭐ | +{AD_REWARD_CONFIG.rewardFocus} ⚡ ({dailyAdsUsed}/{dailyAdsLimit})
               </div>
             </div>
 

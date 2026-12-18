@@ -82,11 +82,11 @@ export const EquityCurveCard: React.FC<EquityCurveCardProps> = ({
   const winRate = closedCount > 0 ? Math.round((winCount / closedCount) * 100) : 0;
 
   return (
-    <div className="rounded-xl bg-[#070a12] border border-slate-800/85 p-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+    <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+      <div className="px-3 py-2 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-sky-200">
           {positive ? (
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <TrendingUp className="w-3.5 h-3.5 text-sky-300 shrink-0" />
           ) : (
             <TrendingDown className="w-3.5 h-3.5 text-rose-400 shrink-0" />
           )}
@@ -101,6 +101,8 @@ export const EquityCurveCard: React.FC<EquityCurveCardProps> = ({
           {formatUsd(totalPnl, 0)}
         </span>
       </div>
+
+      <div className="p-3 space-y-2">
 
       {closedCount >= 2 ? (
         <div className="w-full h-16">
@@ -156,6 +158,7 @@ export const EquityCurveCard: React.FC<EquityCurveCardProps> = ({
           {en ? 'Peak:' : 'Пик:'}{' '}
           <span className="text-amber-300 font-bold">{formatUsd(Math.max(netWorth, peakNetWorth), 0)}</span>
         </span>
+      </div>
       </div>
     </div>
   );

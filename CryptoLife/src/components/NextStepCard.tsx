@@ -98,8 +98,8 @@ const CHAPTER_META: Array<{
   {
     id: 'start',
     emoji: '📦',
-    ruLabel: 'Акт 1 · Улица и первые деньги',
-    enLabel: 'Act 1 · Street & First Cash',
+    ruLabel: 'Акт 1 | Улица и первые деньги',
+    enLabel: 'Act 1 | Street & First Cash',
     ruShort: 'Старт',
     enShort: 'Start',
     accent: 'text-amber-300',
@@ -107,8 +107,8 @@ const CHAPTER_META: Array<{
   {
     id: 'base',
     emoji: '🔑',
-    ruLabel: 'Акт 2 · Своя крыша и база',
-    enLabel: 'Act 2 · Roof & Foundation',
+    ruLabel: 'Акт 2 | Своя крыша и база',
+    enLabel: 'Act 2 | Roof & Foundation',
     ruShort: 'База',
     enShort: 'Base',
     accent: 'text-sky-300',
@@ -116,8 +116,8 @@ const CHAPTER_META: Array<{
   {
     id: 'market',
     emoji: '📈',
-    ruLabel: 'Акт 3 · Инструменты профи',
-    enLabel: 'Act 3 · Pro Trading Tools',
+    ruLabel: 'Акт 3 | Инструменты профи',
+    enLabel: 'Act 3 | Pro Trading Tools',
     ruShort: 'Биржа',
     enShort: 'Exchange',
     accent: 'text-emerald-300',
@@ -125,8 +125,8 @@ const CHAPTER_META: Array<{
   {
     id: 'lifestyle',
     emoji: '🏢',
-    ruLabel: 'Акт 4 · Имущество и стиль',
-    enLabel: 'Act 4 · Assets & Style',
+    ruLabel: 'Акт 4 | Имущество и стиль',
+    enLabel: 'Act 4 | Assets & Style',
     ruShort: 'Рост',
     enShort: 'Assets',
     accent: 'text-fuchsia-300',
@@ -134,8 +134,8 @@ const CHAPTER_META: Array<{
   {
     id: 'online',
     emoji: '👑',
-    ruLabel: 'Акт 5 · Кит и легенда сезона',
-    enLabel: 'Act 5 · Whale & Season Legend',
+    ruLabel: 'Акт 5 | Кит и легенда сезона',
+    enLabel: 'Act 5 | Whale & Season Legend',
     ruShort: 'Топ',
     enShort: 'Legend',
     accent: 'text-cyan-300',
@@ -440,7 +440,7 @@ export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
       enTitle: '4 Upgrades & Founder Look ($1,250)',
       ruDesc: 'Собери мощный сетап трейдера и статусный гардероб — комиссии и проскальзывание упадут в разы.',
       enDesc: 'Build a pro trading rig and founder wardrobe to slash fees and slippage.',
-      progressText: `${Math.min(4, upgradesOwned)}/4 · ${Math.min(6, maxClothIdx)}/6`,
+      progressText: `${Math.min(4, upgradesOwned)}/4 | ${Math.min(6, maxClothIdx)}/6`,
       ruCta: 'Апгрейды',
       enCta: 'Upgrades',
       target: {
@@ -559,8 +559,8 @@ export function getReadyAffordableMilestone(state: GameState): ReadyMilestoneIte
       ruName: nextHome.ruName,
       enName: nextHome.enName,
       price: nextHome.price,
-      ruHint: 'Новое жильё · лимит ордеров и бонусы',
-      enHint: 'Housing upgrade · limits & daily bonuses',
+      ruHint: 'Новое жильё | лимит ордеров и бонусы',
+      enHint: 'Housing upgrade | limits & daily bonuses',
     };
   }
 
@@ -574,8 +574,8 @@ export function getReadyAffordableMilestone(state: GameState): ReadyMilestoneIte
       ruName: nextCar.ruName,
       enName: nextCar.enName,
       price: nextCar.price,
-      ruHint: 'Новая тачка · сюжет и бонусы статов',
-      enHint: 'New car · story chapter & stat boosts',
+      ruHint: 'Новая тачка | сюжет и бонусы статов',
+      enHint: 'New car | story chapter & stat boosts',
     };
   }
 
@@ -597,8 +597,8 @@ export function getReadyAffordableMilestone(state: GameState): ReadyMilestoneIte
       ruName: nextCloth.ruName,
       enName: nextCloth.enName,
       price: nextCloth.price,
-      ruHint: 'Новый образ · выше лимиты энергии и спокойствия',
-      enHint: 'New outfit · higher focus & calm caps',
+      ruHint: 'Новый образ | выше лимиты энергии и спокойствия',
+      enHint: 'New outfit | higher focus & calm caps',
     };
   }
 
@@ -741,7 +741,7 @@ export const QuickNextStepStrip: React.FC<{
               {en ? 'All Rise Milestones Completed!' : 'Все этапы пути пройдены!'}
             </div>
             <div className="text-[10px] text-slate-400 font-mono-num">
-              {doneCount}/{totalCount} · 100%
+              {doneCount}/{totalCount} | 100%
             </div>
           </div>
         </div>
@@ -770,8 +770,8 @@ export const QuickNextStepStrip: React.FC<{
                 ? 'Urgent Priority'
                 : 'Срочный шаг'
               : en
-                ? `Next step · ${doneCount}/${totalCount}`
-                : `Следующий шаг · ${doneCount}/${totalCount}`}
+                ? `Next step | ${doneCount}/${totalCount}`
+                : `Следующий шаг | ${doneCount}/${totalCount}`}
           </span>
         </span>
         <button
@@ -880,7 +880,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-xs font-extrabold font-mono-num text-emerald-300">
-              {doneCount}/{totalCount} · {pct}%
+              {doneCount}/{totalCount}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{pct}%
             </span>
             <button
               type="button"

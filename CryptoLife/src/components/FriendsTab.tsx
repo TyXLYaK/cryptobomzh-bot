@@ -228,7 +228,7 @@ const FriendsTabInner: React.FC<FriendsTabProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono-num">
-                        {p.seasonPoints.toLocaleString('en-US')} {isEn ? 'pts' : 'очк.'} · #{p.id}
+                        {p.seasonPoints.toLocaleString('en-US')} {isEn ? 'pts' : 'очк.'} | #{p.id}
                       </div>
                     </div>
                   </button>
@@ -343,14 +343,14 @@ const FriendsTabInner: React.FC<FriendsTabProps> = ({
       {/* Accepted Friends List with All / Online Sections */}
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90 flex-1">
+          <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1">
             <button
               type="button"
               onClick={() => setListFilter('all')}
-              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold font-mono-num flex items-center justify-center transition whitespace-nowrap ${
+              className={`min-h-[32px] px-2.5 rounded-md text-xs font-mono-num flex items-center justify-center transition whitespace-nowrap ${
                 listFilter === 'all'
-                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
               }`}
             >
               {isEn ? `All (${friends.length})` : `Все (${friends.length})`}
@@ -358,13 +358,13 @@ const FriendsTabInner: React.FC<FriendsTabProps> = ({
             <button
               type="button"
               onClick={() => setListFilter('online')}
-              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+              className={`min-h-[32px] px-2.5 rounded-md text-xs font-mono-num flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                 listFilter === 'online'
-                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
               <span>{isEn ? `Online (${onlineCount})` : `Онлайн (${onlineCount})`}</span>
             </button>
           </div>
@@ -434,9 +434,9 @@ const FriendsTabInner: React.FC<FriendsTabProps> = ({
                       <span className={f.isOnline ? 'text-emerald-400' : 'text-slate-500'}>
                         {f.isOnline ? (isEn ? 'Online' : 'Онлайн') : isEn ? 'Offline' : 'Офлайн'}
                       </span>
-                      {' · '}
+                      {' | '}
                       {f.seasonPoints.toLocaleString('en-US')} {isEn ? 'pts' : 'очк.'}
-                      {' · '}
+                      {' | '}
                       {formatUsd(f.netWorth)}
                     </div>
                   </div>

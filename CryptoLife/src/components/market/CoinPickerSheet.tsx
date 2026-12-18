@@ -209,7 +209,7 @@ export const CoinPickerSheet: React.FC<CoinPickerSheetProps> = ({
                       </div>
                       {qty > 0 && (
                         <div className="text-[10px] text-sky-300 font-mono-num">
-                          {formatCoinQty(qty, c.id)} {c.name} · {formatUsd(qty * c.price)}
+                          {formatCoinQty(qty, c.id)} {c.name}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{formatUsd(qty * c.price)}
                         </div>
                       )}
                     </div>

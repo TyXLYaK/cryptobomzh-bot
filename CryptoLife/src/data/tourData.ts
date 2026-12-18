@@ -36,8 +36,8 @@ export interface TutorialContentItem {
 
 export const TUTORIAL_CONTENT: TutorialContentItem[] = [
   {
-    ruTitle: '1/5 · Как ловить спад и пик на графике',
-    enTitle: '1/5 · Catch the Dip & Sell the Peak',
+    ruTitle: '1/5 | Как ловить спад и пик на графике',
+    enTitle: '1/5 | Catch the Dip & Sell the Peak',
     ruBody:
       'Потренируйся на мини-графике: купи монету на спаде (25% баланса), дождись роста и продай на пике.',
     enBody:
@@ -58,8 +58,8 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     practiceScenario: 'spot',
   },
   {
-    ruTitle: '2/5 · Живая панель Биржи (пробный вход)',
-    enTitle: '2/5 · Live Exchange Panel (Sandbox)',
+    ruTitle: '2/5 | Живая панель Биржи (пробный вход)',
+    enTitle: '2/5 | Live Exchange Panel (Sandbox)',
     ruBody:
       '25%/50%/ALL-IN задают сумму, а после покупки на графике появится пунктир «ВХОД». Продажа всегда 0⚡ и сразу подставляет 100% монет.',
     enBody:
@@ -84,8 +84,8 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: true,
   },
   {
-    ruTitle: '3/5 · Шпаргалка по графику, новостям и китам',
-    enTitle: '3/5 · Chart, News & Whale Waves Guide',
+    ruTitle: '3/5 | Шпаргалка по графику, новостям и китам',
+    enTitle: '3/5 | Chart, News & Whale Waves Guide',
     ruBody:
       'Веди пальцем по графику для прицела, читай строку-подсказку под ним, а в кнопке «Как анализировать рынок» собраны 6 ориентиров: EMA, RSI, новости ($3–$15) и Волна китов 🐋.',
     enBody:
@@ -110,8 +110,8 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: false,
   },
   {
-    ruTitle: '4/5 · Энергия ⚡, Спокойствие 🧠 и Подработки',
-    enTitle: '4/5 · Energy ⚡, Calm 🧠 & Side Jobs',
+    ruTitle: '4/5 | Энергия ⚡, Спокойствие 🧠 и Подработки',
+    enTitle: '4/5 | Energy ⚡, Calm 🧠 & Side Jobs',
     ruBody:
       'Покупки тратят Энергию, продажа — 0⚡. Раз в день спи бесплатно (10с), а стартовый кэш без риска бери в «Город → Подработки».',
     enBody:
@@ -137,8 +137,8 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: false,
   },
   {
-    ruTitle: '5/5 · Склад бустов: ⚡, 🧠 и билеты VIP',
-    enTitle: '5/5 · Boost Vault: ⚡, 🧠 & VIP Tickets',
+    ruTitle: '5/5 | Склад бустов: ⚡, 🧠 и билеты VIP',
+    enTitle: '5/5 | Boost Vault: ⚡, 🧠 & VIP Tickets',
     ruBody:
       '⚡ и 🧠 из заданий/пропуска не сгорают при полной шкале, а копятся на Складе (трата до +100⚡ и +80🧠 в день). Суточные VIP и бусты лежат на паузе до нажатия «Включить».',
     enBody:
@@ -1003,7 +1003,7 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
   referral: [
     {
       ruTitle: '1. Зови друзей — без общего лимита',
-      enTitle: '1. Invite Friends · No Lifetime Cap',
+      enTitle: '1. Invite Friends | No Lifetime Cap',
       ruBody:
         'Делись кодом или ссылкой. Когда друг сделает 3 сделки, дойдёт до Дня 2 и $150 — награду получат оба (до 3 выплат в день).',
       enBody:

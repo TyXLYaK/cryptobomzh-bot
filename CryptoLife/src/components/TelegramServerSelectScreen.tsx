@@ -100,8 +100,8 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
           <Sparkles className="w-3 h-3 shrink-0" />
           <span>
             {en
-              ? `Found save · Day ${res.day || 1} · ${formatProbeNetWorth(res.netWorth)}`
-              : `Есть профиль · День ${res.day || 1} · ${formatProbeNetWorth(res.netWorth)}`}
+              ? `Found save | Day ${res.day || 1} | ${formatProbeNetWorth(res.netWorth)}`
+              : `Есть профиль | День ${res.day || 1} | ${formatProbeNetWorth(res.netWorth)}`}
           </span>
         </span>
       );
@@ -181,7 +181,7 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
                 )}
               </div>
               <div className="text-[11px] text-slate-400">
-                {en ? 'Russia & CIS · Works without VPN' : 'РФ и СНГ · Работает быстро без VPN'}
+                {en ? 'Russia & CIS | Works without VPN' : 'РФ и СНГ | Работает быстро без VPN'}
               </div>
               <div>{renderProbeStatus('ru', probes.ru)}</div>
             </div>
@@ -208,8 +208,8 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
               </div>
               <div className="text-[11px] text-slate-400">
                 {en
-                  ? 'Global server · Legacy Telegram accounts'
-                  : 'Global · Старые Telegram-аккаунты и мир'}
+                  ? 'Global server | Legacy Telegram accounts'
+                  : 'Global | Старые Telegram-аккаунты и мир'}
               </div>
               <div>{renderProbeStatus('eu', probes.eu)}</div>
             </div>

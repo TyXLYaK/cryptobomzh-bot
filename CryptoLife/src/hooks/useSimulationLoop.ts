@@ -1215,8 +1215,8 @@ export function useSimulationLoop({
           playSfx('reward');
           notify(
             s.lang === 'en'
-              ? `Awake! ⚡ +${focusGain} · 🧠 +${stressRelief}`
-              : `Проснулся! ⚡ +${focusGain} · 🧠 +${stressRelief}`
+              ? `Awake! ⚡ +${focusGain} | 🧠 +${stressRelief}`
+              : `Проснулся! ⚡ +${focusGain} | 🧠 +${stressRelief}`
           );
         } else {
           s = { ...s, sleepSecLeft: nextSleep };

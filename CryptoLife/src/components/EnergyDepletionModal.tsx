@@ -102,14 +102,14 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
         <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0">
             <div className="font-bold text-slate-100 truncate">
-              {coin.icon} {pos.coinId} ·{' '}
+              {coin.icon} {pos.coinId} |{' '}
               <span className={pos.side === 'long' ? 'text-emerald-400' : 'text-rose-400'}>
                 {pos.side === 'long' ? 'LONG' : 'SHORT'}
               </span>{' '}
               x{pos.leverage}
             </div>
             <div className="text-[11px] text-slate-400 font-mono-num">
-              {isEn ? 'Margin' : 'Маржа'} {formatUsd(pos.margin, 0)} · {formatUsdUnit(coin.price)}
+              {isEn ? 'Margin' : 'Маржа'} {formatUsd(pos.margin, 0)}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{formatUsdUnit(coin.price)}
             </div>
           </div>
           <div className="text-right font-mono-num shrink-0">
@@ -147,7 +147,7 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
                   {vaultCapLeft > 0
                     ? isEn
                       ? `Free today: ${vaultCapLeft} energy left`
-                      : `Бесплатно · лимит сегодня ${vaultCapLeft}`
+                      : `Бесплатно | лимит сегодня ${vaultCapLeft}`
                     : isEn
                       ? 'Daily vault limit reached'
                       : 'Дневной лимит склада исчерпан'}
@@ -184,12 +184,12 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
                 </div>
                 <div className="text-[10px] font-mono-num text-amber-200/90 flex items-center gap-1.5 flex-wrap">
                   <span>+3 ⭐</span>
-                  <span>·</span>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                   <span className="inline-flex items-center gap-0.5 text-emerald-300 font-bold">
                     +10
                     <EnergyIcon className="w-3 h-3 shrink-0" />
                   </span>
-                  <span>·</span>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                   <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold">
                     +10
                     <MentalIcon className="w-3 h-3 shrink-0" />
@@ -255,7 +255,7 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
                         <span>+{actualFocus}</span>
                         <EnergyIcon className="w-3 h-3 shrink-0" />
                       </span>
-                      <span>·</span>
+                      <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       <span className={`font-bold inline-flex items-center gap-0.5 ${calmDelta >= 0 ? 'text-sky-300' : 'text-rose-400'}`}>
                         <span>{calmDelta > 0 ? `+${calmDelta}` : calmDelta}</span>
                         <MentalIcon className="w-3 h-3 shrink-0" />

@@ -86,7 +86,7 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
             <span className="truncate">{isEn ? 'Referrals' : 'Рефералы'}</span>
           </h2>
           <span className="text-[11px] font-mono-num font-bold text-emerald-300 shrink-0 whitespace-nowrap">
-            +${REFERRAL_CONFIG.inviterPerFriendCash} · +{REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts
+            +${REFERRAL_CONFIG.inviterPerFriendCash} | +{REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts
           </span>
         </div>
 
@@ -147,10 +147,10 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
         </div>
         <div className="text-[11px] text-slate-300 flex items-center justify-between gap-2 pt-0.5 font-mono-num">
           <span className="font-bold text-emerald-300">
-            🎁 +${REFERRAL_CONFIG.inviteeRewardCash} · +{REFERRAL_CONFIG.inviteeRewardFocus}⚡
+            🎁 +${REFERRAL_CONFIG.inviteeRewardCash} | +{REFERRAL_CONFIG.inviteeRewardFocus}⚡
           </span>
           <span className="text-slate-400 shrink-0 whitespace-nowrap">
-            📆 {REFERRAL_CONFIG.maxClaimsPerUtcDay}/{isEn ? 'day' : 'д'} · ∞
+            📆 {REFERRAL_CONFIG.maxClaimsPerUtcDay}/{isEn ? 'day' : 'д'} | ∞
           </span>
         </div>
       </div>
@@ -204,7 +204,7 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
                 <span>{isEn ? 'Closed' : 'Закрыто'}</span>
               </span>
               <span className="text-[11px]">
-                📅 &gt;{REFERRAL_CONFIG.bindMaxDay} · 📊 ≥{REFERRAL_CONFIG.bindMaxTrades}
+                📅 &gt;{REFERRAL_CONFIG.bindMaxDay} | 📊 ≥{REFERRAL_CONFIG.bindMaxTrades}
               </span>
             </div>
           )
@@ -213,8 +213,8 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="leading-snug">
               {isEn
-                ? `Welcome bonus claimed (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} energy).`
-                : `Бонус получен (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} энергии).`}
+                ? `Welcome bonus claimed (+$${REFERRAL_CONFIG.inviteeRewardCash} | +${REFERRAL_CONFIG.inviteeRewardFocus} energy).`
+                : `Бонус получен (+$${REFERRAL_CONFIG.inviteeRewardCash} | +${REFERRAL_CONFIG.inviteeRewardFocus} энергии).`}
             </span>
           </div>
         ) : (
@@ -276,8 +276,8 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
             >
               {qualification.qualified
                 ? isEn
-                  ? `Claim Bonus (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} energy)`
-                  : `Забрать бонус (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} энергии)`
+                  ? `Claim Bonus (+$${REFERRAL_CONFIG.inviteeRewardCash} | +${REFERRAL_CONFIG.inviteeRewardFocus} energy)`
+                  : `Забрать бонус (+$${REFERRAL_CONFIG.inviteeRewardCash} | +${REFERRAL_CONFIG.inviteeRewardFocus} энергии)`
                 : isEn
                   ? `Activation steps: ${qualification.completedSteps}/${qualification.totalSteps}`
                   : `Условия активации: ${qualification.completedSteps}/${qualification.totalSteps}`}
@@ -381,8 +381,8 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono-num flex-wrap">
             <span>{isEn ? 'No friends yet' : 'Пока никого'}</span>
             <span className="text-[11px] text-slate-300 font-bold">
-              🎯 {REFERRAL_CONFIG.qualifyMinTrades} {isEn ? 'tr.' : 'сд.'} · 📅 {isEn ? 'D' : 'Д'}
-              {REFERRAL_CONFIG.qualifyMinDay} · 💰 ${REFERRAL_CONFIG.qualifyMinNetWorth}
+              🎯 {REFERRAL_CONFIG.qualifyMinTrades} {isEn ? 'tr.' : 'сд.'} | 📅 {isEn ? 'D' : 'Д'}
+              {REFERRAL_CONFIG.qualifyMinDay} | 💰 ${REFERRAL_CONFIG.qualifyMinNetWorth}
             </span>
           </div>
         ) : (
@@ -420,7 +420,7 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
                       <span className="text-xs font-bold text-white truncate">{inv.nick}</span>
                       {showOnlineBadge && (
                         <span className="text-[10px] font-semibold text-emerald-400 shrink-0">
-                          · {isEn ? 'Online' : 'Онлайн'}
+                          | {isEn ? 'Online' : 'Онлайн'}
                         </span>
                       )}
                     </div>
@@ -430,11 +430,11 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
                           <span className="text-emerald-400 font-semibold whitespace-nowrap">
                             {isEn ? 'Active' : 'Активирован'}
                           </span>
-                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span className="whitespace-nowrap">
                             {isEn ? `D${inv.day}` : `Д${inv.day}`}
                           </span>
-                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span className="whitespace-nowrap">{formatUsd(inv.netWorth, 0)}</span>
                         </>
                       ) : (
@@ -442,12 +442,12 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
                           <span className="text-amber-300/90 font-semibold whitespace-nowrap">
                             {isEn ? 'Pending' : 'В процессе'}
                           </span>
-                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span className="whitespace-nowrap">
                             {inv.tradesCount}/{REFERRAL_CONFIG.qualifyMinTrades}{' '}
                             {isEn ? 'trades' : 'сд.'}
                           </span>
-                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span className="whitespace-nowrap">
                             {isEn ? `D${inv.day}` : `Д${inv.day}`}
                           </span>

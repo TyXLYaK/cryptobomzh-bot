@@ -53,18 +53,18 @@ function formatLastSeen(lastSeenAt: string | null, lang: Lang): string {
   if (!ts || Number.isNaN(ts)) return isEn ? 'Offline' : 'Офлайн';
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (diffSec < 120) {
-    return isEn ? 'Offline · just now' : 'Офлайн · только что';
+    return isEn ? 'Offline | just now' : 'Офлайн | только что';
   }
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) {
-    return isEn ? `Offline · ${diffMin}m ago` : `Офлайн · ${diffMin} мин назад`;
+    return isEn ? `Offline | ${diffMin}m ago` : `Офлайн | ${diffMin} мин назад`;
   }
   const diffHrs = Math.floor(diffMin / 60);
   if (diffHrs < 24) {
-    return isEn ? `Offline · ${diffHrs}h ago` : `Офлайн · ${diffHrs} ч назад`;
+    return isEn ? `Offline | ${diffHrs}h ago` : `Офлайн | ${diffHrs} ч назад`;
   }
   const diffDays = Math.floor(diffHrs / 24);
-  return isEn ? `Offline · ${diffDays}d ago` : `Офлайн · ${diffDays} дн назад`;
+  return isEn ? `Offline | ${diffDays}d ago` : `Офлайн | ${diffDays} дн назад`;
 }
 
 function formatJoinDate(joinedAt: string | null, lang: Lang): string {
@@ -208,7 +208,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 </span>
               </div>
               <div className="pt-2 text-xs font-mono-num text-slate-400">
-                {isEn ? `Season #${profile.seasonNumber}` : `Сезон #${profile.seasonNumber}`} ·{' '}
+                {isEn ? `Season #${profile.seasonNumber}` : `Сезон #${profile.seasonNumber}`} |{' '}
                 <span className="text-emerald-400 font-bold">
                   {profile.seasonPoints.toLocaleString('en-US')} pts
                 </span>
@@ -265,21 +265,21 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   {career && league && (
                     <div className="text-[11px] text-slate-300 truncate">
                       {career.current.icon} {isEn ? career.current.enTitle : career.current.ruTitle}
-                      <span className="text-slate-600 mx-1.5" aria-hidden="true">·</span>
+                      <span className="mx-1.5 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       {t.dayLabel} {profile.day}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* 2-Tab Segmented Switcher */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+              {/* 2-Tab Underline Switcher */}
+              <div className="grid grid-cols-2 border-b border-slate-800/90">
                 <button
                   type="button"
                   onClick={() => setTab('overview')}
-                  className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition ${
+                  className={`relative min-h-[36px] rounded-t-lg text-xs font-extrabold transition ${
                     tab === 'overview'
-                      ? 'bg-sky-500 text-slate-950'
+                      ? 'text-white bg-white/[0.055] after:absolute after:inset-x-3 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-sky-400'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -288,9 +288,9 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('games')}
-                  className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition ${
+                  className={`relative min-h-[36px] rounded-t-lg text-xs font-extrabold transition ${
                     tab === 'games'
-                      ? 'bg-sky-500 text-slate-950'
+                      ? 'text-white bg-white/[0.055] after:absolute after:inset-x-3 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-sky-400'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -334,7 +334,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                         <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {isEn ? 'Fut:' : 'Фьюч:'} {profile.futuresOpened} · P2P: {profile.p2pDealsCount}
+                        {isEn ? 'Fut:' : 'Фьюч:'} {profile.futuresOpened} | P2P: {profile.p2pDealsCount}
                       </div>
                     </div>
 
@@ -345,7 +345,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                         <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        🎖️ {profile.seasonMedals.length} · 🔥 {profile.loginStreak}
+                        🎖️ {profile.seasonMedals.length} | 🔥 {profile.loginStreak}
                         {isEn ? 'd' : 'д'}
                       </div>
                     </div>
@@ -408,7 +408,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                         <div className="text-[10px] font-bold text-amber-200">{isEn ? 'Racing' : 'Гонки'}</div>
                         <div className="text-base font-extrabold text-white">{profile.raceWins || 0}</div>
                         <div className="text-[10px] text-slate-400 leading-tight">
-                          {isEn ? 'wins' : 'побед'} · 🏅{profile.racePodiums || 0}
+                          {isEn ? 'wins' : 'побед'} | 🏅{profile.racePodiums || 0}
                         </div>
                         <div className="text-[10px] text-amber-300/90 font-bold">
                           {profile.raceMmr || 1000} MMR

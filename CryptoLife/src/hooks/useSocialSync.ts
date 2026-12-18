@@ -2382,8 +2382,8 @@ export function useSocialSync({
     }));
     notify(
       cur.lang === 'en'
-        ? `Treasury +$${amt} · Clan XP +${remote.gainedXp || 0}`
-        : `Казна +$${amt} · Опыт клана +${remote.gainedXp || 0}`
+        ? `Treasury +$${amt} | Clan XP +${remote.gainedXp || 0}`
+        : `Казна +$${amt} | Опыт клана +${remote.gainedXp || 0}`
     );
     if (cur.customSyndicate?.tag) {
       void syncClanRoster(cur.customSyndicate.tag);
@@ -2461,8 +2461,8 @@ export function useSocialSync({
     if ((remote.clanTreasuryGain || 0) > 0) parts.push(`+$${remote.clanTreasuryGain}`);
     notify(
       cur.lang === 'en'
-        ? `📜 Clan Contract claimed: ${parts.join(' · ')}`
-        : `📜 Контракт клана получен: ${parts.join(' · ')}`
+        ? `📜 Clan Contract claimed: ${parts.join(' | ')}`
+        : `📜 Контракт клана получен: ${parts.join(' | ')}`
     );
     if (cur.customSyndicate?.tag) {
       void syncClanRoster(cur.customSyndicate.tag);

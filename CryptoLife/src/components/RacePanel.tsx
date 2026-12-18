@@ -110,6 +110,7 @@ export interface RacePanelProps {
   onClearPendingCode?: () => void;
   onSyncEconomy?: (eco: RaceEconomySnapshot) => void;
   onMatchFinished?: (won: boolean) => void;
+  onMatchActiveChange?: (active: boolean) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -128,6 +129,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
   onClearPendingCode,
   onSyncEconomy,
   onMatchFinished,
+  onMatchActiveChange,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -137,6 +139,14 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
   const [subtab, setSubtab] = useState<RaceSubtab>('race');
   const [rooms, setRooms] = useState<RaceRoomSummary[]>([]);
   const [room, setRoom] = useState<RaceRoomView | null>(null);
+
+  const isInActiveRace = Boolean(room);
+  useEffect(() => {
+    onMatchActiveChange?.(isInActiveRace);
+    return () => {
+      onMatchActiveChange?.(false);
+    };
+  }, [isInActiveRace, onMatchActiveChange]);
   const [economy, setEconomy] = useState<RaceEconomySnapshot | null>(null);
   const [leaderboard, setLeaderboard] = useState<RaceLeaderboardEntry[]>([]);
   const [lapRecords, setLapRecords] = useState<RaceLapRecordEntry[]>([]);
@@ -792,8 +802,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
       const res = await createRaceRoomRemote({
         title: isSoloBots
           ? isEn
-            ? `Bots · ${tr.enName}`
-            : `Боты · ${tr.ruName}`
+            ? `Bots | ${tr.enName}`
+            : `Боты | ${tr.ruName}`
           : createTitle.trim(),
         trackId: createTrack,
         carClass: createClass,
@@ -894,7 +904,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
       const canRanked = state.balance >= 50;
       const tr = RACE_TRACKS[createTrack] || RACE_TRACKS.avenue;
       const res = await createRaceRoomRemote({
-        title: isEn ? `Quick GP · ${tr.enName}` : `Быстрый Гран-При · ${tr.ruName}`,
+        title: isEn ? `Quick GP | ${tr.enName}` : `Быстрый Гран-При | ${tr.ruName}`,
         trackId: createTrack,
         carClass: createClass,
         mode: canRanked ? 'ranked' : 'practice',
@@ -1216,9 +1226,9 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
               <span className="text-amber-300 font-bold">
                 {myTitle.icon} {isEn ? myTitle.en : myTitle.ru}
               </span>
-              <span aria-hidden="true">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span>{isEn ? `${myMmr} MMR` : `Рейтинг ${myMmr}`}</span>
-              <span aria-hidden="true">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span>
                 {isEn ? 'Payouts today' : 'Наград сегодня'}: {economy?.rewardsToday ?? 0}/
                 {economy?.dailyRewardCap ?? RACE_DAILY_REWARD_CAP}
@@ -1238,8 +1248,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
           </button>
         </div>
 
-        {/* 3 Clean Subtabs */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+        {/* 3 Clean Underline Subtabs */}
+        <div className="grid grid-cols-3 border-b border-slate-800/90">
           {(
             [
               { id: 'race', ru: room ? 'В заезде' : 'Заезды', en: room ? 'In Race' : 'Races' },
@@ -1254,10 +1264,10 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                 playSfx('nav');
                 setSubtab(tab.id);
               }}
-              className={`min-h-[38px] px-2 rounded-lg text-[11px] font-extrabold whitespace-nowrap truncate transition ${
+              className={`relative min-h-[38px] px-2 rounded-t-lg text-[11px] sm:text-xs font-extrabold whitespace-nowrap truncate transition ${
                 subtab === tab.id
-                  ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-                  : 'text-slate-400 hover:text-white border border-transparent'
+                  ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {isEn ? tab.en : tab.ru}
@@ -1372,8 +1382,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isEn ? 'Create Grand Prix' : 'Создать заезд'}
                         </div>
                         <div className="text-xs text-slate-400 font-mono-num truncate">
-                          {isEn ? selTrack.enName : selTrack.ruName} · {selTrack.totalLaps}{' '}
-                          {isEn ? 'laps' : 'кр.'} · {WEATHER_PRESET_META[createWeather].icon}{' '}
+                          {isEn ? selTrack.enName : selTrack.ruName}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{selTrack.totalLaps}{' '}
+                          {isEn ? 'laps' : 'кр.'}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{WEATHER_PRESET_META[createWeather].icon}{' '}
                           {isEn ? WEATHER_PRESET_META[createWeather].en : WEATHER_PRESET_META[createWeather].ru}
                         </div>
                       </div>
@@ -1410,7 +1420,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isEn ? '🏆 Ranked' : '🏆 Рейтинг'}
                         </div>
                         <div className="text-[11px] opacity-85 font-mono-num truncate mt-0.5">
-                          ${RACE_ENTRY_FEE_USD} · {isEn ? 'Prizes' : 'Призы'}
+                          ${RACE_ENTRY_FEE_USD}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{isEn ? 'Prizes' : 'Призы'}
                         </div>
                       </button>
                       <button
@@ -1429,7 +1439,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isEn ? '🤝 Lobby' : '🤝 Лобби'}
                         </div>
                         <div className="text-[11px] opacity-85 truncate mt-0.5">
-                          $0 · {isEn ? 'Friends' : 'С друзьями'}
+                          $0 | {isEn ? 'Friends' : 'С друзьями'}
                         </div>
                       </button>
                       <button
@@ -1448,7 +1458,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isEn ? '🤖 Bots' : '🤖 Боты'}
                         </div>
                         <div className="text-[11px] opacity-85 truncate mt-0.5">
-                          $0 · {isEn ? 'Instant' : 'Быстро'}
+                          $0 | {isEn ? 'Instant' : 'Быстро'}
                         </div>
                       </button>
                     </div>
@@ -1512,7 +1522,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                                 {isEn ? tr.enName : tr.ruName}
                               </div>
                               <div className="text-[11px] text-slate-400 font-mono-num truncate">
-                                {tr.totalLaps} {isEn ? 'laps' : 'кр.'} · {tr.wearMul.toFixed(1)}x
+                                {tr.totalLaps} {isEn ? 'laps' : 'кр.'}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{tr.wearMul.toFixed(1)}x
                               </div>
                             </button>
                           );
@@ -1523,7 +1533,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isEn ? selTrack.enName : selTrack.ruName}
                         </span>
                         <span className="shrink-0 text-slate-400">
-                          {trackTrait} · {isEn ? 'Wear' : 'Износ'} {selTrack.wearMul.toFixed(1)}x
+                          {trackTrait}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{isEn ? 'Wear' : 'Износ'} {selTrack.wearMul.toFixed(1)}x
                         </span>
                       </div>
                     </div>
@@ -1629,7 +1639,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                                 : isEn
                                   ? 'Private'
                                   : 'Приватная'}
-                              {createFillBots ? (isEn ? ' · Bots' : ' · Боты') : ''}
+                              {createFillBots ? (isEn ? ' | Bots' : ' | Боты') : ''}
                             </span>
                           </div>
                           <ChevronDown
@@ -1810,7 +1820,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           </span>
                           {rm.weatherPreset && rm.weatherPreset !== 'auto' && (
                             <>
-                              <span className="text-slate-600" aria-hidden="true">·</span>
+                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                               <span className="text-sky-300">
                                 {WEATHER_PRESET_META[rm.weatherPreset].icon}{' '}
                                 {isEn
@@ -1819,7 +1829,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                               </span>
                             </>
                           )}
-                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span className={rm.mode === 'ranked' ? 'text-amber-300 font-bold' : ''}>
                             {rm.mode === 'ranked'
                               ? isEn
@@ -1829,7 +1839,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                                 ? 'Free $0'
                                 : 'Тренировка $0'}
                           </span>
-                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                           <span>{rm.humanCount}/{rm.maxPlayers}</span>
                         </div>
                       </div>
@@ -1871,16 +1881,16 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                   <span className="text-[11px] font-mono-num text-emerald-300 font-bold">#{room.code}</span>
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
-                  {isEn ? activeTrack.enName : activeTrack.ruName} · {activeTrack.totalLaps}{' '}
+                  {isEn ? activeTrack.enName : activeTrack.ruName}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{activeTrack.totalLaps}{' '}
                   {isEn ? 'laps' : 'кругов'}
                   {room.weatherPreset && room.weatherPreset !== 'auto'
-                    ? ` · ${WEATHER_PRESET_META[room.weatherPreset].icon} ${
+                    ? ` | ${WEATHER_PRESET_META[room.weatherPreset].icon} ${
                         isEn
                           ? WEATHER_PRESET_META[room.weatherPreset].en
                           : WEATHER_PRESET_META[room.weatherPreset].ru
                       }`
                     : ''}{' '}
-                  ·{' '}
+                  |{' '}
                   {room.mode === 'ranked'
                     ? isEn
                       ? `Ranked ($${room.entryFeeUsd})`
@@ -2127,7 +2137,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isEn ? spec.enName : spec.ruName}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono-num">
-                          ⚡{spec.topSpeed} · 🛡️{spec.defense} · 🛞{spec.tireSave}
+                          ⚡{spec.topSpeed} | 🛡️{spec.defense} | 🛞{spec.tireSave}
                         </div>
                       </button>
                     );
@@ -2282,9 +2292,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                             Math.max(1, ...room.racers.map((r) => r.lap + 1))
                           )}/${activeTrack.totalLaps}`}
                     </span>
-                    <span className="text-slate-600 shrink-0" aria-hidden="true">
-                      ·
-                    </span>
+                    <span className="shrink-0 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                     <span className="text-[11px] font-semibold text-slate-300">
                       {isEn ? activeTrack.enName : activeTrack.ruName}
                     </span>
@@ -2322,13 +2330,13 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                       <span className="font-extrabold text-emerald-300">
                         {isEn ? `P${myRacer.position}` : `${myRacer.position} место`}
                       </span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       <span className={`font-bold ${myTireMeta.color}`}>
                         {isEn ? myTireMeta.enShort : myTireMeta.ruShort} {Math.round(myRacer.tireWear)}%
                       </span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       <span className={myTempMeta.cls}>{Math.round(myRacer.tireTemp)}°</span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       <span className="text-amber-300 font-bold">⚡{ersPct}%</span>
                     </div>
                     {myRacer.bestLapMs != null && (
@@ -2386,7 +2394,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                       <div>
                         {isSc ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-100 backdrop-blur-xs whitespace-nowrap">
-                            🟡 SC · {scReasonText} · {scSec}s
+                            🟡 SC | {scReasonText}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{scSec}s
                           </span>
                         ) : myRacer?.inSlipstream && !myRacer.punctured ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/25 border border-cyan-400/65 text-[10px] font-extrabold font-mono-num text-cyan-100 backdrop-blur-xs animate-pulse whitespace-nowrap">
@@ -2726,7 +2734,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isSc
                             ? isEn
                               ? 'SC Locked'
-                              : 'SC · Стоп'
+                              : 'SC | Стоп'
                             : room.me.ersBoostTicks > 0
                               ? isEn
                                 ? 'BOOSTING'
@@ -2769,7 +2777,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                           {isSc
                             ? isEn
                               ? 'SC Locked'
-                              : 'SC · Стоп'
+                              : 'SC | Стоп'
                             : (room.me.ersDefendTicks || 0) > 0
                               ? isEn
                                 ? 'DEFENDING'
@@ -2857,7 +2865,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                     </div>
                     {flRacer && room.fastestLapMs && (
                       <div className="text-xs font-mono-num text-amber-300 font-bold">
-                        ⚡ {isEn ? 'Fastest lap' : 'Лучший круг'}: {flRacer.nick} ·{' '}
+                        ⚡ {isEn ? 'Fastest lap' : 'Лучший круг'}: {flRacer.nick} |{' '}
                         {formatLapTimeMs(room.fastestLapMs)}
                         {room.mode === 'ranked' && !flRacer.isBot
                           ? ` (+${RACE_FASTEST_LAP_MMR_BONUS} MMR)`
@@ -2938,7 +2946,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                       </span>
                       {room.rematchWeatherPreset && (
                         <span className="text-slate-300">
-                          · {WEATHER_PRESET_META[room.rematchWeatherPreset].icon}{' '}
+                          | {WEATHER_PRESET_META[room.rematchWeatherPreset].icon}{' '}
                           {isEn
                             ? WEATHER_PRESET_META[room.rematchWeatherPreset].en
                             : WEATHER_PRESET_META[room.rematchWeatherPreset].ru}
@@ -2963,8 +2971,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                             : room.me!.carId;
                           const link = buildTelegramMiniAppLink('race');
                           const text = isEn
-                            ? `🏎️ CryptoHobo Grand Prix · P${myPos} on ${activeTrack.enName} (${carLabel}) · Best lap: ⏱️ ${myLap}! Beat my time:\n${link}`
-                            : `🏎️ CryptoHobo Гран-При · ${myPos}-е место на трассе «${activeTrack.ruName}» (${carLabel}) · Лучший круг: ⏱️ ${myLap}! Попробуй побить:\n${link}`;
+                            ? `🏎️ CryptoHobo Grand Prix | P${myPos} on ${activeTrack.enName} (${carLabel}) | Best lap: ⏱️ ${myLap}! Beat my time:\n${link}`
+                            : `🏎️ CryptoHobo Гран-При | ${myPos}-е место на трассе «${activeTrack.ruName}» (${carLabel}) | Лучший круг: ⏱️ ${myLap}! Попробуй побить:\n${link}`;
                           onShareInvite(text);
                         }}
                         className="min-h-[42px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-95"
@@ -3059,11 +3067,11 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                               {r.pitRemainingTicks > 0 && (isEn ? ' (PIT)' : ' (БОКСЫ)')}
                             </div>
                             <div className="text-[10px] text-slate-400 truncate font-mono-num">
-                              {carSpec ? (isEn ? carSpec.enName : carSpec.ruName) : r.carId} ·{' '}
+                              {carSpec ? (isEn ? carSpec.enName : carSpec.ruName) : r.carId} |{' '}
                               <span className={tempMeta.cls}>{tempMeta.text}</span>
                               {r.bestLapMs != null && (
                                 <span className={hasFastestLap ? ' text-amber-300 font-bold' : ''}>
-                                  {' · '}
+                                  {' | '}
                                   {hasFastestLap ? '⚡' : '⏱️'}
                                   {formatLapTimeMs(r.bestLapMs)}
                                 </span>

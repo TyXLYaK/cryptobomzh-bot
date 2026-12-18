@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Car,
+  ArrowLeft,
+  Compass,
   Eye,
   EyeOff,
   Flame,
   Gamepad2,
+  HelpCircle,
   ImageDown,
   Lock,
   Pencil,
+  Settings,
   Share2,
   Shield,
   Sparkles,
   Star,
-  User,
+  Wallet,
   X,
 } from 'lucide-react';
 import { PREMIUM_AVATARS } from '../../core/donate';
@@ -40,7 +43,6 @@ import { AvatarDisplay } from '../AvatarDisplay';
 import { EquityCurveCard } from '../EquityCurveCard';
 import { MedalHudIcon } from '../HudIcons';
 import { InfoNotePopover } from '../InfoNotePopover';
-import { SwipeSheet } from '../SwipeSheet';
 
 interface ProfileCardModalProps {
   open: boolean;
@@ -60,6 +62,10 @@ interface ProfileCardModalProps {
   onShareCardResult?: (status: 'shared' | 'downloaded' | 'error') => void;
   onOpenDonate?: () => void;
   onOpenChangeNickname?: () => void;
+  onOpenRoadmap?: () => void;
+  onOpenPortfolio?: () => void;
+  onOpenHelp?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
@@ -80,6 +86,10 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   onShareCardResult,
   onOpenDonate,
   onOpenChangeNickname,
+  onOpenRoadmap,
+  onOpenPortfolio,
+  onOpenHelp,
+  onOpenSettings,
 }) => {
   const clockNowMs = useClockMs(15_000, open && propNowMs === undefined);
   const nowMs = propNowMs ?? clockNowMs;
@@ -144,19 +154,21 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[70] bg-[#070910] sm:bg-black/75 sm:backdrop-blur-sm flex items-stretch sm:items-center justify-center p-0 sm:p-4"
     >
-      <SwipeSheet
-        onClose={onClose}
-        className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
-      >
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <User className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="font-bold text-sm text-white truncate">
-              {isEn ? 'Player Profile' : 'Профиль'}
+      <div className="w-full h-[100dvh] sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-2xl bg-[#0b0f1a] sm:border sm:border-slate-700/90 flex flex-col overflow-hidden screen-enter">
+        {/* Slim Sticky Top App Bar (full-screen tab feel on mobile) */}
+        <div className="px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex items-center gap-1.5 min-w-0 py-1 pr-2 rounded-lg text-slate-200 hover:text-white active:scale-95 transition"
+          >
+            <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-extrabold text-sm text-white truncate">
+              {isEn ? 'Profile' : 'Профиль'}
             </span>
-          </div>
+          </button>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -200,85 +212,22 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
               className="h-8 px-2.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>{t.shareBtn}</span>
+              <span className="hidden min-[380px]:inline">{t.shareBtn}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+              aria-label={isEn ? 'Close' : 'Закрыть'}
+              className="hidden sm:flex w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Fixed Compact Identity Header + Segmented Tabs */}
-        <div className="px-4 pt-3.5 pb-2.5 bg-[#090d17] border-b border-slate-800/80 space-y-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={openCustomizeOverlay}
-              title={isEn ? 'Customize avatar & frames' : 'Настроить аватар и рамки'}
-              className={`relative w-14 h-14 rounded-2xl bg-slate-900 border flex items-center justify-center shrink-0 hover:scale-[1.03] active:scale-95 transition ${cosmetic.ringClass}`}
-            >
-              <span className="w-full h-full rounded-[inherit] overflow-hidden block">
-                <AvatarDisplay avatar={state.avatar} emojiClassName="text-3xl" alt={playerName} />
-              </span>
-              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border border-slate-950 flex items-center justify-center text-slate-950 z-10 shadow">
-                <Pencil className="w-2.5 h-2.5" />
-              </span>
-            </button>
-
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-base font-extrabold text-white truncate">{playerName}</span>
-                {inClan && syndicate.tag && (
-                  <span className={`text-xs font-extrabold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
-                    [{syndicate.tag}]
-                  </span>
-                )}
-                {onOpenChangeNickname && (
-                  <button
-                    type="button"
-                    onClick={onOpenChangeNickname}
-                    title={
-                      hasOnlineSession && nicknameChangesLeft <= 0
-                        ? isEn
-                          ? 'Nickname already changed (1/1)'
-                          : 'Никнейм уже изменён (1/1)'
-                        : isEn
-                          ? 'Change nickname (1 time)'
-                          : 'Сменить никнейм (1 раз)'
-                    }
-                    className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
-                      hasOnlineSession && nicknameChangesLeft <= 0
-                        ? 'bg-slate-900/70 border-slate-800 text-slate-500'
-                        : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-amber-300'
-                    }`}
-                  >
-                    {hasOnlineSession && nicknameChangesLeft <= 0 ? (
-                      <Lock className="w-3 h-3" />
-                    ) : (
-                      <Pencil className="w-3 h-3" />
-                    )}
-                  </button>
-                )}
-              </div>
-              <div className="text-xs text-slate-300 truncate">
-                {career.current.icon} {isEn ? career.current.enTitle : career.current.ruTitle}
-                <span className="text-slate-600 mx-1.5" aria-hidden="true">·</span>
-                {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono-num truncate">
-                {t.dayLabel} {state.day}
-                <span className="text-slate-600 mx-1.5" aria-hidden="true">·</span>
-                {cosmetic.icon} {isEn ? cosmetic.enTitle : cosmetic.ruTitle}
-                {tgActive ? ' · Telegram' : ''}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+        {/* Slim Sticky 3-Tab Underline Switcher */}
+        <div className="px-2 bg-[#090d17] border-b border-slate-800/90 shrink-0">
+          <div className="grid grid-cols-3">
             {(
               [
                 { id: 'overview', label: isEn ? 'Overview' : 'Обзор' },
@@ -290,9 +239,9 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setProfileTab(item.id)}
-                className={`min-h-[34px] px-2 rounded-lg text-[11px] font-extrabold transition whitespace-nowrap ${
+                className={`relative h-9 px-2 text-xs font-extrabold transition whitespace-nowrap rounded-t-lg ${
                   profileTab === item.id
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -302,65 +251,188 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 space-y-3 overflow-y-auto custom-scroll flex-1">
+        <div className="p-3 sm:p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2.5 overflow-y-auto custom-scroll flex-1">
           {profileTab === 'overview' && (
             <>
-              {/* Core Stats 2x2 Grid */}
+              {/* Compact Identity Card */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/85 p-2.5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={openCustomizeOverlay}
+                  title={isEn ? 'Customize avatar & frames' : 'Настроить аватар и рамки'}
+                  className={`relative w-12 h-12 rounded-xl bg-slate-900 border flex items-center justify-center shrink-0 hover:scale-[1.03] active:scale-95 transition ${cosmetic.ringClass}`}
+                >
+                  <span className="w-full h-full rounded-[inherit] overflow-hidden block">
+                    <AvatarDisplay avatar={state.avatar} emojiClassName="text-2xl" alt={playerName} />
+                  </span>
+                  <span className="absolute -bottom-1 -right-1 w-4.5 h-4.5 rounded-full bg-emerald-500 border border-slate-950 flex items-center justify-center text-slate-950 z-10 shadow">
+                    <Pencil className="w-2.5 h-2.5" />
+                  </span>
+                </button>
+
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-extrabold text-white truncate">{playerName}</span>
+                    {inClan && syndicate.tag && (
+                      <span className={`text-[11px] font-extrabold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
+                        [{syndicate.tag}]
+                      </span>
+                    )}
+                    {onOpenChangeNickname && (
+                      <button
+                        type="button"
+                        onClick={onOpenChangeNickname}
+                        title={
+                          hasOnlineSession && nicknameChangesLeft <= 0
+                            ? isEn
+                              ? 'Nickname already changed (1/1)'
+                              : 'Никнейм уже изменён (1/1)'
+                            : isEn
+                              ? 'Change nickname (1 time)'
+                              : 'Сменить никнейм (1 раз)'
+                        }
+                        className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition ${
+                          hasOnlineSession && nicknameChangesLeft <= 0
+                            ? 'bg-slate-900/70 border-slate-800 text-slate-500'
+                            : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-amber-300'
+                        }`}
+                      >
+                        {hasOnlineSession && nicknameChangesLeft <= 0 ? (
+                          <Lock className="w-2.5 h-2.5" />
+                        ) : (
+                          <Pencil className="w-2.5 h-2.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11.5px] text-slate-300 truncate">
+                    {career.current.icon} {isEn ? career.current.enTitle : career.current.ruTitle}
+                    <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                    {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
+                  </div>
+                  <div className="text-[10.5px] text-slate-400 font-mono-num truncate">
+                    {t.dayLabel} {state.day}
+                    <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                    {cosmetic.icon} {isEn ? cosmetic.enTitle : cosmetic.ruTitle}
+                    {tgActive ? ' | Telegram' : ''}
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Character Hub Shortcuts */}
+              {(onOpenRoadmap || onOpenPortfolio || onOpenHelp || onOpenSettings) && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {onOpenRoadmap && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenRoadmap();
+                      }}
+                      className="min-h-[38px] px-1.5 py-1 rounded-xl bg-[#070a12] hover:bg-slate-800/90 border border-slate-800/90 text-slate-200 flex items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 whitespace-nowrap"
+                    >
+                      <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="truncate">{isEn ? 'Path' : 'Путь'}</span>
+                    </button>
+                  )}
+                  {onOpenPortfolio && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPortfolio();
+                      }}
+                      className="min-h-[38px] px-1.5 py-1 rounded-xl bg-[#070a12] hover:bg-slate-800/90 border border-slate-800/90 text-slate-200 flex items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 whitespace-nowrap"
+                    >
+                      <Wallet className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">{isEn ? 'Assets' : 'Активы'}</span>
+                    </button>
+                  )}
+                  {onOpenHelp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenHelp();
+                      }}
+                      className="min-h-[38px] px-1.5 py-1 rounded-xl bg-[#070a12] hover:bg-slate-800/90 border border-slate-800/90 text-slate-200 flex items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 whitespace-nowrap"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <span className="truncate">{isEn ? 'Help' : 'Помощь'}</span>
+                    </button>
+                  )}
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSettings();
+                      }}
+                      className="min-h-[38px] px-1.5 py-1 rounded-xl bg-[#070a12] hover:bg-slate-800/90 border border-slate-800/90 text-slate-200 flex items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 whitespace-nowrap"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                      <span className="truncate">{isEn ? 'Prefs' : 'Опции'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Core Stats 2x2 Grid (compact so entire Overview fits on 1 mobile screen) */}
               <div className="grid grid-cols-2 gap-2 font-mono-num">
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
-                  <div className="text-base font-extrabold text-emerald-400">{formatUsd(netWorth, 0)}</div>
-                  <div className="text-[11px] text-slate-400">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-0.5">
+                  <div className="text-[10.5px] text-slate-400">{t.netWorthLabel}</div>
+                  <div className="text-sm sm:text-base font-extrabold text-emerald-400">{formatUsd(netWorth, 0)}</div>
+                  <div className="text-[10.5px] text-slate-400">
                     {isEn ? 'Peak:' : 'Пик:'}{' '}
                     <span className="text-slate-200">{formatUsd(state.peakNetWorth, 0)}</span>
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-0.5">
+                  <div className="text-[10.5px] text-slate-400">
                     {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
                   </div>
-                  <div className="text-base font-extrabold text-sky-300">
-                    #{seasonRank} · {seasonPts.toLocaleString('en-US')}
+                  <div className="text-sm sm:text-base font-extrabold text-sky-300">
+                    #{seasonRank}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{seasonPts.toLocaleString('en-US')}
                   </div>
-                  <div className={`text-[11px] font-semibold ${seasonRoi >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                  <div className={`text-[10.5px] font-semibold ${seasonRoi >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
                     ROI {seasonRoi >= 0 ? '+' : ''}
                     {seasonRoi}%
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
-                  <div className="text-base font-extrabold text-white">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-0.5">
+                  <div className="text-[10.5px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
+                  <div className="text-sm sm:text-base font-extrabold text-white">
                     {state.stats.tradesCount}{' '}
                     <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[10.5px] text-slate-400">
                     {traderStats.closedCount > 0 ? (
                       <>
-                        WR <span className="text-emerald-300 font-bold">{traderStats.winRatePct}%</span> · P2P{' '}
+                        WR <span className="text-emerald-300 font-bold">{traderStats.winRatePct}%</span> | P2P{' '}
                         {state.stats.p2pDealsCount}
                       </>
                     ) : (
                       <>
-                        {isEn ? 'Fut:' : 'Фьюч:'} {state.stats.futuresOpened} · P2P {state.stats.p2pDealsCount}
+                        {isEn ? 'Fut:' : 'Фьюч:'} {state.stats.futuresOpened} | P2P {state.stats.p2pDealsCount}
                       </>
                     )}
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">{isEn ? 'Progress' : 'Прогресс'}</div>
-                  <div className="text-base font-extrabold text-amber-300">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-0.5">
+                  <div className="text-[10.5px] text-slate-400">{isEn ? 'Progress' : 'Прогресс'}</div>
+                  <div className="text-sm sm:text-base font-extrabold text-amber-300">
                     {achDone}/{ACHIEVEMENTS.length}{' '}
                     <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono-num">
+                  <div className="flex items-center gap-2 text-[10.5px] text-slate-400 font-mono-num">
                     <span className="inline-flex items-center gap-1">
                       <MedalHudIcon className="w-3.5 h-3.5 shrink-0" />
                       <span>{state.seasonMedals.length}</span>
                     </span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                     <span className="inline-flex items-center gap-1">
                       <Flame className="w-3 h-3 text-orange-400 shrink-0" />
                       <span>
@@ -372,38 +444,31 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                 </div>
               </div>
 
-              <EquityCurveCard
-                tradeHistory={state.tradeHistory}
-                netWorth={netWorth}
-                peakNetWorth={state.peakNetWorth}
-                lang={state.lang}
-              />
-
               {/* Compact Visual Asset Cards (Clan, Housing, Car) */}
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
-                  <div className="h-5 flex items-center justify-center text-lg leading-none">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2 text-center space-y-0.5">
+                  <div className="h-5 flex items-center justify-center text-base leading-none">
                     {inClan ? syndicate.icon : <Shield className="w-4 h-4 text-sky-400" />}
                   </div>
                   <div className="text-[10px] text-slate-400">{t.navClan}</div>
                   <div className="text-[11px] font-bold text-white truncate">
                     {inClan ? `[${syndicate.tag}]` : isEn ? 'None' : 'Нет'}
                   </div>
-                  <div className="text-[10px] text-slate-500 truncate">
+                  <div className="text-[9.5px] text-slate-500 truncate">
                     {inClan ? (isEn ? clanRole.en : clanRole.ru) : isEn ? 'Free agent' : 'Свободный'}
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
-                  <div className="text-lg leading-none">{activeHome.icon}</div>
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2 text-center space-y-0.5">
+                  <div className="text-base leading-none">{activeHome.icon}</div>
                   <div className="text-[10px] text-slate-400">{t.housingTitle}</div>
                   <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
                     {isEn ? activeHome.enName : activeHome.ruName}
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
-                  <div className="text-lg leading-none">{activeCar.icon}</div>
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2 text-center space-y-0.5">
+                  <div className="text-base leading-none">{activeCar.icon}</div>
                   <div className="text-[10px] text-slate-400">{t.carsTitle}</div>
                   <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
                     {isEn ? activeCar.enName : activeCar.ruName}
@@ -411,8 +476,8 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                 </div>
               </div>
 
-              {/* Privacy Toggle */}
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+              {/* Compact Privacy Toggle */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2.5">
                 <button
                   type="button"
                   role="switch"
@@ -462,10 +527,17 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
 
           {profileTab === 'stats' && (
             <>
+              <EquityCurveCard
+                tradeHistory={state.tradeHistory}
+                netWorth={netWorth}
+                peakNetWorth={state.peakNetWorth}
+                lang={state.lang}
+              />
+
               {/* Trader Statistics Card */}
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-white">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+                <div className="px-3 py-2 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-bold text-emerald-200">
                     {isEn ? 'Trader Analytics' : 'Статистика трейдера'}
                   </span>
                   <span className="text-[11px] font-mono-num text-slate-400">
@@ -473,118 +545,120 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                   </span>
                 </div>
 
-                {traderStats.closedCount > 0 ? (
-                  <>
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-mono-num">
-                        <span className="text-emerald-300 font-bold">
-                          {isEn ? 'Winrate' : 'Винрейт'} {traderStats.winRatePct}% ({traderStats.wins}W / {traderStats.losses}L)
-                        </span>
-                        <span
-                          className={`font-extrabold ${
-                            traderStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {traderStats.totalPnl >= 0 ? '+' : ''}
-                          {formatUsd(traderStats.totalPnl)}
-                        </span>
+                <div className="p-3 space-y-2.5">
+                  {traderStats.closedCount > 0 ? (
+                    <>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-mono-num">
+                          <span className="text-emerald-300 font-bold">
+                            {isEn ? 'Winrate' : 'Винрейт'} {traderStats.winRatePct}% ({traderStats.wins}W / {traderStats.losses}L)
+                          </span>
+                          <span
+                            className={`font-extrabold ${
+                              traderStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {traderStats.totalPnl >= 0 ? '+' : ''}
+                            {formatUsd(traderStats.totalPnl)}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-rose-500/35 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-400 transition-all"
+                            style={{ width: `${Math.max(4, Math.min(100, traderStats.winRatePct))}%` }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-2 rounded-full bg-rose-500/35 overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-400 transition-all"
-                          style={{ width: `${Math.max(4, Math.min(100, traderStats.winRatePct))}%` }}
-                        />
+
+                      <div className="grid grid-cols-3 gap-2 pt-1 font-mono-num text-center">
+                        <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'Best' : 'Лучшая'}</div>
+                          <div className="text-xs font-extrabold text-emerald-400 mt-0.5">
+                            {traderStats.bestTrade && (traderStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
+                            {formatUsd(traderStats.bestTrade?.pnlUsd ?? 0)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">{traderStats.bestTrade?.coinId || '—'}</div>
+                        </div>
+
+                        <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'Worst' : 'Худшая'}</div>
+                          <div
+                            className={`text-xs font-extrabold mt-0.5 ${
+                              (traderStats.worstTrade?.pnlUsd ?? 0) < 0 ? 'text-rose-400' : 'text-slate-300'
+                            }`}
+                          >
+                            {(traderStats.worstTrade?.pnlUsd ?? 0) > 0 ? '+' : ''}
+                            {formatUsd(traderStats.worstTrade?.pnlUsd ?? 0)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">{traderStats.worstTrade?.coinId || '—'}</div>
+                        </div>
+
+                        <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'Avg PnL' : 'Средняя'}</div>
+                          <div
+                            className={`text-xs font-extrabold mt-0.5 ${
+                              traderStats.avgPnl >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {traderStats.avgPnl >= 0 ? '+' : ''}
+                            {formatUsd(traderStats.avgPnl)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {state.stats.tradesCount} {isEn ? 'tot.' : 'всего'}
+                          </div>
+                        </div>
                       </div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-slate-400 py-2 text-center">
+                      {isEn
+                        ? 'Close your first profitable or losing trade to see winrate & PnL stats.'
+                        : 'Закрой первую сделку на Бирже, чтобы увидеть винрейт и статистику PnL.'}
                     </div>
+                  )}
 
-                    <div className="grid grid-cols-3 gap-2 pt-1 font-mono-num text-center">
-                      <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
-                        <div className="text-[10px] text-slate-400">{isEn ? 'Best' : 'Лучшая'}</div>
-                        <div className="text-xs font-extrabold text-emerald-400 mt-0.5">
-                          {traderStats.bestTrade && (traderStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
-                          {formatUsd(traderStats.bestTrade?.pnlUsd ?? 0)}
-                        </div>
-                        <div className="text-[10px] text-slate-500">{traderStats.bestTrade?.coinId || '—'}</div>
-                      </div>
-
-                      <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
-                        <div className="text-[10px] text-slate-400">{isEn ? 'Worst' : 'Худшая'}</div>
-                        <div
-                          className={`text-xs font-extrabold mt-0.5 ${
-                            (traderStats.worstTrade?.pnlUsd ?? 0) < 0 ? 'text-rose-400' : 'text-slate-300'
-                          }`}
-                        >
-                          {(traderStats.worstTrade?.pnlUsd ?? 0) > 0 ? '+' : ''}
-                          {formatUsd(traderStats.worstTrade?.pnlUsd ?? 0)}
-                        </div>
-                        <div className="text-[10px] text-slate-500">{traderStats.worstTrade?.coinId || '—'}</div>
-                      </div>
-
-                      <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
-                        <div className="text-[10px] text-slate-400">{isEn ? 'Avg PnL' : 'Средняя'}</div>
-                        <div
-                          className={`text-xs font-extrabold mt-0.5 ${
-                            traderStats.avgPnl >= 0 ? 'text-emerald-300' : 'text-rose-400'
-                          }`}
-                        >
-                          {traderStats.avgPnl >= 0 ? '+' : ''}
-                          {formatUsd(traderStats.avgPnl)}
-                        </div>
-                        <div className="text-[10px] text-slate-500">
-                          {state.stats.tradesCount} {isEn ? 'tot.' : 'всего'}
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-xs text-slate-400 py-2 text-center">
-                    {isEn
-                      ? 'Close your first profitable or losing trade to see winrate & PnL stats.'
-                      : 'Закрой первую сделку на Бирже, чтобы увидеть винрейт и статистику PnL.'}
+                  <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                    <span>
+                      {isEn ? 'Spot/All:' : 'Сделок:'} <strong className="text-white">{state.stats.tradesCount}</strong>
+                    </span>
+                    <span>
+                      {isEn ? 'Futures:' : 'Фьючерсы:'} <strong className="text-white">{state.stats.futuresOpened}</strong>
+                    </span>
+                    <span>
+                      P2P: <strong className="text-white">{state.stats.p2pDealsCount}</strong>
+                    </span>
                   </div>
-                )}
-
-                <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between text-[11px] font-mono-num text-slate-400">
-                  <span>
-                    {isEn ? 'Spot/All:' : 'Сделок:'} <strong className="text-white">{state.stats.tradesCount}</strong>
-                  </span>
-                  <span>
-                    {isEn ? 'Futures:' : 'Фьючерсы:'} <strong className="text-white">{state.stats.futuresOpened}</strong>
-                  </span>
-                  <span>
-                    P2P: <strong className="text-white">{state.stats.p2pDealsCount}</strong>
-                  </span>
                 </div>
               </div>
 
-              {/* Mini-Games 3-Column Visual Cards (Racing, Mafia, Battleship) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                    <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
+              {/* Mini-Games Card */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+                <div className="px-3 py-2 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-bold text-indigo-200 flex items-center gap-1.5">
+                    <Gamepad2 className="w-3.5 h-3.5 text-indigo-300" />
                     <span>{isEn ? 'Mini-Games' : 'Мини-игры'}</span>
                   </span>
                   <span className="text-[11px] font-mono-num text-amber-300 font-bold">
-                    🏆 {isEn ? 'Daily cups:' : 'Турниры дня:'} {state.dailyTournamentWins}
+                    {isEn ? 'Daily cups:' : 'Турниры дня:'} {state.dailyTournamentWins}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 font-mono-num">
-                  <div className="rounded-xl bg-[#070a12] border border-amber-500/25 p-2.5 text-center space-y-1">
+                <div className="p-2.5 grid grid-cols-3 gap-2 font-mono-num">
+                  <div className="rounded-xl bg-[#0c101b] border border-slate-800/85 p-2.5 text-center space-y-1">
                     <div className="text-lg leading-none">🏎️</div>
-                    <div className="text-[10px] font-bold text-amber-200">{isEn ? 'Racing' : 'Гонки'}</div>
+                    <div className="text-[10px] font-bold text-slate-200">{isEn ? 'Racing' : 'Гонки'}</div>
                     <div className="text-base font-extrabold text-white">{state.stats.raceWins || 0}</div>
                     <div className="text-[10px] text-slate-400 leading-tight">
-                      {isEn ? 'wins' : 'побед'} · 🏅{state.stats.racePodiums || 0}
+                      {isEn ? 'wins' : 'побед'} | 🏅{state.stats.racePodiums || 0}
                     </div>
                     <div className="text-[10px] text-amber-300/90 font-bold">
                       {state.stats.raceMmr || 1000} MMR
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-[#070a12] border border-fuchsia-500/25 p-2.5 text-center space-y-1">
+                  <div className="rounded-xl bg-[#0c101b] border border-slate-800/85 p-2.5 text-center space-y-1">
                     <div className="text-lg leading-none">🎭</div>
-                    <div className="text-[10px] font-bold text-fuchsia-200">{isEn ? 'Mafia' : 'Мафия'}</div>
+                    <div className="text-[10px] font-bold text-slate-200">{isEn ? 'Mafia' : 'Мафия'}</div>
                     <div className="text-base font-extrabold text-white">{state.stats.mafiaWins || 0}</div>
                     <div className="text-[10px] text-slate-400 leading-tight">
                       {isEn ? 'wins' : 'побед'}
@@ -594,12 +668,12 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-[#070a12] border border-sky-500/25 p-2.5 text-center space-y-1">
+                  <div className="rounded-xl bg-[#0c101b] border border-slate-800/85 p-2.5 text-center space-y-1">
                     <div className="text-lg leading-none">⚓</div>
-                    <div className="text-[10px] font-bold text-sky-200">{isEn ? 'Battleship' : 'Морской бой'}</div>
+                    <div className="text-[10px] font-bold text-slate-200">{isEn ? 'Battleship' : 'Морской бой'}</div>
                     <div className="text-base font-extrabold text-white">{state.stats.battleshipWins || 0}</div>
                     <div className="text-[10px] text-slate-400 leading-tight">
-                      PvP {(state.stats.battleshipBotWins || 0) > 0 ? `· 🤖${state.stats.battleshipBotWins}` : ''}
+                      PvP {(state.stats.battleshipBotWins || 0) > 0 ? `| 🤖${state.stats.battleshipBotWins}` : ''}
                     </div>
                     <div className="text-[10px] text-slate-500">
                       {state.stats.battleshipGames || 0} {isEn ? 'games' : 'игр'}
@@ -613,43 +687,45 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
           {profileTab === 'trophies' && (
             <>
               {/* Eternal Season Medals */}
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
-                <div className="flex items-center justify-between text-xs font-extrabold text-white">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+                <div className="px-3 py-2 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between text-[12.5px] font-bold text-amber-200">
                   <span>{t.eternalMedalsTitle}</span>
                   <span className="font-mono-num text-amber-300">{state.seasonMedals.length}</span>
                 </div>
-                {state.seasonMedals.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {state.seasonMedals.slice(0, 12).map((m) => (
-                      <span
-                        key={m.id}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/35 text-[11px] text-amber-200 font-mono-num"
-                      >
-                        <span>{m.icon}</span>
-                        <span>
-                          S{m.season} #{m.rank}
+                <div className="p-3">
+                  {state.seasonMedals.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {state.seasonMedals.slice(0, 12).map((m) => (
+                        <span
+                          key={m.id}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/35 text-[11px] text-amber-200 font-mono-num"
+                        >
+                          <span>{m.icon}</span>
+                          <span>
+                            S{m.season} #{m.rank}
+                          </span>
                         </span>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-slate-400">
-                    {isEn
-                      ? 'Finish a 21-day season in Top-10 or reach milestones to collect eternal medals.'
-                      : 'Заверши 21-дневный сезон в рейтинге, чтобы собрать вечные медали.'}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-400">
+                      {isEn
+                        ? 'Finish a 21-day season in Top-10 or reach milestones to collect eternal medals.'
+                        : 'Заверши 21-дневный сезон в рейтинге, чтобы собрать вечные медали.'}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Achievements Visual Grid (includes Racing, Mafia, Battleship & Trading) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between px-0.5 text-xs font-extrabold text-white">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+                <div className="px-3 py-2 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between text-[12.5px] font-bold text-emerald-200">
                   <span>{isEn ? 'Achievements' : 'Достижения'}</span>
                   <span className="font-mono-num text-emerald-300">
                     {achDone}/{ACHIEVEMENTS.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="p-2.5 grid grid-cols-2 gap-1.5">
                   {ACHIEVEMENTS.map((a) => {
                     const unlocked = Boolean(state.upgrades[`ach_${a.id}`]);
                     return (
@@ -707,7 +783,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
             </>
           )}
         </div>
-      </SwipeSheet>
+      </div>
 
       {/* Layered Profile Style Overlay (Avatar / Avatar Frame / Message Frame) */}
       {customizeOpen && (() => {
@@ -773,7 +849,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
 
               {/* 3 Segmented Tabs */}
               <div className="px-3 pt-2.5 pb-2 bg-[#0c101b] border-b border-slate-800/70 shrink-0">
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800">
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12]">
                   {(
                     [
                       { id: 'avatar', label: isEn ? 'Avatar' : 'Аватарка' },
@@ -785,9 +861,9 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setCustomizeTab(tab.id)}
-                      className={`h-8 rounded-lg text-[11px] font-extrabold transition ${
+                      className={`h-8 rounded-lg text-[11px] font-bold transition ${
                         customizeTab === tab.id
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                          ? 'bg-emerald-500/20 text-emerald-50 ring-1 ring-emerald-400/60'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >

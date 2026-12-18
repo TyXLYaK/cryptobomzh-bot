@@ -512,11 +512,11 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
                   ? `${seasonClock.daysLeft}d ${seasonClock.hoursLeft}h left`
                   : `Осталось ${seasonClock.daysLeft}д ${seasonClock.hoursLeft}ч`}
               </span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-slate-300 font-semibold">
                 {isEn ? `Tier ${reachedCount}/${TOTAL_TIERS}` : `Ур. ${reachedCount}/${TOTAL_TIERS}`}
               </span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-emerald-300 font-bold">
                 {seasonPoints.toLocaleString('en-US')} pts
               </span>
@@ -554,7 +554,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
                   <span>...</span>
                 ) : (
                   <span className="inline-flex items-center gap-1">
-                    <span>{isEn ? 'Unlock PRO · 300' : 'Открыть PRO · 300'}</span>
+                    <span>{isEn ? 'Unlock PRO | 300' : 'Открыть PRO | 300'}</span>
                     <StarHudIcon className="w-3.5 h-3.5 shrink-0" />
                   </span>
                 )}
@@ -639,7 +639,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
             <span className="text-xs sm:text-sm font-extrabold text-white whitespace-nowrap">
               {isEn ? '30 Tiers' : '30 уровней'}
               <span className="hidden sm:inline text-slate-400 font-semibold">
-                {isEn ? ' · Standard & PRO' : ' · Стандарт и PRO'}
+                {isEn ? ' | Standard & PRO' : ' | Стандарт и PRO'}
               </span>
             </span>
           </div>

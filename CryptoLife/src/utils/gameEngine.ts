@@ -16,6 +16,7 @@ import {
   SCAM_P2P_TEMPLATES,
   SEASON_DAYS,
   SEASON_EPOCH_MS,
+  SEASON_PASS_TIERS,
   SIDE_JOB_MAX_GROSS_ASSETS,
   STARTING_BALANCE,
   UPGRADES,
@@ -1766,9 +1767,23 @@ export function getTournamentBonusMult(
   return { mult, whaleHit };
 }
 
+export function getClaimedSeasonPassCash(
+  state: Pick<GameState, 'seasonPassClaimedFree' | 'seasonPassClaimedPro'>
+): number {
+  const claimedFree = new Set(Array.isArray(state.seasonPassClaimedFree) ? state.seasonPassClaimedFree : []);
+  const claimedPro = new Set(Array.isArray(state.seasonPassClaimedPro) ? state.seasonPassClaimedPro : []);
+  let total = 0;
+  for (const tier of SEASON_PASS_TIERS) {
+    if (claimedFree.has(tier.tier)) total += Math.max(0, Number(tier.free.cash) || 0);
+    if (claimedPro.has(tier.tier)) total += Math.max(0, Number(tier.pro.cash) || 0);
+  }
+  return Number(total.toFixed(2));
+}
+
 export function getSeasonEffectiveNetWorth(state: GameState, netWorth: number): number {
   const excludedP2p = Math.max(0, Number(state.seasonP2pProfit) || 0);
-  return Number((netWorth - excludedP2p).toFixed(2));
+  const excludedPassCash = getClaimedSeasonPassCash(state);
+  return Number((netWorth - excludedP2p - excludedPassCash).toFixed(2));
 }
 
 export function getSeasonPoints(state: GameState, netWorth: number): number {

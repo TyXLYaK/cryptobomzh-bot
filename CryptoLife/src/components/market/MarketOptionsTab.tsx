@@ -138,7 +138,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                     : '▼ НИЖЕ'}
               </span>
               <span className="text-[10px] font-mono-num text-slate-400">
-                {activeOpt.durationSec}s · x{activeOpt.payoutMult.toFixed(2)}
+                {activeOpt.durationSec}s | x{activeOpt.payoutMult.toFixed(2)}
               </span>
             </div>
             <span className="text-sm font-extrabold font-mono-num text-amber-300 shrink-0">
@@ -210,32 +210,32 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
         </div>
       ) : (
         <>
-          {/* Duration selector + floating info */}
-          <div className="flex items-center gap-1" data-tour="market-options-dur">
-            <div className="grid grid-cols-2 gap-1 flex-1 min-w-0">
+          {/* Duration selector + subtle info */}
+          <div className="flex items-center gap-1.5 pt-0.5" data-tour="market-options-dur">
+            <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => onSetOptionDuration(30)}
-                className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
+                className={`h-7 rounded-md text-xs font-mono-num flex items-center justify-center gap-1.5 transition ${
                   dur === 30
-                    ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                    : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+                    ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
                 <span>⚡ 30s</span>
-                <span className="text-amber-300">x{p30.mult.toFixed(2)}</span>
+                <span className={dur === 30 ? 'text-amber-300 font-extrabold' : 'text-amber-400/75'}>x{p30.mult.toFixed(2)}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onSetOptionDuration(60)}
-                className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
+                className={`h-7 rounded-md text-xs font-mono-num flex items-center justify-center gap-1.5 transition ${
                   dur === 60
-                    ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                    : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+                    ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
                 <span>⏱️ 60s</span>
-                <span className="text-amber-300">x{p60.mult.toFixed(2)}</span>
+                <span className={dur === 60 ? 'text-amber-300 font-extrabold' : 'text-amber-400/75'}>x{p60.mult.toFixed(2)}</span>
               </button>
             </div>
             <InfoNotePopover
@@ -252,28 +252,28 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
               }
               ariaLabel={state.lang === 'en' ? 'Options info' : 'Подробнее об опционах'}
               tone="amber"
-              buttonClassName="w-8 h-8 rounded-lg border border-slate-800/90 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+              buttonClassName="w-8 h-8 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition"
             />
           </div>
 
           {activePayout.whaleSpread && (
-            <div className="rounded-lg bg-sky-950/35 border border-sky-500/35 px-2 py-0.5 text-[10px] font-semibold text-sky-200 flex items-center justify-between gap-2">
+            <div className="rounded-lg bg-sky-950/35 border border-sky-500/35 px-2.5 py-1 text-[11px] font-semibold text-sky-200 flex items-center justify-between gap-2">
               <span className="truncate">
                 🐋{' '}
                 {state.lang === 'en'
                   ? `Whale wave on ${activeCoin.name}: spread widened`
                   : `Волна китов на ${activeCoin.name}: спред выше`}
               </span>
-              <span className="font-mono-num text-sky-300 shrink-0">
+              <span className="font-mono-num text-amber-300 font-extrabold shrink-0">
                 x{activePayout.mult.toFixed(2)}
               </span>
             </div>
           )}
 
-          {/* Stake Input + Presets */}
-          <div className="flex items-center gap-1">
+          {/* Stake Input + Recessed Preset Tray */}
+          <div className="flex items-center gap-1.5">
             <div className="relative w-[92px] sm:w-[112px] shrink-0">
-              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
                 $
               </span>
               <input
@@ -284,50 +284,68 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                 value={effectiveOptStake}
                 onChange={(e) => onSetOptionStake(Math.max(0, Number(e.target.value) || 0))}
                 aria-label={t.stakeAmountLabel}
-                className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-1.5 text-xs font-bold text-white focus:outline-none focus:border-amber-400 font-mono-num"
+                className="w-full h-8 rounded-lg bg-[#060911] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-slate-400 font-mono-num transition-colors"
               />
             </div>
-            <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
-              {[10, 25, 100].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={optMaxAllowed < preset}
-                  onClick={() => onSetOptionStake(Math.min(optMaxAllowed, preset))}
-                  className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
-                    effectiveOptStake === preset
-                      ? 'bg-amber-500/25 border-amber-400/50 text-amber-100'
-                      : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
-                  }`}
-                >
-                  ${preset}
-                </button>
-              ))}
+            <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
+              {[10, 25, 100].map((preset) => {
+                const isSelected = effectiveOptStake === preset && optMaxAllowed >= preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={optMaxAllowed < preset}
+                    onClick={() => onSetOptionStake(Math.min(optMaxAllowed, preset))}
+                    className={`h-7 rounded-md text-[11px] font-mono-num transition disabled:opacity-35 ${
+                      isSelected
+                        ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
+                    }`}
+                  >
+                    ${preset}
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 disabled={optMaxAllowed < BALANCE.options.minStake}
                 onClick={() => onSetOptionStake(optMaxAllowed)}
-                className="h-8 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-200 font-mono-num whitespace-nowrap disabled:opacity-40"
+                className={`h-7 rounded-md text-[11px] font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
+                  optMaxAllowed >= BALANCE.options.minStake &&
+                  effectiveOptStake === optMaxAllowed &&
+                  ![10, 25, 100].includes(effectiveOptStake)
+                    ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
+                }`}
               >
                 MAX
               </button>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-slate-400 px-0.5 min-w-0">
-            <span className="truncate min-w-0">
-              {state.lang === 'en' ? 'Win:' : 'Выплата:'}{' '}
-              <strong className="text-emerald-300">{formatUsd(estPayout)}</strong>{' '}
-              <span className="text-emerald-400">(+{formatUsd(estProfit)})</span>
-            </span>
-            <span className="shrink-0 flex items-center gap-1.5 font-mono-num whitespace-nowrap">
-              <span>{state.lang === 'en' ? 'Cap' : 'Лим.'} ${optHardCap}</span>
-              <span className="text-slate-600">·</span>
-              <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
+          {/* High-Contrast Payout & Cost Summary Bar */}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11px] font-mono-num">
+            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 min-w-0">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="text-slate-400 font-semibold">
+                  {state.lang === 'en' ? 'Payout' : 'Выплата'}
+                </span>
+                <strong className="text-emerald-300 font-extrabold">{formatUsd(estPayout)}</strong>
+                <span className="text-emerald-400 font-bold">(+{formatUsd(estProfit)})</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="text-slate-400 font-semibold">
+                  {state.lang === 'en' ? 'Cap' : 'Лимит'}
+                </span>
+                <strong className="text-amber-200 font-extrabold">${optHardCap}</strong>
+              </span>
+            </div>
+            <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap">
+              <span className="text-emerald-300 font-extrabold inline-flex items-center gap-0.5">
                 <EnergyIcon className="w-3 h-3 shrink-0" />
                 <span>-{optFocusCost}</span>
               </span>
-              <span className="text-sky-300 font-bold inline-flex items-center gap-0.5">
+              <span className="text-sky-300 font-extrabold inline-flex items-center gap-0.5">
                 <MentalIcon className="w-3 h-3 shrink-0" />
                 <span>-{optStressGain}</span>
               </span>
@@ -336,7 +354,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
 
           {/* Dual Higher / Lower CTAs (inline on desktop/tour, sticky dock on mobile) */}
           <div
-            className={tourSandboxActive ? 'grid grid-cols-2 gap-1.5' : 'hidden lg:grid grid-cols-2 gap-1.5'}
+            className={tourSandboxActive ? 'grid grid-cols-2 gap-2 pt-1.5' : 'hidden lg:grid grid-cols-2 gap-2 pt-1.5'}
             data-tour="market-options-cta"
           >
             <button
@@ -383,7 +401,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                     {h.direction === 'up' ? '▲' : '▼'}
                   </span>{' '}
                   <span className="text-white font-bold">{h.coinId}</span>{' '}
-                  <span className="text-slate-400">{h.durationSec}s · ${h.stake}</span>
+                  <span className="text-slate-400">{h.durationSec}s | ${h.stake}</span>
                 </div>
                 <span
                   className={`font-bold shrink-0 ${

@@ -120,8 +120,8 @@ export function computeTrendSignal(
   if (isOversold) {
     return {
       kind: 'oversold_bounce',
-      ruLabel: 'Перепродано · зона отскока',
-      enLabel: 'Oversold · bounce zone',
+      ruLabel: 'Перепродано | зона отскока',
+      enLabel: 'Oversold | bounce zone',
       tone: 'emerald',
     };
   }
@@ -131,8 +131,8 @@ export function computeTrendSignal(
   if (isOverbought) {
     return {
       kind: 'overbought_peak',
-      ruLabel: 'Перегрето · риск отката',
-      enLabel: 'Overbought · pullback risk',
+      ruLabel: 'Перегрето | риск отката',
+      enLabel: 'Overbought | pullback risk',
       tone: 'rose',
     };
   }

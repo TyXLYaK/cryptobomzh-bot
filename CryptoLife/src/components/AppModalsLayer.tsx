@@ -574,6 +574,22 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
               setChatOpen(false);
               actions.handleSwitchTab('donate');
             }}
+            onOpenRoadmap={() => {
+              playSfx('nav');
+              setRoadmapOpen(true);
+            }}
+            onOpenPortfolio={() => {
+              playSfx('nav');
+              setPortfolioOpen(true);
+            }}
+            onOpenHelp={() => {
+              playSfx('nav');
+              setHelpOpen(true);
+            }}
+            onOpenSettings={() => {
+              playSfx('nav');
+              setSettingsOpen(true);
+            }}
           />
         )}
 

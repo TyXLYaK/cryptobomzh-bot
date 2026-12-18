@@ -279,8 +279,8 @@ export function checkAndApplySeasonRollover(
         rank: cRank,
         leagueId: 'clan_season',
         icon: clanTier.icon,
-        ruTitle: `Клан [${state.customSyndicate.tag}] #${cRank} · С${prevSeason}`,
-        enTitle: `Clan [${state.customSyndicate.tag}] #${cRank} · S${prevSeason}`,
+        ruTitle: `Клан [${state.customSyndicate.tag}] #${cRank} | С${prevSeason}`,
+        enTitle: `Clan [${state.customSyndicate.tag}] #${cRank} | S${prevSeason}`,
         points: seasonPts,
         earnedAt: todayKey,
       });

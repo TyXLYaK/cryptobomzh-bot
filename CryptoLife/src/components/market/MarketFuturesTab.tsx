@@ -73,12 +73,14 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
   const [editPosTp, setEditPosTp] = useState('');
   const [editPosSl, setEditPosSl] = useState('');
 
+  const isAllInActive = maxFutMargin >= 10 && effectiveFutMargin === maxFutMargin && ![50, 100, 250].includes(effectiveFutMargin);
+
   return (
-    <div className="space-y-1">
-      {/* Compact Margin Input + Presets on one row */}
-      <div className="flex items-center gap-1" data-tour="market-futures-margin">
-        <div className="relative w-[96px] sm:w-[120px] shrink-0">
-          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
+    <div className="space-y-1.5 pt-0.5">
+      {/* Compact Margin Input + Recessed Preset Tray */}
+      <div className="flex items-center gap-1.5" data-tour="market-futures-margin">
+        <div className="relative w-[92px] sm:w-[116px] shrink-0">
+          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
             $
           </span>
           <input
@@ -95,25 +97,28 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             }}
             onBlur={() => setFutMarginDraft(null)}
             aria-label={t.marginLabel}
-            className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-1.5 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
+            className="w-full h-8 rounded-lg bg-[#060911] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-slate-400 font-mono-num transition-colors"
           />
         </div>
-        <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
-          {[50, 100, 250].map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              disabled={maxFutMargin < preset}
-              onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
-              className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
-                effectiveFutMargin === Math.min(maxFutMargin, preset) && maxFutMargin >= preset
-                  ? 'bg-indigo-600/25 border-indigo-400/50 text-indigo-100'
-                  : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
-              }`}
-            >
-              ${preset}
-            </button>
-          ))}
+        <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
+          {[50, 100, 250].map((preset) => {
+            const isSelected = effectiveFutMargin === Math.min(maxFutMargin, preset) && maxFutMargin >= preset;
+            return (
+              <button
+                key={preset}
+                type="button"
+                disabled={maxFutMargin < preset}
+                onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
+                className={`h-7 rounded-md text-[11px] font-mono-num transition disabled:opacity-35 ${
+                  isSelected
+                    ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
+                }`}
+              >
+                ${preset}
+              </button>
+            );
+          })}
           <button
             type="button"
             disabled={maxFutMargin < 10}
@@ -124,16 +129,20 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
               }
               onConfirmAllIn(() => setFutMargin(maxFutMargin));
             }}
-            className="h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-40"
+            className={`h-7 rounded-md text-[11px] font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
+              isAllInActive
+                ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
+            }`}
           >
             ALL
           </button>
         </div>
       </div>
 
-      {/* Compact Leverage Strip + Inline TP/SL Toggle */}
-      <div className="flex items-center gap-1" data-tour="market-futures-lev">
-        <div className="grid grid-cols-5 gap-1 flex-1 min-w-0">
+      {/* Recessed Leverage Tray + Subtle Utility Controls */}
+      <div className="flex items-center gap-1.5" data-tour="market-futures-lev">
+        <div className="grid grid-cols-5 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
           {[2, 5, 10, 25, 50].map((lv) => {
             const unlocked = allowedLeverages.includes(lv);
             const capped = lv > m.maxLeverage;
@@ -151,14 +160,14 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                       : `Ограничено до x${m.maxLeverage} из-за стресса/усталости`
                     : undefined
                 }
-                className={`h-8 rounded-lg text-[11px] font-bold border font-mono-num flex items-center justify-center gap-0.5 transition ${
+                className={`h-7 rounded-md text-[11px] font-mono-num flex items-center justify-center gap-0.5 transition ${
                   active
                     ? levAvailable
-                      ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
-                      : 'bg-rose-950/40 border-rose-500/60 text-rose-200'
+                      ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                      : 'bg-rose-500/30 text-rose-100 font-bold ring-1 ring-rose-400/70'
                     : levAvailable
-                      ? 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                      : 'bg-slate-950 border-slate-800/70 text-slate-600'
+                      ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
+                      : 'text-slate-600 font-semibold'
                 }`}
               >
                 {!levAvailable && <Lock className="w-2.5 h-2.5" />}
@@ -173,10 +182,10 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             playSfx?.('toggle');
             setShowTpSl((v) => !v);
           }}
-          className={`h-8 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
+          className={`h-8 px-2 rounded-lg text-[10.5px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
             showTpSl || tpInput || slInput
-              ? 'bg-indigo-600/20 border-indigo-400/45 text-indigo-200'
-              : 'bg-[#070a12] border-slate-800/90 text-slate-400 hover:text-slate-200'
+              ? 'bg-indigo-500/25 text-indigo-50 ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+              : 'bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white'
           }`}
         >
           <span>TP/SL</span>
@@ -196,7 +205,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
           }
           ariaLabel={state.lang === 'en' ? 'Futures info' : 'Подробнее о фьючерсах'}
           tone="amber"
-          buttonClassName="w-8 h-8 rounded-lg border border-slate-800/90 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+          buttonClassName="w-8 h-8 rounded-lg bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
         />
       </div>
 
@@ -247,12 +256,12 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                 </span>
               </div>
               <div className="text-[10px] text-slate-400 font-mono-num truncate">
-                ${activePos.margin} · @{formatUsdUnit(activePos.entryPrice)}
-                {activePos.tpPct ? ` · TP +${activePos.tpPct}%` : ''}
+                ${activePos.margin} | @{formatUsdUnit(activePos.entryPrice)}
+                {activePos.tpPct ? ` | TP +${activePos.tpPct}%` : ''}
                 {activePos.slPct !== null && activePos.slPct !== undefined
                   ? activePos.slPct <= 0
-                    ? ` · SL B/E +${Math.abs(activePos.slPct)}%`
-                    : ` · SL -${activePos.slPct}%`
+                    ? ` | SL B/E +${Math.abs(activePos.slPct)}%`
+                    : ` | SL -${activePos.slPct}%`
                   : ''}
               </div>
             </div>
@@ -391,59 +400,70 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             const levDrain = getFuturesDrainByLeverage(state.leverage);
             const shieldsCount = state.boostVault?.liquidationShields ?? 0;
             return (
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2 py-1.5 space-y-0.5 text-[10px] font-mono-num">
-                <div className="flex items-center justify-between gap-1.5 text-slate-400">
-                  <span className="truncate">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-2 space-y-1 text-[11px] font-mono-num">
+                <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
+                  <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 min-w-0">
                     {effectiveFutMargin > 0 ? (
                       <>
-                        <strong className="text-slate-200">{formatUsd(notional, 0)}</strong>
-                        <span className="text-indigo-300"> ({futPct}%)</span>
-                        <span className="text-slate-600"> · </span>
-                        <span>
-                          {state.lang === 'en' ? 'Fee' : 'Ком.'} -
-                          {formatUsd(roundTripFee, roundTripFee >= 10 ? 0 : 2)}
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span className="text-slate-400 font-semibold">
+                            {state.lang === 'en' ? 'Size' : 'Объём'}
+                          </span>
+                          <strong className="text-white font-extrabold">{formatUsd(notional, 0)}</strong>
+                          <span className="text-indigo-300 font-bold">({futPct}%)</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span className="text-slate-400 font-semibold">
+                            {state.lang === 'en' ? 'Fee' : 'Комиссия'}
+                          </span>
+                          <strong className="text-amber-300 font-extrabold">
+                            -{formatUsd(roundTripFee, roundTripFee >= 10 ? 0 : 2)}
+                          </strong>
                         </span>
                       </>
                     ) : (
-                      <span>
-                        {state.lang === 'en' ? 'Max' : 'Макс'}: {formatUsd(maxFutMargin)}
+                      <span className="text-slate-300 font-semibold">
+                        {state.lang === 'en' ? 'Max' : 'Макс'}:{' '}
+                        <strong className="text-white">{formatUsd(maxFutMargin)}</strong>
                       </span>
                     )}
-                  </span>
+                  </div>
                   <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap">
-                    <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
+                    <span className="text-emerald-300 font-extrabold inline-flex items-center gap-0.5">
                       <EnergyIcon className="w-3 h-3 shrink-0" />
                       <span>-{futFocusCost}</span>
                     </span>
-                    <span className="text-sky-300 font-bold inline-flex items-center gap-0.5">
+                    <span className="text-sky-300 font-extrabold inline-flex items-center gap-0.5">
                       <MentalIcon className="w-3 h-3 shrink-0" />
                       <span>-{m.getFuturesOpenStress(state.leverage)}</span>
                     </span>
                     {shieldsCount > 0 && (
-                      <span className="text-cyan-300 font-bold">🛡️×{shieldsCount}</span>
+                      <span className="text-cyan-300 font-extrabold">🛡️×{shieldsCount}</span>
                     )}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                  <span className="truncate text-amber-300/95 font-semibold">
-                    {state.lang === 'en' ? 'Liq' : 'Ликв.'} L {formatUsdUnit(longLiqPrice)} · S{' '}
-                    {formatUsdUnit(shortLiqPrice)}
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 border-t border-slate-800/70 text-[10.5px]">
+                  <span className="truncate text-amber-300 font-bold">
+                    <span className="text-slate-400 font-semibold">
+                      {state.lang === 'en' ? 'Liq.' : 'Ликв.'}{' '}
+                    </span>
+                    L {formatUsdUnit(longLiqPrice)} | S {formatUsdUnit(shortLiqPrice)}
                   </span>
-                  <span className="shrink-0 flex items-center gap-1 whitespace-nowrap text-slate-400">
+                  <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap text-slate-300 font-semibold">
                     {tpUsd !== null || slUsd !== null ? (
                       <>
                         {tpUsd !== null && (
-                          <span className="text-emerald-400 font-bold">
+                          <span className="text-emerald-400 font-extrabold">
                             TP+{formatUsd(tpUsd, tpUsd >= 10 ? 0 : 2)}
                           </span>
                         )}
                         {slUsd !== null && (
-                          <span className="text-rose-400 font-bold">
+                          <span className="text-rose-400 font-extrabold">
                             SL-{formatUsd(slUsd, slUsd >= 10 ? 0 : 2)}
                           </span>
                         )}
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       </>
                     ) : null}
                     <span>
@@ -456,7 +476,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
               </div>
             );
           })()}
-          <div className={tourSandboxActive ? 'grid grid-cols-2 gap-1.5' : 'hidden lg:grid grid-cols-2 gap-1.5'}>
+          <div className={tourSandboxActive ? 'grid grid-cols-2 gap-2 pt-1.5' : 'hidden lg:grid grid-cols-2 gap-2 pt-1.5'}>
             <button
               type="button"
               onClick={() =>

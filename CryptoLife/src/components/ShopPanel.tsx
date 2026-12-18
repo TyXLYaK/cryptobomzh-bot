@@ -111,47 +111,77 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
     ),
   };
 
-  const shopTabs: Array<{
-    id: ShopCategory;
+  const isStatusCategory = category === 'housing' || category === 'cars' || category === 'clothes';
+  const canBuyStatus = Boolean(
+    canBuyByCategory.housing || canBuyByCategory.cars || canBuyByCategory.clothes
+  );
+  const statusSubtabs: Array<{
+    id: 'housing' | 'cars' | 'clothes';
     label: string;
-    meta: string;
     icon: React.ReactNode;
-    activeCls: string;
   }> = [
-    {
-      id: 'consumables',
-      label: t.shopTabTone,
-      meta: `${CONSUMABLES.length}`,
-      icon: <Coffee className="w-4 h-4 shrink-0" />,
-      activeCls: 'bg-amber-500/20 border-amber-400/60 text-amber-100',
-    },
-    {
-      id: 'upgrades',
-      label: en ? 'Upgrades' : 'Апгрейды',
-      meta: `${ownedCount}/${UPGRADES.length}`,
-      icon: <Wrench className="w-4 h-4 shrink-0" />,
-      activeCls: 'bg-indigo-500/20 border-indigo-400/60 text-indigo-100',
-    },
     {
       id: 'housing',
       label: t.shopTabHousing,
-      meta: `${activeHomeIdx + 1}/${HOUSING.length}`,
-      icon: <Home className="w-4 h-4 shrink-0" />,
-      activeCls: 'bg-sky-500/20 border-sky-400/60 text-sky-100',
+      icon: <Home className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'cars',
       label: t.shopTabCars,
-      meta: `${activeCarIdx + 1}/${CARS.length}`,
-      icon: <Car className="w-4 h-4 shrink-0" />,
-      activeCls: 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100',
+      icon: <Car className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'clothes',
       label: en ? 'Style' : 'Стиль',
-      meta: `${maxClothIdx + 1}/${CLOTHES.length}`,
-      icon: <Shirt className="w-4 h-4 shrink-0" />,
-      activeCls: 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100',
+      icon: <Shirt className="w-3.5 h-3.5 shrink-0" />,
+    },
+  ];
+
+  const topGroups: Array<{
+    id: 'consumables' | 'upgrades' | 'status';
+    label: string;
+    icon: React.ReactNode;
+    active: boolean;
+    canBuy: boolean;
+    onClick: () => void;
+  }> = [
+    {
+      id: 'consumables',
+      label: t.shopTabTone,
+      icon: <Coffee className="w-4 h-4 shrink-0" />,
+      active: category === 'consumables',
+      canBuy: Boolean(canBuyByCategory.consumables),
+      onClick: () => {
+        playSfx?.('nav');
+        setCategory('consumables');
+      },
+    },
+    {
+      id: 'upgrades',
+      label: en ? 'Upgrades' : 'Апгрейды',
+      icon: <Wrench className="w-4 h-4 shrink-0" />,
+      active: category === 'upgrades',
+      canBuy: Boolean(canBuyByCategory.upgrades),
+      onClick: () => {
+        playSfx?.('nav');
+        setCategory('upgrades');
+      },
+    },
+    {
+      id: 'status',
+      label: en ? 'Status' : 'Статус',
+      icon: <Home className="w-4 h-4 shrink-0" />,
+      active: isStatusCategory,
+      canBuy: canBuyStatus,
+      onClick: () => {
+        playSfx?.('nav');
+        if (!isStatusCategory) {
+          if (canBuyByCategory.housing) setCategory('housing');
+          else if (canBuyByCategory.cars) setCategory('cars');
+          else if (canBuyByCategory.clothes) setCategory('clothes');
+          else setCategory('housing');
+        }
+      },
     },
   ];
 
@@ -159,65 +189,88 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-2.5">
-      {/* Compact 1-Row 5-Category Segmented Switcher (no clipped labels on narrow screens) */}
+      {/* Clean 3-Group Shop Filter Tray (visually nested under City underline tabs) */}
       <div
-        className="flex sm:grid sm:grid-cols-5 gap-1 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-x-auto no-scrollbar"
+        className="grid grid-cols-3 gap-0.5 p-0.5 rounded-xl bg-[#070a12] ring-1 ring-slate-800/80"
         data-tour="shop-tabs"
       >
-        {shopTabs.map((item) => {
-          const active = category === item.id;
-          const canBuyHere = Boolean(canBuyByCategory[item.id]);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                playSfx?.('nav');
-                setCategory(item.id);
-              }}
-              aria-pressed={active}
-              className={`relative min-h-[48px] min-w-[72px] sm:min-w-0 flex-1 shrink-0 px-2 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.97] ${
-                active
-                  ? item.activeCls
-                  : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70'
-              }`}
-            >
-              {canBuyHere && (
-                <span
-                  aria-label={en ? 'Affordable item ready' : 'Хватает на покупку'}
-                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.85)]"
-                />
-              )}
-              {item.icon}
-              <span className="text-[10.5px] font-extrabold leading-none whitespace-nowrap">
-                {item.label}
-              </span>
+        {topGroups.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={item.onClick}
+            aria-pressed={item.active}
+            className={`relative min-h-[36px] px-2 py-1 rounded-lg flex items-center justify-center gap-1.5 transition active:scale-[0.97] whitespace-nowrap ${
+              item.active
+                ? 'bg-emerald-500/20 text-emerald-50 ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+            }`}
+          >
+            {item.canBuy && (
               <span
-                className={`text-[9px] font-mono-num leading-none ${
-                  active ? 'opacity-90' : 'text-slate-500'
+                aria-label={en ? 'Affordable item ready' : 'Хватает на покупку'}
+                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.8)]"
+              />
+            )}
+            {item.icon}
+            <span className="text-xs font-extrabold leading-none truncate">
+              {item.label}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Inline 3-way sub-filter when viewing Status (Housing | Cars | Style) */}
+      {isStatusCategory && (
+        <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-xl bg-[#070a12] ring-1 ring-slate-800/80">
+          {statusSubtabs.map((sub) => {
+            const active = category === sub.id;
+            const canBuyHere = Boolean(canBuyByCategory[sub.id]);
+            return (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => {
+                  playSfx?.('nav');
+                  setCategory(sub.id);
+                }}
+                aria-pressed={active}
+                className={`relative min-h-[32px] px-2 rounded-lg text-xs flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap ${
+                  active
+                    ? 'bg-sky-500/20 text-sky-50 font-bold ring-1 ring-sky-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
-                {item.meta}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                {canBuyHere && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                )}
+                {sub.icon}
+                <span className="truncate">{sub.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Category 1: Consumables */}
       {category === 'consumables' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <span className="font-extrabold text-sm text-white truncate min-w-0">
-              {t.consumablesTitle}
-            </span>
+          <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 rounded-t-2xl flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                <Coffee className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-[13px] text-emerald-200 tracking-tight truncate min-w-0">
+                {t.consumablesTitle}
+              </span>
+            </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800/80 font-mono-num text-[11px] whitespace-nowrap shrink-0">
                 <span className="inline-flex items-center gap-1 text-emerald-300 font-extrabold whitespace-nowrap">
                   <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{Math.round(state.focus)}/{m.maxFocus}</span>
                 </span>
-                <span className="text-slate-600 font-bold">·</span>
+                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                 <span className="inline-flex items-center gap-1 text-sky-300 font-extrabold whitespace-nowrap">
                   <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{Math.max(0, Math.min(m.maxStress, Math.round(state.stress)))}/{m.maxStress}</span>
@@ -241,7 +294,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   key={item.id}
                   className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2 flex flex-col gap-1.5"
                 >
-                  <div className="relative h-14 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center">
+                  <div className="relative h-14 rounded-xl bg-gradient-to-br from-emerald-500/12 via-slate-900/70 to-[#060911] border border-slate-800/90 flex items-center justify-center">
                     <ConsumableItemArt
                       itemId={item.id}
                       className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
@@ -250,7 +303,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       <InfoNotePopover
                         title={`${item.icon} ${en ? item.enName : item.ruName}`}
                         body={en ? item.enDesc : item.ruDesc}
-                        tip={`⚡ +${effFocus} · 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`}
+                        tip={`⚡ +${effFocus} | 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`}
                         ariaLabel={en ? item.enName : item.ruName}
                         tone="amber"
                       />
@@ -291,25 +344,28 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
       {/* Category 2: Upgrades */}
       {category === 'upgrades' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="font-extrabold text-sm text-white flex items-center gap-1.5 min-w-0 truncate">
-              <span className="truncate">{t.upgradesTitle}</span>
-              <span className="text-xs text-indigo-300 font-mono-num shrink-0">
+          <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 rounded-t-2xl flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                <Wrench className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-[13px] text-emerald-200 tracking-tight truncate">{t.upgradesTitle}</span>
+              <span className="text-[11px] text-emerald-300/80 font-mono-num font-semibold shrink-0">
                 {ownedCount}/{UPGRADES.length}
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <div className="inline-flex p-0.5 rounded-lg bg-[#070a12] border border-slate-800">
+              <div className="inline-flex p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80">
                 <button
                   type="button"
                   onClick={() => {
                     playSfx?.('click');
                     setUpgradeFilter('avail');
                   }}
-                  className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
+                  className={`h-7 px-2.5 rounded-md text-[11px] transition ${
                     upgradeFilter === 'avail'
-                      ? 'bg-indigo-600/30 text-indigo-100'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      : 'text-slate-400 hover:text-slate-100 font-semibold'
                   }`}
                 >
                   {t.shopFilterAvail} ({UPGRADES.length - ownedCount})
@@ -320,10 +376,10 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                     playSfx?.('click');
                     setUpgradeFilter('all');
                   }}
-                  className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
+                  className={`h-7 px-2.5 rounded-md text-[11px] transition ${
                     upgradeFilter === 'all'
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      : 'text-slate-400 hover:text-slate-100 font-semibold'
                   }`}
                 >
                   {t.shopFilterAll}
@@ -354,7 +410,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       className={`relative h-14 rounded-xl border flex items-center justify-center ${
                         owned
                           ? 'bg-gradient-to-br from-emerald-500/18 to-slate-900 border-emerald-400/35'
-                          : 'bg-gradient-to-br from-indigo-500/18 via-violet-500/10 to-slate-900 border-indigo-400/25'
+                          : 'bg-gradient-to-br from-slate-800/75 via-slate-900/80 to-[#060911] border-slate-800/90'
                       }`}
                     >
                       <UpgradeItemArt
@@ -365,7 +421,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                         <InfoNotePopover
                           title={`${upg.icon} ${en ? upg.enName : upg.ruName}`}
                           body={en ? upg.enDesc : upg.ruDesc}
-                          tip={bonusChips.map((c) => c.text).join(' · ')}
+                          tip={bonusChips.map((c) => c.text).join(' | ')}
                           ariaLabel={en ? upg.enName : upg.ruName}
                           tone={owned ? 'emerald' : 'amber'}
                         />
@@ -415,14 +471,20 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
 
       {/* Story Subview: Housing (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'housing' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-sky-500/25 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs min-w-0">
-            <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.housingTitle}</span>
+        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+          <div className="px-3 sm:px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-sky-200 tracking-tight truncate min-w-0 shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                <Home className="w-3.5 h-3.5" />
+              </span>
+              {t.housingTitle}
+            </span>
             <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
               {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
             </span>
           </div>
 
+          <div className="p-3 sm:p-3.5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {HOUSING.map((home, idx) => {
               const isCurrent = activeHomeIdx === idx;
@@ -512,7 +574,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       <InfoNotePopover
                         title={`${home.icon} ${en ? home.enName : home.ruName}`}
                         body={en ? home.enDesc : home.ruDesc}
-                        tip={bonusChips.map((c) => c.text).join(' · ')}
+                        tip={bonusChips.map((c) => c.text).join(' | ')}
                         ariaLabel={en ? home.enName : home.ruName}
                         tone={isCurrent ? 'emerald' : 'amber'}
                       />
@@ -586,19 +648,26 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               );
             })}
           </div>
+          </div>
         </div>
       )}
 
       {/* Story Subview: Cars (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'cars' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/25 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs min-w-0">
-            <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.carsTitle}</span>
-            <span className="text-emerald-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+          <div className="px-3 sm:px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-sky-200 tracking-tight truncate min-w-0 shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                <Car className="w-3.5 h-3.5" />
+              </span>
+              {t.carsTitle}
+            </span>
+            <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
               {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
             </span>
           </div>
 
+          <div className="p-3 sm:p-3.5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {CARS.map((car, idx) => {
               const isCurrent = activeCarIdx === idx;
@@ -671,7 +740,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       <InfoNotePopover
                         title={`${car.icon} ${en ? car.enName : car.ruName}`}
                         body={en ? car.enDesc : car.ruDesc}
-                        tip={bonusChips.map((c) => c.text).join(' · ')}
+                        tip={bonusChips.map((c) => c.text).join(' | ')}
                         ariaLabel={en ? car.enName : car.ruName}
                         tone={isCurrent ? 'emerald' : 'amber'}
                       />
@@ -745,19 +814,26 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               );
             })}
           </div>
+          </div>
         </div>
       )}
 
       {/* Story Subview: Clothes (Sequential 1..10 + Re-equip any owned outfit) */}
       {category === 'clothes' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-fuchsia-500/25 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs min-w-0">
-            <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.clothesTitle}</span>
-            <span className="text-fuchsia-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+          <div className="px-3 sm:px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-sky-200 tracking-tight truncate min-w-0 shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                <Shirt className="w-3.5 h-3.5" />
+              </span>
+              {t.clothesTitle}
+            </span>
+            <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
               {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName}
             </span>
           </div>
 
+          <div className="p-3 sm:p-3.5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {CLOTHES.map((cloth, idx) => {
               const isOwned = ownedClothesSet.has(cloth.id);
@@ -776,9 +852,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   id={`shop-item-${cloth.id}`}
                   className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
                     isHighlighted
-                      ? 'border-amber-400 ring-2 ring-amber-400/50 shadow-[0_0_20px_rgba(245,158,11,0.28)]'
+                      ? 'border-sky-400 ring-2 ring-sky-400/50 shadow-[0_0_20px_rgba(56,189,248,0.28)]'
                       : isEquipped
-                        ? 'border-fuchsia-400/60'
+                        ? 'border-sky-400/60'
                         : gate.allowed && isNext
                           ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
                           : isNext
@@ -789,10 +865,10 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   <div
                     className={`relative h-16 rounded-xl border flex items-center justify-center ${
                       isEquipped
-                        ? 'bg-gradient-to-br from-fuchsia-500/22 via-purple-500/12 to-slate-900 border-fuchsia-400/45'
+                        ? 'bg-gradient-to-br from-sky-500/20 via-slate-900/75 to-[#060911] border-sky-400/45'
                         : isLockedFuture
                           ? 'bg-slate-900/60 border-slate-800 opacity-60'
-                          : 'bg-gradient-to-br from-fuchsia-500/16 via-purple-500/10 to-slate-900 border-fuchsia-400/25'
+                          : 'bg-gradient-to-br from-sky-500/10 via-slate-900/75 to-[#060911] border-slate-800/90'
                     }`}
                   >
                     <span className="absolute top-1 left-2 text-[10px] font-mono-num font-bold text-slate-400">
@@ -805,7 +881,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       }`}
                     />
                     {isOwned && (
-                      <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-300 flex items-center justify-center">
+                      <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 flex items-center justify-center">
                         <Check className="w-2.5 h-2.5" />
                       </span>
                     )}
@@ -818,7 +894,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       <InfoNotePopover
                         title={`${cloth.icon} ${en ? cloth.enName : cloth.ruName}`}
                         body={en ? cloth.enDesc : cloth.ruDesc}
-                        tip={bonusChips.length > 0 ? bonusChips.map((c) => c.text).join(' · ') : undefined}
+                        tip={bonusChips.length > 0 ? bonusChips.map((c) => c.text).join(' | ') : undefined}
                         ariaLabel={en ? cloth.enName : cloth.ruName}
                         tone={isEquipped ? 'emerald' : 'amber'}
                       />
@@ -844,7 +920,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   </div>
 
                   {isEquipped ? (
-                    <div className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900/90 border border-fuchsia-400/45 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900/90 border border-sky-400/45 text-sky-200 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{en ? 'Equipped' : 'Надето'}</span>
                     </div>
@@ -907,6 +983,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
       )}

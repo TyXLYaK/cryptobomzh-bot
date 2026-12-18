@@ -35,6 +35,7 @@ export interface MinigamesHubProps {
   onClearPendingBattleshipCode?: () => void;
   onClearPendingRaceCode?: () => void;
   onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot' | 'race', won: boolean) => void;
+  onMatchActiveChange?: (active: boolean) => void;
   onSyncRaceEconomy?: (eco: RaceEconomySnapshot) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
@@ -61,6 +62,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   onClearPendingBattleshipCode,
   onClearPendingRaceCode,
   onRecordMinigameResult,
+  onMatchActiveChange,
   onSyncRaceEconomy,
   onSyncCashEconomy,
   onPostChatInvite,
@@ -69,6 +71,21 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   playSfx,
 }) => {
   const isEn = state.lang === 'en';
+  const [matchActive, setMatchActive] = React.useState(false);
+
+  const handleMatchActiveChange = React.useCallback(
+    (active: boolean) => {
+      setMatchActive(active);
+      onMatchActiveChange?.(active);
+    },
+    [onMatchActiveChange]
+  );
+
+  React.useEffect(() => {
+    return () => {
+      onMatchActiveChange?.(false);
+    };
+  }, [onMatchActiveChange]);
 
   const panelFallback = (
     <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-8 text-center text-xs text-slate-400">
@@ -78,7 +95,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
 
   return (
     <div className="space-y-2.5">
-      {/* Compact 3-game segmented switcher (stacked on mobile so labels never clip) */}
+      {/* Compact 3-game segmented switcher (hidden during active match to maximize viewport) */}
+      {!matchActive && (
       <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
         <button
           type="button"
@@ -149,8 +167,9 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           )}
         </button>
       </div>
+      )}
 
-      {(() => {
+      {!matchActive && (() => {
         const streak = Math.max(0, Math.floor(Number(state.stats.minigameWinStreak) || 0));
         const bestStreak = Math.max(streak, Math.floor(Number(state.stats.minigameBestStreak) || 0));
         const seasonWins = Math.max(0, Math.floor(Number(state.stats.seasonMinigameWins) || 0));
@@ -186,7 +205,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 🔥{streak}
               </span>
               <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 font-mono-num whitespace-nowrap">
-                <span>· 3W:</span>
+                <span>| 3W:</span>
                 <span className="inline-flex items-center gap-0.5 text-emerald-300 font-bold">
                   <EnergyIcon className="w-3 h-3 shrink-0" />
                   +15
@@ -203,7 +222,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               <span className={`font-extrabold ${arenaTier.cls}`}>
                 {arenaTier.icon} {isEn ? arenaTier.en : arenaTier.ru}
               </span>
-              <span className="text-slate-600">·</span>
+              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-slate-300 font-bold">
                 {seasonWins}/{seasonGames}W
               </span>
@@ -230,6 +249,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               onRefreshFriends={onRefreshFriends}
               onClearPendingCode={onClearPendingMafiaCode}
               onMatchFinished={(won) => onRecordMinigameResult?.('mafia', won)}
+              onMatchActiveChange={handleMatchActiveChange}
               onSyncCashEconomy={onSyncCashEconomy}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
@@ -248,6 +268,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               onMatchFinished={(mode, won) =>
                 onRecordMinigameResult?.(mode === 'bot' ? 'battleship_bot' : 'battleship', won)
               }
+              onMatchActiveChange={handleMatchActiveChange}
               onSyncCashEconomy={onSyncCashEconomy}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
@@ -265,6 +286,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               onClearPendingCode={onClearPendingRaceCode}
               onSyncEconomy={onSyncRaceEconomy}
               onMatchFinished={(won) => onRecordMinigameResult?.('race', won)}
+              onMatchActiveChange={handleMatchActiveChange}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
               notify={notify}

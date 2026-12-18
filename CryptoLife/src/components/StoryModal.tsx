@@ -290,7 +290,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
             </span>
             <div className="min-w-0">
               <div className="text-xs font-extrabold text-white truncate">
-                {en ? 'Story Diary · Rise from the Box' : 'Дневник пути · Подъём с колен'}
+                {en ? 'Story Diary | Rise from the Box' : 'Дневник пути | Подъём с колен'}
               </div>
               <div className="text-[10px] text-amber-300/90 font-mono-num">
                 {en
@@ -560,8 +560,8 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                     </div>
                     <div className="text-[10px] text-slate-400 font-semibold truncate">
                       {en
-                        ? `${activePortrait.roleEn} · ${moodExpr.badgeEn}`
-                        : `${activePortrait.roleRu} · ${moodExpr.badgeRu}`}
+                        ? `${activePortrait.roleEn} | ${moodExpr.badgeEn}`
+                        : `${activePortrait.roleRu} | ${moodExpr.badgeRu}`}
                     </div>
                   </div>
                 </div>
@@ -678,7 +678,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-[0_8px_22px_rgba(16,185,129,0.3)] transition active:scale-[0.98]"
                 >
                   <TrendingUp className="w-4 h-4 shrink-0" />
-                  <span>{en ? 'Go to Exchange · Guide' : 'На Биржу — к обучению'}</span>
+                  <span>{en ? 'Go to Exchange | Guide' : 'На Биржу — к обучению'}</span>
                 </button>
               ) : (
                 <button

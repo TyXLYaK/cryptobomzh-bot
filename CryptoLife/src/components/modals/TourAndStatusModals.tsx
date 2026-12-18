@@ -156,7 +156,7 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
             </span>
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-amber-300">
-                {tr(lang, `Открыто · ${def.ruBadge}`, `Unlocked · ${def.enBadge}`)}
+                {tr(lang, `Открыто | ${def.ruBadge}`, `Unlocked | ${def.enBadge}`)}
               </div>
               <div className="font-extrabold text-base text-white truncate">
                 {tr(lang, def.ruName, def.enName)}
@@ -239,20 +239,20 @@ export const CHEAT_SHEET_META: Record<
   { icon: string; ruTitle: string; enTitle: string }
 > = {
   home: { icon: '🏠', ruTitle: 'Дом и социальная лестница', enTitle: 'Home & Social Ladder' },
-  'market:spot': { icon: '📈', ruTitle: 'Рынок · Спот', enTitle: 'Market · Spot' },
-  'market:limit': { icon: '🎯', ruTitle: 'Рынок · Лимитные ордера', enTitle: 'Market · Limit Orders' },
-  'market:futures': { icon: '⚡', ruTitle: 'Рынок · Фьючерсы', enTitle: 'Market · Futures' },
-  'market:options': { icon: '⏱️', ruTitle: 'Рынок · Опционы', enTitle: 'Market · Options' },
-  'market:listing': { icon: '🚀', ruTitle: 'Рынок · Листинг', enTitle: 'Market · Launchpad' },
-  'market:copy': { icon: '🪞', ruTitle: 'Рынок · Копитрейд', enTitle: 'Market · Copy Trade' },
-  'market:p2p': { icon: '🤝', ruTitle: 'Рынок · P2P-обмен', enTitle: 'Market · P2P Desk' },
-  'market:whales': { icon: '🐋', ruTitle: 'Биржа · Волна китов', enTitle: 'Exchange · Whale Waves' },
-  'city:shop': { icon: '🛍️', ruTitle: 'Город · Магазин', enTitle: 'City · Shop' },
-  'city:bank': { icon: '🏦', ruTitle: 'Город · Банк', enTitle: 'City · Bank' },
-  'city:jobs': { icon: '🛵', ruTitle: 'Город · Подработки', enTitle: 'City · Side Jobs' },
-  'social:top': { icon: '🏆', ruTitle: 'Топ · Рейтинг', enTitle: 'Top · Rankings' },
-  'social:season': { icon: '⏳', ruTitle: 'Топ · Сезон', enTitle: 'Top · Season' },
-  'social:medals': { icon: '🎖️', ruTitle: 'Топ · Медали', enTitle: 'Top · Medals' },
+  'market:spot': { icon: '📈', ruTitle: 'Рынок | Спот', enTitle: 'Market | Spot' },
+  'market:limit': { icon: '🎯', ruTitle: 'Рынок | Лимитные ордера', enTitle: 'Market | Limit Orders' },
+  'market:futures': { icon: '⚡', ruTitle: 'Рынок | Фьючерсы', enTitle: 'Market | Futures' },
+  'market:options': { icon: '⏱️', ruTitle: 'Рынок | Опционы', enTitle: 'Market | Options' },
+  'market:listing': { icon: '🚀', ruTitle: 'Рынок | Листинг', enTitle: 'Market | Launchpad' },
+  'market:copy': { icon: '🪞', ruTitle: 'Рынок | Копитрейд', enTitle: 'Market | Copy Trade' },
+  'market:p2p': { icon: '🤝', ruTitle: 'Рынок | P2P-обмен', enTitle: 'Market | P2P Desk' },
+  'market:whales': { icon: '🐋', ruTitle: 'Биржа | Волна китов', enTitle: 'Exchange | Whale Waves' },
+  'city:shop': { icon: '🛍️', ruTitle: 'Город | Магазин', enTitle: 'City | Shop' },
+  'city:bank': { icon: '🏦', ruTitle: 'Город | Банк', enTitle: 'City | Bank' },
+  'city:jobs': { icon: '🛵', ruTitle: 'Город | Подработки', enTitle: 'City | Side Jobs' },
+  'social:top': { icon: '🏆', ruTitle: 'Топ | Рейтинг', enTitle: 'Top | Rankings' },
+  'social:season': { icon: '⏳', ruTitle: 'Топ | Сезон', enTitle: 'Top | Season' },
+  'social:medals': { icon: '🎖️', ruTitle: 'Топ | Медали', enTitle: 'Top | Medals' },
   clans: { icon: '🛡️', ruTitle: 'Кланы и турнир', enTitle: 'Clans & Tournament' },
   mafia: { icon: '🎭', ruTitle: 'Крипто-Мафия', enTitle: 'Crypto Mafia' },
   battleship: { icon: '⚓', ruTitle: 'Морской бой 1×1', enTitle: 'Battleship 1v1' },
@@ -406,7 +406,7 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
           </div>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] text-slate-300">
             <span>⏸️ {tr(state.lang, 'Биржа на паузе', 'Market paused')}</span>
-            <span className="text-slate-600">·</span>
+            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
             <span>💬 {tr(state.lang, 'Чат открыт', 'Chat open')}</span>
           </div>
         </div>

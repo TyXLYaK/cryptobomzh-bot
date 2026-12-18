@@ -59,7 +59,7 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
                 {reviewDeal.counterpartyAvatar} {reviewDeal.counterpartyNick}
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                {en ? `Deal #${reviewDeal.id}` : `Сделка #${reviewDeal.id}`} ·{' '}
+                {en ? `Deal #${reviewDeal.id}` : `Сделка #${reviewDeal.id}`} |{' '}
                 {formatCoinQty(reviewDeal.qty, reviewDeal.coinId)} {reviewDeal.coinId} (
                 {formatUsd(reviewDeal.usdTotal)})
               </div>
@@ -105,7 +105,7 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
                   type="button"
                   onClick={() =>
                     onSetReviewComment((prev) => {
-                      const next = prev ? `${prev} · ${tag}` : tag;
+                      const next = prev ? `${prev} | ${tag}` : tag;
                       return next.slice(0, 120);
                     })
                   }

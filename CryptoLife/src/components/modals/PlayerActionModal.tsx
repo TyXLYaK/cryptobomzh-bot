@@ -101,7 +101,7 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
                     <span className={target.isOnline ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
                       {target.isOnline ? (isEn ? 'Online' : 'Онлайн') : isEn ? 'Offline' : 'Офлайн'}
                     </span>
-                    <span aria-hidden="true">·</span>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                     <span>{isEn ? 'Action' : 'Действие'}</span>
                   </>
                 ) : (

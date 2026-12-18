@@ -97,9 +97,9 @@ export function useModerationAndAccount({
       }
       const cleanNick = String(player.nick || 'Player').trim().slice(0, 40) || 'Player';
       const cleanId = String(player.id || '').trim() || 'unknown';
-      const ctxPart = player.channel ? ` · Channel: ${player.channel}` : '';
+      const ctxPart = player.channel ? ` | Channel: ${player.channel}` : '';
       const msgPart = player.messageText
-        ? ` · Msg: "${String(player.messageText).trim().slice(0, 140)}"`
+        ? ` | Msg: "${String(player.messageText).trim().slice(0, 140)}"`
         : '';
       const message = `[UGC Report] Player: ${cleanNick} (ID ${cleanId})${ctxPart}${msgPart}`;
       const res = await submitSupportTicket({

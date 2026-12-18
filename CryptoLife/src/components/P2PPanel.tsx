@@ -389,8 +389,8 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
             ? 'P2P orders paused — hidden from other players'
             : 'Пауза включена — ваши ордера скрыты от других игроков'
           : en
-            ? `P2P active · Auto-sleep: ${formatAutoSleepPreset(safeMin, true)}`
-            : `P2P активен · Авто-сон: ${formatAutoSleepPreset(safeMin, false)}`
+            ? `P2P active | Auto-sleep: ${formatAutoSleepPreset(safeMin, true)}`
+            : `P2P активен | Авто-сон: ${formatAutoSleepPreset(safeMin, false)}`
       );
       await refreshBoard(true);
     } finally {
@@ -757,15 +757,15 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 )}
               </div>
               {!headerExpanded && (
-                <div className="text-[10px] text-slate-400 flex items-center gap-1.5 truncate mt-0.5">
+                <div className="text-[10.5px] text-slate-400 flex items-center gap-1.5 truncate mt-0.5">
                   <span className="truncate">{myBadge.text}</span>
-                  <span>·</span>
-                  <span className="font-mono-num text-slate-300">
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                  <span className="font-mono-num text-slate-200 font-semibold">
                     ≤${myProfile.maxDealUsd.toLocaleString('en-US')}
                   </span>
-                  <span>·</span>
-                  <span className="font-mono-num text-emerald-300">
-                    {(myProfile.p2pFeeRate * 100).toFixed(1)}%
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                  <span className="font-mono-num text-amber-300 font-extrabold">
+                    {en ? 'Fee' : 'Ком.'} {(myProfile.p2pFeeRate * 100).toFixed(1)}%
                   </span>
                 </div>
               )}
@@ -861,7 +861,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                       : '—'}
                   </strong>
                 </span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                 <span>
                   {en ? 'Avg reply:' : 'Отклик:'}{' '}
                   <strong className="text-sky-300 font-mono-num">
@@ -977,37 +977,41 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
           </div>
         )}
 
-        {/* Subtabs */}
+        {/* Subtabs: Underline Tab Bar (Orders | Deals | Trust) */}
         <div
           data-tour="p2p-tabs"
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
+          className="flex items-center border-b border-slate-800/90"
         >
           <button
             type="button"
             onClick={() => onSetSubtab('deals')}
-            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight min-w-0 ${
+            className={`relative flex-1 min-h-[38px] px-2 rounded-t-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition leading-tight min-w-0 ${
               subtab === 'deals'
-                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Handshake className="w-3.5 h-3.5 shrink-0" />
+            <Handshake className={`w-3.5 h-3.5 shrink-0 ${subtab === 'deals' ? 'text-emerald-400' : ''}`} />
             <span className="truncate">{en ? 'Orders' : 'Биржа'}</span>
-            {board && <span className="text-[10px] opacity-75 shrink-0">({board.orders.length})</span>}
+            {board && (
+              <span className="text-[11px] opacity-75 font-mono-num shrink-0">
+                {board.orders.length}
+              </span>
+            )}
           </button>
           <button
             type="button"
             onClick={() => onSetSubtab('active')}
-            className={`relative min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight min-w-0 ${
+            className={`relative flex-1 min-h-[38px] px-2 rounded-t-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition leading-tight min-w-0 ${
               subtab === 'active'
-                ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
+                ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-indigo-400'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+            <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${subtab === 'active' ? 'text-indigo-400' : ''}`} />
             <span className="truncate">{en ? 'Deals' : 'Сделки'}</span>
             {openDeals.length > 0 && (
-              <span className="min-w-[16px] h-4 px-1 inline-flex items-center justify-center rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-none shrink-0">
+              <span className="min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num leading-none shrink-0">
                 {openDeals.length}
               </span>
             )}
@@ -1015,14 +1019,16 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
           <button
             type="button"
             onClick={() => onSetSubtab('trust')}
-            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight min-w-0 ${
+            title={en ? 'Trust Rating & Rules' : 'Рейтинг доверия и правила'}
+            aria-label={en ? 'Trust Rating & Rules' : 'Рейтинг доверия и правила'}
+            className={`relative min-h-[38px] px-3 rounded-t-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition shrink-0 ${
               subtab === 'trust'
-                ? 'bg-sky-500/20 text-sky-200 border border-sky-400/40'
+                ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-sky-400'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Award className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{en ? 'Trust' : 'Рейтинг'}</span>
+            <Award className={`w-4 h-4 shrink-0 ${subtab === 'trust' ? 'text-sky-400' : ''}`} />
+            <span className="hidden sm:inline">{en ? 'Trust' : 'Рейтинг'}</span>
           </button>
         </div>
       </div>
@@ -1113,7 +1119,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
             </div>
 
             {/* Quick Buy / Sell Filter Row */}
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12]">
               {(
                 [
                   { id: 'all', ru: 'Все ордера', en: 'All orders' },
@@ -1125,10 +1131,10 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setFilterSide(item.id)}
-                  className={`min-h-[34px] px-1.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center justify-center text-center leading-tight ${
+                  className={`min-h-[34px] px-1.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center justify-center text-center leading-tight ${
                     filterSide === item.id
-                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                      : 'bg-[#070a12] border-slate-800/80 text-slate-400'
+                      ? 'bg-emerald-500/20 text-emerald-50 ring-1 ring-emerald-400/60'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {en ? item.en : item.ru}
@@ -1151,7 +1157,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                     <option value="ALL">{en ? 'All coins' : 'Все монеты'}</option>
                     {coins.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.id} · {formatUsdUnit(c.price)}
+                        {c.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{formatUsdUnit(c.price)}
                       </option>
                     ))}
                   </select>
@@ -1213,29 +1219,32 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
 
           {/* Inline Create Order Form */}
           {showCreateForm && (
-            <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/40 p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{en ? 'Post Real-Player P2P Order (Escrowed)' : 'Выставить свой P2P-ордер (Эскроу)'}</span>
+            <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/35 overflow-hidden">
+              <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
+                <div className="text-[13px] font-bold text-emerald-200 flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                    <Lock className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="truncate">{en ? 'Post P2P Order (Escrow)' : 'Выставить P2P-ордер (Эскроу)'}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowCreateForm(false)}
-                  className="text-slate-400 hover:text-white"
+                  className="text-slate-400 hover:text-white shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="p-3 space-y-2.5">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12]">
                 <button
                   type="button"
                   onClick={() => setOrdSide('sell')}
-                  className={`py-2 rounded-xl text-xs font-bold border ${
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
                     ordSide === 'sell'
-                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                      : 'bg-[#070a12] border-slate-800 text-slate-400'
+                      ? 'bg-rose-500/20 text-rose-100 ring-1 ring-rose-400/60'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {en ? 'I SELL coins' : 'Я ПРОДАЮ монету'}
@@ -1243,10 +1252,10 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setOrdSide('buy')}
-                  className={`py-2 rounded-xl text-xs font-bold border ${
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
                     ordSide === 'buy'
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                      : 'bg-[#070a12] border-slate-800 text-slate-400'
+                      ? 'bg-emerald-500/20 text-emerald-50 ring-1 ring-emerald-400/60'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {en ? 'I BUY coins' : 'Я ПОКУПАЮ монету'}
@@ -1349,6 +1358,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                     ? 'Post Order to Player Market'
                     : 'Опубликовать ордер на бирже'}
               </button>
+              </div>
             </div>
           )}
 
@@ -1361,12 +1371,12 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
               </div>
               <div className="text-[11px] text-slate-400">
                 {en
-                  ? 'Live players only · post an order above'
-                  : 'Только живые игроки · создай свой ордер выше'}
+                  ? 'Live players only | post an order above'
+                  : 'Только живые игроки | создай свой ордер выше'}
               </div>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/75 overflow-hidden">
               {filteredOrders.map((order) => {
                 const badge = formatTrustBadge(
                   order.makerRatingPct,
@@ -1379,13 +1389,10 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 const exceedsMyLimit = !order.isOwn && order.usdTotal > myProfile.maxDealUsd;
 
                 return (
-                  <div
-                    key={order.id}
-                    className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2"
-                  >
+                  <div key={order.id} className="p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="relative w-8 h-8 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-base shrink-0">
+                        <div className="relative w-8 h-8 rounded-xl bg-slate-900 flex items-center justify-center text-base shrink-0">
                           <span>{order.makerAvatar}</span>
                           {order.makerOnline && !order.makerSleeping && (
                             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0c101b]" />
@@ -1394,35 +1401,37 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                         <div className="min-w-0">
                           <div className="text-xs font-extrabold text-white flex items-center gap-1.5 truncate">
                             {order.makerTag && (
-                              <span className="text-[10px] px-1 py-0.5 leading-none rounded bg-indigo-500/20 text-indigo-300 font-bold">
+                              <span className="text-[11px] text-indigo-300 font-bold shrink-0">
                                 [{order.makerTag}]
                               </span>
                             )}
                             <span className="truncate">{order.makerNick}</span>
                             {order.isOwn && (
-                              <span className="text-[10px] text-emerald-300 font-bold">
+                              <span className="text-[11px] text-emerald-300 font-bold shrink-0">
                                 ({en ? 'You' : 'Вы'})
                               </span>
                             )}
                             {order.isOwn && order.makerSleeping && (
-                              <span className="text-[10px] px-1.5 py-0.5 leading-none rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold shrink-0">
-                                😴 {en ? 'Paused' : 'Пауза'}
+                              <span className="text-[11px] text-amber-300 font-bold shrink-0">
+                                | 😴
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap text-[10px]">
-                            <span className={`px-1.5 py-0.5 leading-none rounded border font-bold ${badge.cls}`}>
-                              {badge.text}
-                            </span>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-400 font-mono-num truncate">
+                            <span className="font-bold text-slate-200">{badge.text}</span>
                             {order.makerAvgResponseSec !== null && order.makerAvgResponseSec !== undefined && (
-                              <span className="text-sky-300 font-mono-num">
-                                ⏱ {formatP2PResponseTime(order.makerAvgResponseSec, state.lang)}
-                              </span>
+                              <>
+                                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                                <span className="text-sky-300">
+                                  {formatP2PResponseTime(order.makerAvgResponseSec, state.lang)}
+                                </span>
+                              </>
                             )}
+                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                             <button
                               type="button"
                               onClick={() => void openReviewsForUser(order.makerUserId)}
-                              className="text-slate-300 hover:text-sky-300 font-mono-num font-bold transition"
+                              className="text-slate-300 hover:text-sky-300 font-bold transition"
                               title={en ? 'View player reviews' : 'Смотреть отзывы'}
                             >
                               👍{order.makerLikes ?? 0} 👎{order.makerDislikes ?? 0}
@@ -1432,47 +1441,26 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                       </div>
 
                       <div className="text-right shrink-0">
-                        <div
-                          className={`text-[10px] font-black uppercase ${
-                            order.side === 'sell' ? 'text-emerald-300' : 'text-amber-300'
-                          }`}
-                        >
-                          {order.side === 'sell'
-                            ? en
-                              ? `SELLS ${order.coinId}`
-                              : `ПРОДАЁТ ${order.coinId}`
-                            : en
-                              ? `BUYS ${order.coinId}`
-                              : `КУПИТ ${order.coinId}`}
-                        </div>
-                        <div className="text-sm font-black font-mono-num text-white">
+                        <div className="text-sm font-black font-mono-num tabular-nums text-white">
                           {formatUsd(order.usdTotal)}
                         </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 text-[11px]">
-                      <div className="font-mono-num text-slate-200">
-                        {formatCoinQty(order.qty, order.coinId)} <span className="font-bold">{order.coinId}</span>
-                      </div>
-                      <div className="font-mono-num text-slate-400">
-                        {formatUsdUnit(order.rate)}{' '}
-                        <span className={diffPct <= 0 ? 'text-emerald-400' : 'text-amber-300'}>
-                          ({diffPct >= 0 ? '+' : ''}
-                          {diffPct.toFixed(1)}%)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2 px-0.5">
-                        <span className="flex items-center gap-1 min-w-0">
-                          <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span className="truncate">
-                            {en ? 'Escrow · 2h window' : 'Эскроу · окно 2 ч'}
+                        <div className="text-[11px] font-mono-num tabular-nums text-slate-400">
+                          {formatUsdUnit(order.rate)}{' '}
+                          <span className={diffPct <= 0 ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                            {diffPct >= 0 ? '+' : ''}
+                            {diffPct.toFixed(1)}%
                           </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 text-[11px] text-slate-400 font-mono-num truncate">
+                        <span className="text-slate-200 font-bold">
+                          {formatCoinQty(order.qty, order.coinId)} {order.coinId}
                         </span>
-                        <span className="text-slate-300 shrink-0 font-semibold">{order.method}</span>
+                        <span className="mx-1.5 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                        <span>{order.method}</span>
                       </div>
 
                       {order.isOwn ? (
@@ -1480,16 +1468,16 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                           type="button"
                           disabled={busyAction === `cancel_${order.id}`}
                           onClick={() => void handleCancelOrder(order.id)}
-                          className="w-full min-h-[38px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-bold transition whitespace-nowrap"
+                          className="min-h-[36px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-bold transition whitespace-nowrap shrink-0"
                         >
-                          {en ? 'Cancel Order' : 'Отменить ордер'}
+                          {en ? 'Cancel' : 'Отменить'}
                         </button>
                       ) : (
                         <button
                           type="button"
                           disabled={busyAction === `take_${order.id}` || exceedsMyLimit}
                           onClick={() => void handleTakeOrder(order)}
-                          className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-black transition whitespace-nowrap ${
+                          className={`min-h-[36px] px-4 rounded-xl text-xs font-black transition whitespace-nowrap shrink-0 ${
                             exceedsMyLimit
                               ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                               : order.side === 'sell'
@@ -1503,11 +1491,11 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                               : `Лимит $${myProfile.maxDealUsd}`
                             : order.side === 'sell'
                               ? en
-                                ? 'Buy via Escrow'
-                                : 'Купить через эскроу'
+                                ? `Buy ${order.coinId}`
+                                : `Купить ${order.coinId}`
                               : en
-                                ? 'Sell via Escrow'
-                                : 'Продать через эскроу'}
+                                ? `Sell ${order.coinId}`
+                                : `Продать ${order.coinId}`}
                         </button>
                       )}
                     </div>
@@ -1523,36 +1511,42 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
       {subtab === 'active' && (
         <div className="space-y-2.5">
           {activeDeal ? (
-            <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/40 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/35 overflow-hidden">
               {/* Deal Room Top Bar */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
+                  <div className="text-[13px] font-bold text-indigo-100 flex items-center gap-1.5 flex-wrap">
                     <span>
-                      {en ? `Deal #${activeDeal.id}` : `Сделка #${activeDeal.id}`} ·{' '}
+                      {en ? `Deal #${activeDeal.id}` : `Сделка #${activeDeal.id}`} |{' '}
                       {formatCoinQty(activeDeal.qty, activeDeal.coinId)} {activeDeal.coinId}
                     </span>
                     <button
                       type="button"
                       onClick={() => void openReviewsForUser(activeDeal.counterpartyUserId)}
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200 font-bold"
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-200 font-bold"
                     >
                       👍{activeDeal.counterpartyLikes ?? 0} 👎{activeDeal.counterpartyDislikes ?? 0}
                     </button>
                   </div>
-                  <div className="text-[11px] text-slate-400 font-mono-num">
-                    {formatUsd(activeDeal.usdTotal)} · {activeDeal.method} ·{' '}
-                    {en ? 'Fee' : 'Ком.'} {(activeDeal.feeRate * 100).toFixed(1)}%
+                  <div className="text-[11px] text-slate-300 font-mono-num flex items-center flex-wrap gap-x-1.5 mt-0.5">
+                    <strong className="text-white">{formatUsd(activeDeal.usdTotal)}</strong>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                    <span>{activeDeal.method}</span>
+                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                    <span className="text-amber-300 font-extrabold">
+                      {en ? 'Fee' : 'Комиссия'} {(activeDeal.feeRate * 100).toFixed(1)}%
+                    </span>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveDealId(null)}
-                  className="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold text-slate-300 shrink-0"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#070a12] border border-slate-800 hover:border-slate-700 text-[11px] font-bold text-slate-300 shrink-0"
                 >
                   {en ? 'All deals' : 'К списку'}
                 </button>
               </div>
+              <div className="p-3 space-y-2.5">
 
               {/* Buyer vs Seller + Escrow Status */}
               <div className="grid grid-cols-2 gap-2">
@@ -1602,11 +1596,11 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                                   : 'Кидок раскрыт! Эскроу возвращён'
                                 : activeDeal.status === 'completed_scam'
                                   ? en
-                                    ? 'Scam reported · seasonal strike issued'
-                                    : 'Кидок зафиксирован · сезонный страйк выдан'
+                                    ? 'Scam reported | seasonal strike issued'
+                                    : 'Кидок зафиксирован | сезонный страйк выдан'
                                   : en
-                                    ? 'Deal expired · escrows refunded'
-                                    : 'Время (2 ч) истекло · эскроу возвращён'}
+                                    ? 'Deal expired | escrows refunded'
+                                    : 'Время (2 ч) истекло | эскроу возвращён'}
                       </span>
                     </div>
                     {(activeDeal.status === 'active' || activeDeal.status === 'paid') && (
@@ -1815,6 +1809,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                   <span>{en ? 'Leave Written Review (👍/👎)' : 'Оставить отзыв (👍/👎)'}</span>
                 </button>
               )}
+              </div>
             </div>
           ) : openDeals.length === 0 ? (
             <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-5 text-center space-y-1.5">
@@ -1823,7 +1818,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 {en ? 'No active deals' : 'Активных сделок нет'}
               </div>
               <div className="text-[11px] text-slate-400">
-                {en ? 'Pick an order · 2h server escrow' : 'Возьми ордер · эскроу 2 часа'}
+                {en ? 'Pick an order | 2h server escrow' : 'Возьми ордер | эскроу 2 часа'}
               </div>
             </div>
           ) : (
@@ -1848,7 +1843,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                         <span className="text-lg">{deal.counterpartyAvatar}</span>
                         <div className="min-w-0">
                           <div className="text-xs font-extrabold text-white truncate">
-                            #{deal.id} · {deal.counterpartyNick}
+                            #{deal.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{deal.counterpartyNick}
                           </div>
                           <span className={`inline-block px-1.5 py-0.5 leading-none rounded border text-[10px] font-bold ${cpBadge.cls}`}>
                             {cpBadge.text}
@@ -1896,12 +1891,14 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
 
       {/* SUBTAB 3: SEASONAL TRUST FORMULA, TIERS & HISTORY */}
       {subtab === 'trust' && (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {/* Visual Formula Card */}
-          <div className="rounded-2xl bg-[#0c101b] border border-sky-500/30 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-black text-sky-300 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold text-sky-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                </span>
                 <span>{en ? 'Trust Formula' : 'Формула рейтинга'}</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1909,13 +1906,13 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => void openReviewsForUser(board.me.userId)}
-                    className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-200 hover:border-sky-400/50"
+                    className="px-2 py-0.5 rounded-lg bg-[#070a12] border border-slate-800 text-[10px] font-bold text-slate-200 hover:border-sky-400/50 transition"
                   >
                     👍 {currentTrust.likesCount ?? 0} / 👎 {currentTrust.dislikesCount ?? 0}
                   </button>
                 )}
                 <InfoNotePopover
-                  title={en ? '🛡️ How Trust Is Calculated' : '🛡️ Как считается рейтинг доверия'}
+                  title={en ? 'How Trust Is Calculated' : 'Как считается рейтинг доверия'}
                   body={
                     en
                       ? '65% comes from completed deal share, 35% from fast response speed (≤5m gives 100%), and each scam/lost dispute deducts 15%. Calibration takes 5 rated deals.'
@@ -1932,46 +1929,53 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 text-center font-mono-num">
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-1.5">
-                <div className="text-sm font-black text-emerald-300">65% 🤝</div>
-                <div className="text-[10px] text-slate-400">{en ? 'Deals' : 'Сделки'}</div>
+            <div className="p-3.5 space-y-2.5">
+              <div className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] py-2 text-center font-mono-num">
+                <div className="px-2">
+                  <div className="text-sm font-black text-emerald-300">65%</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{en ? 'Deals' : 'Сделки'}</div>
+                </div>
+                <div className="px-2">
+                  <div className="text-sm font-black text-sky-300">+35%</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{en ? 'Speed' : 'Скорость'}</div>
+                </div>
+                <div className="px-2">
+                  <div className="text-sm font-black text-rose-400">-15%</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{en ? 'Scam' : 'Скам'}</div>
+                </div>
               </div>
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-1.5">
-                <div className="text-sm font-black text-sky-300">+35% ⚡</div>
-                <div className="text-[10px] text-slate-400">{en ? 'Speed' : 'Скорость'}</div>
-              </div>
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-1.5">
-                <div className="text-sm font-black text-rose-400">-15% 💀</div>
-                <div className="text-[10px] text-slate-400">{en ? 'Scam' : 'Скам'}</div>
-              </div>
-            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-mono-num text-slate-300 px-0.5">
-              <span>⚡ ≤5м 100% · 15м 95%</span>
-              <span>⏳ 2ч / {en ? 'step' : 'шаг'}</span>
-              <span>🔄 21д · ≥75%→$1.2k</span>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono-num text-slate-400 px-0.5">
+                <span>{en ? 'Reply ≤5m: 100%' : 'Отклик ≤5м: 100%'}</span>
+                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                <span>{en ? '2h / step' : '2ч / шаг'}</span>
+                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                <span>{en ? '21d | ≥75%→$1.2k' : '21д | ≥75%→$1.2k'}</span>
+              </div>
             </div>
           </div>
 
-          {/* Trust Tiers & Visual Buffs/Debuffs Chips */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-black text-white">
-                {en ? 'Trust Tiers' : 'Уровни доверия'}
+          {/* Trust Tiers */}
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold text-emerald-200 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                  <Award className="w-3.5 h-3.5" />
+                </span>
+                <span>{en ? 'Trust Tiers' : 'Уровни доверия'}</span>
               </div>
               <InfoNotePopover
-                title={en ? '🏆 Global P2P Buffs & Penalties' : '🏆 Бафы и штрафы уровней'}
+                title={en ? 'Global P2P Buffs & Penalties' : 'Бафы и штрафы уровней'}
                 body={
                   en
                     ? 'Higher trust lowers Spot & P2P fees, reduces stress gain, and increases bank loan limits. Scammer status severely cuts deal limits, raises fees/slippage, and caps futures leverage.'
                     : 'Высокий уровень снижает комиссии Спота и P2P, уменьшает стресс и расширяет лимит кредита. Низкий уровень (Скам) режет лимиты, повышает комиссии и ограничивает плечо фьючерсов.'
                 }
                 ariaLabel={en ? 'Trust tiers info' : 'Подробнее об уровнях доверия'}
-                tone="amber"
+                tone="emerald"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="divide-y divide-slate-800/70">
               {(['elite', 'trusted', 'standard', 'newbie', 'shaky', 'scammer'] as const).map((tid) => {
                 const tier = P2P_TRUST_TIERS[tid];
                 const isMine = myProfile.tier === tid;
@@ -1982,10 +1986,8 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 return (
                   <div
                     key={tid}
-                    className={`rounded-xl p-2.5 border text-[11px] space-y-1.5 ${
-                      isMine
-                        ? 'bg-emerald-500/10 border-emerald-400/50'
-                        : 'bg-[#070a12] border-slate-800/80'
+                    className={`px-3.5 py-2.5 text-[11px] space-y-1 ${
+                      isMine ? 'bg-emerald-500/[0.07]' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 font-bold">
@@ -1998,32 +2000,57 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                         )}
                       </span>
                       <span className="font-mono-num text-slate-300 shrink-0">
-                        ≤${tier.maxDealUsd.toLocaleString('en-US')} · {tier.maxDealsPerDay}/{en ? 'd' : 'д'} ·{' '}
-                        {(tier.p2pFeeRate * 100).toFixed(1)}%
+                        ≤${tier.maxDealUsd.toLocaleString('en-US')}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{tier.maxDealsPerDay}/{en ? 'd' : 'д'} |{' '}
+                        <span className="text-amber-300">{(tier.p2pFeeRate * 100).toFixed(1)}%</span>
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-mono-num font-bold">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-mono-num">
                       {tier.isBuffed ? (
                         <>
-                          <span className="text-emerald-300">📈 {spotPct}%</span>
-                          <span className="text-sky-300">🧠 {stressPct}%</span>
+                          <span className="text-emerald-300 font-semibold">
+                            {en ? 'Spot' : 'Спот'} {spotPct}%
+                          </span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-sky-300 font-semibold">
+                            {en ? 'Stress' : 'Стресс'} {stressPct}%
+                          </span>
                           {tier.optionPayoutDelta > 0 && (
-                            <span className="text-amber-300">🎯 +{tier.optionPayoutDelta}x</span>
+                            <>
+                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                              <span className="text-amber-300 font-semibold">
+                                {en ? 'Opt' : 'Опц'} +{tier.optionPayoutDelta}x
+                              </span>
+                            </>
                           )}
-                          <span className="text-emerald-300">🏦 +{bankPct}%</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-emerald-300 font-semibold">
+                            {en ? 'Bank' : 'Банк'} +{bankPct}%
+                          </span>
                         </>
                       ) : tier.isDebuffed ? (
                         <>
-                          <span className="text-rose-300">📈 +{spotPct}%</span>
-                          <span className="text-rose-300">🌊 +{(tier.spotSlipAdd * 100).toFixed(1)}%</span>
-                          <span className="text-rose-300">🧠 +{stressPct}%</span>
-                          <span className="text-amber-300">⚖️ ≤{tier.maxLeverageCap}x</span>
-                          <span className="text-rose-300">🏦 {bankPct}%</span>
+                          <span className="text-rose-300 font-semibold">
+                            {en ? 'Spot' : 'Спот'} +{spotPct}%
+                          </span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-rose-300 font-semibold">
+                            {en ? 'Slip' : 'Проск'} +{(tier.spotSlipAdd * 100).toFixed(1)}%
+                          </span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-rose-300 font-semibold">
+                            {en ? 'Stress' : 'Стресс'} +{stressPct}%
+                          </span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-amber-300 font-semibold">≤{tier.maxLeverageCap}x</span>
+                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span className="text-rose-300 font-semibold">
+                            {en ? 'Bank' : 'Банк'} {bankPct}%
+                          </span>
                         </>
                       ) : (
-                        <span className="text-slate-400 font-semibold">
-                          ⚖️ {en ? '1.0x base · 5+ deals for buffs' : '1.0x база · 5+ сд. до бафов'}
+                        <span className="text-slate-400">
+                          {en ? '1.0x base | 5+ deals for buffs' : '1.0x база | 5+ сделок до бонусов'}
                         </span>
                       )}
                     </div>
@@ -2035,38 +2062,56 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
 
           {/* Finished Deals History */}
           {finishedDeals.length > 0 && (
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-              <div className="text-xs font-black text-white">
-                {en ? 'Recent Completed Deals' : 'История сделок'}
+            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
+              <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
+                <div className="text-[13px] font-bold text-indigo-200 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
+                    <Clock className="w-3.5 h-3.5" />
+                  </span>
+                  <span>{en ? 'Recent Completed Deals' : 'История сделок'}</span>
+                </div>
+                <span className="text-xs font-mono-num text-indigo-300/80">{finishedDeals.length}</span>
               </div>
-              <div className="space-y-1.5">
+              <div className="divide-y divide-slate-800/70">
                 {finishedDeals.slice(0, 12).map((d) => (
                   <div
                     key={d.id}
-                    className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px]"
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-slate-200 truncate">
-                        #{d.id} · {d.counterpartyAvatar} {d.counterpartyNick} ·{' '}
+                        #{d.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{d.counterpartyAvatar} {d.counterpartyNick} |{' '}
                         {formatCoinQty(d.qty, d.coinId)} {d.coinId}
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {formatUsd(d.usdTotal)} ·{' '}
-                        {d.status === 'completed'
-                          ? en
-                            ? '✅ Completed'
-                            : '✅ Завершена'
-                          : d.status === 'disputed_scam_caught'
+                      <div className="text-[10.5px] text-slate-400 font-mono-num mt-0.5">
+                        {formatUsd(d.usdTotal)} |{' '}
+                        <span
+                          className={
+                            d.status === 'completed'
+                              ? 'text-emerald-400'
+                              : d.status === 'disputed_scam_caught'
+                                ? 'text-sky-300'
+                                : d.status === 'completed_scam'
+                                  ? 'text-rose-400'
+                                  : 'text-slate-400'
+                          }
+                        >
+                          {d.status === 'completed'
                             ? en
-                              ? '🛡️ Scam caught'
-                              : '🛡️ Кидок раскрыт'
-                            : d.status === 'completed_scam'
+                              ? 'Completed'
+                              : 'Завершена'
+                            : d.status === 'disputed_scam_caught'
                               ? en
-                                ? '🚨 Scammed'
-                                : '🚨 Кидок'
-                              : en
-                                ? '⏰ Expired (refunded)'
-                                : '⏰ Истекла (возврат)'}
+                                ? 'Scam caught'
+                                : 'Кидок раскрыт'
+                              : d.status === 'completed_scam'
+                                ? en
+                                  ? 'Scammed'
+                                  : 'Кидок'
+                                : en
+                                  ? 'Expired (refunded)'
+                                  : 'Истекла (возврат)'}
+                        </span>
                       </div>
                     </div>
                     {d.canReview && (
@@ -2079,7 +2124,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                           );
                           setReviewComment('');
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-sky-400 text-slate-950 font-black text-[11px] shrink-0"
+                        className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[11px] shrink-0 transition"
                       >
                         {en ? 'Review' : 'Отзыв'}
                       </button>

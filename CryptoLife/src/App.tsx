@@ -68,6 +68,7 @@ import {
 } from './utils/storeReview';
 import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
+import { applyAiStudioPreviewSeed, isAiStudioPreviewHost } from './utils/previewSeed';
 import {
   discardPendingSync,
   flushPendingSync,
@@ -210,7 +211,12 @@ function writeSeenAutoTours(saveKey: string, set: Set<TourContextId>) {
 export default function App() {
   const initialData = useRef<LoadedGame | null>(null);
   if (!initialData.current) {
-    initialData.current = loadGame(getActiveSaveStorageKey());
+    const loaded = loadGame(getActiveSaveStorageKey());
+    loaded.state = applyAiStudioPreviewSeed(loaded.state, loaded.coins, {
+      isTelegram: telegram.isActive(),
+      hasOnlineSession: hasSession(),
+    });
+    initialData.current = loaded;
   }
 
   const [state, setState] = useState<GameState>(initialData.current.state);
@@ -244,6 +250,7 @@ export default function App() {
   const blockedUserIds = useMemo(() => blockedPlayers.map((p) => p.id), [blockedPlayers]);
   const [supportOpen, setSupportOpen] = useState(false);
   const [activeMinigame, setActiveMinigame] = useState<MinigameId>('mafia');
+  const [minigameMatchActive, setMinigameMatchActive] = useState(false);
   const [pendingMafiaCode, setPendingMafiaCode] = useState<string | null>(null);
   const [pendingBattleshipCode, setPendingBattleshipCode] = useState<string | null>(null);
   const [pendingRaceCode, setPendingRaceCode] = useState<string | null>(null);
@@ -296,7 +303,7 @@ export default function App() {
   );
   const [authProfileTick, setAuthProfileTick] = useState(0);
   const [authGatePassed, setAuthGatePassed] = useState<boolean>(() => {
-    if (telegram.isActive() || hasSession()) return true;
+    if (telegram.isActive() || hasSession() || isAiStudioPreviewHost()) return true;
     try {
       return sessionStorage.getItem('cryptobomzh_skip_auth_prompt') === '1';
     } catch {
@@ -1571,10 +1578,17 @@ export default function App() {
   const activeTutorialTourAttr = isTutorialOverlayOpen
     ? TUTORIAL_STEP_TARGETS[Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep))]?.tour || ''
     : '';
+  const isMinigameMatchMobile = state.activeTab === 'minigames' && minigameMatchActive;
   const hideMobileHeaderForTour =
-    isTourSandbox && activeTutorialTourAttr !== 'header-stats';
-  const hideMobileNavForTour = isTourSandbox;
+    (isTourSandbox && activeTutorialTourAttr !== 'header-stats') || isMinigameMatchMobile;
+  const hideMobileNavForTour = isTourSandbox || isMinigameMatchMobile;
   const tourChromeKey = `${hideMobileHeaderForTour ? '1' : '0'}:${hideMobileNavForTour ? '1' : '0'}`;
+
+  useEffect(() => {
+    if (state.activeTab !== 'minigames' && minigameMatchActive) {
+      setMinigameMatchActive(false);
+    }
+  }, [state.activeTab, minigameMatchActive]);
 
   const canShowPassiveOverlay =
     !tgServerGateActive &&
@@ -2444,8 +2458,8 @@ export default function App() {
               <span className="shrink-0">🫨</span>
               <span className="truncate">
                 {state.lang === 'en'
-                  ? 'Hands shaking · calm reserve at 0'
-                  : 'Руки трясутся · спокойствие на нуле'}
+                  ? 'Hands shaking | calm reserve at 0'
+                  : 'Руки трясутся | спокойствие на нуле'}
               </span>
               <button
                 type="button"
@@ -2662,8 +2676,8 @@ export default function App() {
                           ? 'No internet connection'
                           : 'Нет подключения к сети'
                         : state.lang === 'en'
-                        ? 'Back online · syncing progress…'
-                        : 'Сеть восстановлена · синхронизация…'}
+                        ? 'Back online | syncing progress…'
+                        : 'Сеть восстановлена | синхронизация…'}
                     </div>
                     {networkStatus === 'offline' && (
                       <div className="text-[11px] text-amber-200/80 truncate">
@@ -2753,6 +2767,7 @@ export default function App() {
               onRemovePriceAlert={handleRemovePriceAlert}
               activeMinigame={activeMinigame}
               setActiveMinigame={setActiveMinigame}
+              onMinigameMatchActiveChange={setMinigameMatchActive}
               minigamesSummary={minigamesSummary}
               pendingMafiaCode={pendingMafiaCode}
               setPendingMafiaCode={setPendingMafiaCode}

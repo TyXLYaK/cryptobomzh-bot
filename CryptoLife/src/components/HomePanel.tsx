@@ -250,7 +250,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-white truncate">
-                  {en ? 'Quick Start · 3 First Steps' : 'Быстрый старт · 3 первых шага'}
+                  {en ? 'Quick Start | 3 First Steps' : 'Быстрый старт | 3 первых шага'}
                 </div>
                 <div className="text-[10px] text-emerald-200/80 font-mono-num">
                   {en
@@ -357,177 +357,181 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
         </button>
       </div>
 
-      {/* Proactive Survival Reminder: only shown when player has debt or rent is due soon */}
-      {state.debt > 0 ? (
-        <div
-          className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px] leading-snug ${
-            state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65
-              ? 'bg-rose-950/35 border-rose-500/45 text-rose-100'
-              : 'bg-amber-950/25 border-amber-500/35 text-amber-100'
-          }`}
-        >
-          <AlertTriangle
-            className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
-              state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65 ? 'text-rose-400' : 'text-amber-300'
-            }`}
-          />
-          <div className="min-w-0">
-            <span className="font-extrabold font-mono-num">
-              {en ? `Debt ${formatUsd(state.debt, 0)}` : `Долг ${formatUsd(state.debt, 0)}`}
-            </span>
-            <span className="text-slate-300">
-              {en
-                ? ` · grows +5%/day. Repay in Bank before $${BANKRUPTCY_DEBT_LIMIT.toLocaleString('en-US')} to avoid bankruptcy.`
-                : ` · растёт +5%/день. Погаси в Банке до $${BANKRUPTCY_DEBT_LIMIT.toLocaleString('en-US')}, иначе банкротство.`}
-            </span>
-          </div>
-        </div>
-      ) : (
-        showRentWarning && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px] leading-snug ${
-              shortOnRent
-                ? 'bg-rose-950/30 border-rose-500/40 text-rose-100'
-                : 'bg-amber-950/20 border-amber-500/30 text-amber-100'
-            }`}
-          >
-            <AlertTriangle
-              className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${shortOnRent ? 'text-rose-400' : 'text-amber-300'}`}
-            />
-            <div className="min-w-0">
-              <span className="font-extrabold font-mono-num">
-                {en
-                  ? `Rent ${formatUsd(weeklyUpkeep, 0)} in ${state.rentDaysLeft}d`
-                  : `Аренда ${formatUsd(weeklyUpkeep, 0)} через ${state.rentDaysLeft} д.`}
-              </span>
-              <span className="text-slate-300">
-                {shortOnRent
-                  ? en
-                    ? ` — short ${formatUsd(weeklyUpkeep - state.balance, 0)}, unpaid rent turns into debt (+5%/day).`
-                    : ` — не хватает ${formatUsd(weeklyUpkeep - state.balance, 0)}, нехватка уйдёт в долг (+5%/день).`
-                  : en
-                    ? ' — keep cash free, or unpaid rent turns into debt (+5%/day).'
-                    : ' — держи кэш на балансе, иначе нехватка уйдёт в долг (+5%/день).'}
-              </span>
-            </div>
-          </div>
-        )
-      )}
-
-      {/* Always-visible Rewarded Ad Bonus Reminder on Home (+3⭐ · +10⚡ · +10🧠) */}
-      {showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0 && (
-        <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-extrabold text-amber-100 truncate">
-              {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
-            </div>
-            <div className="flex items-center gap-2 text-[10.5px] font-mono-num font-bold mt-0.5 flex-wrap">
-              <span className="inline-flex items-center gap-0.5 text-amber-300">
-                <StarHudIcon className="w-3 h-3 shrink-0" />+3
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-emerald-300">
-                <EnergyIcon className="w-3 h-3 shrink-0" />+10
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-sky-300">
-                <MentalIcon className="w-3 h-3 shrink-0" />+10
-              </span>
-              <span className="text-[10.5px] text-slate-400 font-normal">
-                ({adsRemaining} {en ? 'left' : 'ост.'})
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={adBusy}
-            onClick={onWatchRewardedAd}
-            className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
-          >
-            <Play className="w-3 h-3 fill-current shrink-0" />
-            <span>{en ? 'Watch' : 'Видео'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Single Contextual Banner Slot (Weekend Sprint or Guest Cloud-Save Nudge) */}
-      {!showStarterChecklist &&
-        (() => {
-          if (weekend.active) {
-            return (
-              <button
-                type="button"
-                onClick={onOpenDaily}
-                className="w-full rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left transition hover:border-amber-300/70 active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <EnergyIcon className="w-4 h-4 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-[11px] sm:text-xs font-extrabold text-amber-200 truncate">
-                      {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
-                    </div>
-                    <div className="text-[10.5px] text-slate-300 truncate font-mono-num">
-                      {en ? '+25% pts · +20% tasks · +25% P2P' : '+25% очки · +20% задания · +25% P2P'}
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[10.5px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
-                  {formatCompactDurationRuEn(weekend.remainingMs, en)}
+      {/* Single Prioritized Contextual Slot (Debt/Rent → Weekend Sprint → Rewarded Ad → Cloud Save) */}
+      {(() => {
+        if (state.debt > 0) {
+          return (
+            <div
+              className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px] leading-snug ${
+                state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65
+                  ? 'bg-rose-950/35 border-rose-500/45 text-rose-100'
+                  : 'bg-amber-950/25 border-amber-500/35 text-amber-100'
+              }`}
+            >
+              <AlertTriangle
+                className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+                  state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65 ? 'text-rose-400' : 'text-amber-300'
+                }`}
+              />
+              <div className="min-w-0">
+                <span className="font-extrabold font-mono-num">
+                  {en ? `Debt ${formatUsd(state.debt, 0)}` : `Долг ${formatUsd(state.debt, 0)}`}
                 </span>
-              </button>
-            );
-          }
+                <span className="text-slate-300">
+                  {en
+                    ? ` | grows +5%/day. Repay in Bank before $${BANKRUPTCY_DEBT_LIMIT.toLocaleString('en-US')}.`
+                    : ` | растёт +5%/день. Погаси в Банке до $${BANKRUPTCY_DEBT_LIMIT.toLocaleString('en-US')}.`}
+                </span>
+              </div>
+            </div>
+          );
+        }
 
-          const showGuestNudge =
-            !sessionReady &&
-            !isTelegram &&
-            !guestNudgeDismissed &&
-            Boolean(onRequestAuth) &&
-            (state.day >= 2 || state.stats.tradesCount >= 2);
-          if (showGuestNudge && onRequestAuth) {
-            return (
-              <div className="rounded-xl bg-[#0c1120] border border-sky-500/35 px-3 py-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
-                    <Cloud className="w-3.5 h-3.5 text-sky-300" />
+        if (showRentWarning) {
+          return (
+            <div
+              className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px] leading-snug ${
+                shortOnRent
+                  ? 'bg-rose-950/30 border-rose-500/40 text-rose-100'
+                  : 'bg-amber-950/20 border-amber-500/30 text-amber-100'
+              }`}
+            >
+              <AlertTriangle
+                className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${shortOnRent ? 'text-rose-400' : 'text-amber-300'}`}
+              />
+              <div className="min-w-0">
+                <span className="font-extrabold font-mono-num">
+                  {en
+                    ? `Rent ${formatUsd(weeklyUpkeep, 0)} in ${state.rentDaysLeft}d`
+                    : `Аренда ${formatUsd(weeklyUpkeep, 0)} через ${state.rentDaysLeft} д.`}
+                </span>
+                <span className="text-slate-300">
+                  {shortOnRent
+                    ? en
+                      ? ` — short ${formatUsd(weeklyUpkeep - state.balance, 0)}, unpaid rent becomes debt.`
+                      : ` — не хватает ${formatUsd(weeklyUpkeep - state.balance, 0)}, остаток уйдёт в долг.`
+                    : en
+                      ? ' — keep cash free to avoid debt.'
+                      : ' — держи кэш на балансе.'}
+                </span>
+              </div>
+            </div>
+          );
+        }
+
+        if (!showStarterChecklist && weekend.active) {
+          return (
+            <button
+              type="button"
+              onClick={onOpenDaily}
+              className="w-full rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left transition hover:border-amber-300/70 active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <EnergyIcon className="w-4 h-4 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-amber-200 truncate">
+                    {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-extrabold text-white truncate">
-                      {en ? 'Save your progress in the cloud' : 'Сохрани прогресс в облаке'}
-                    </div>
-                    <div className="text-[10.5px] text-slate-400 truncate">
-                      {en ? 'Unlock sync, Clans, P2P & Top-50' : 'Откроются Кланы, P2P и Топ-50'}
-                    </div>
+                  <div className="text-[11px] text-slate-300 truncate font-mono-num">
+                    {en ? '+25% pts | +20% tasks | +25% P2P' : '+25% очки | +20% задания | +25% P2P'}
                   </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={onRequestAuth}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
-                  >
-                    {en ? 'Sign In' : 'Войти'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={en ? 'Dismiss' : 'Скрыть'}
-                    onClick={() => {
-                      setGuestNudgeDismissed(true);
-                      try {
-                        localStorage.setItem('cb_guest_cloud_nudge_dismissed_v1', '1');
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                    className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
                 </div>
               </div>
-            );
-          }
+              <span className="text-[11px] font-mono-num font-bold text-amber-200 shrink-0">
+                {formatCompactDurationRuEn(weekend.remainingMs, en)}
+              </span>
+            </button>
+          );
+        }
 
-          return null;
-        })()}
+        if (showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0) {
+          return (
+            <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-amber-100 truncate">
+                  {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
+                </div>
+                <div className="flex items-center gap-2 text-[11px] font-mono-num font-bold mt-0.5 flex-wrap">
+                  <span className="inline-flex items-center gap-0.5 text-amber-300">
+                    <StarHudIcon className="w-3 h-3 shrink-0" />+3
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                    <EnergyIcon className="w-3 h-3 shrink-0" />+10
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-sky-300">
+                    <MentalIcon className="w-3 h-3 shrink-0" />+10
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-normal">
+                    ({adsRemaining} {en ? 'left' : 'ост.'})
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={adBusy}
+                onClick={onWatchRewardedAd}
+                className="min-h-[36px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-xs font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+              >
+                <Play className="w-3 h-3 fill-current shrink-0" />
+                <span>{en ? 'Watch' : 'Видео'}</span>
+              </button>
+            </div>
+          );
+        }
+
+        const showGuestNudge =
+          !showStarterChecklist &&
+          !sessionReady &&
+          !isTelegram &&
+          !guestNudgeDismissed &&
+          Boolean(onRequestAuth) &&
+          (state.day >= 2 || state.stats.tradesCount >= 2);
+        if (showGuestNudge && onRequestAuth) {
+          return (
+            <div className="rounded-xl bg-[#0c1120] border border-sky-500/35 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
+                  <Cloud className="w-3.5 h-3.5 text-sky-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-white truncate">
+                    {en ? 'Save progress in the cloud' : 'Сохрани прогресс в облаке'}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {en ? 'Unlock sync, Clans, P2P & Top-50' : 'Откроются Кланы, P2P и Топ-50'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onRequestAuth}
+                  className="min-h-[34px] px-3 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.97] text-slate-950 text-xs font-extrabold whitespace-nowrap transition"
+                >
+                  {en ? 'Sign In' : 'Войти'}
+                </button>
+                <button
+                  type="button"
+                  aria-label={en ? 'Dismiss' : 'Скрыть'}
+                  onClick={() => {
+                    setGuestNudgeDismissed(true);
+                    try {
+                      localStorage.setItem('cb_guest_cloud_nudge_dismissed_v1', '1');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        }
+
+        return null;
+      })()}
 
       {/* Visual Next Goal + Social Ladder */}
       <div
@@ -601,7 +605,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-bold text-slate-400 truncate">
-                  {en ? 'Next visual goal' : 'Ближайшая цель'} · {activeGoal.pillar.title}
+                  {en ? 'Next visual goal' : 'Ближайшая цель'}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{activeGoal.pillar.title}
                 </span>
                 <span className="text-[11px] font-mono-num font-extrabold text-emerald-300 shrink-0 tabular-nums">
                   {goalPct}%

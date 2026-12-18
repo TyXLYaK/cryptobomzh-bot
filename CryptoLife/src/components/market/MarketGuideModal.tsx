@@ -82,7 +82,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 {lang === 'en' ? '1. Timeframes, AVG Line & Crosshair' : '1. Таймфреймы, линия ВХОД и прицел'}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-num font-bold text-emerald-300 shrink-0">
-                2м · 15м · 1ч · 4ч
+                2м | 15м | 1ч | 4ч
               </span>
             </div>
             <p className="text-[11px] text-slate-300 leading-snug">
@@ -144,7 +144,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 {lang === 'en' ? '3. Market thermometer (RSI & 24h L—H)' : '3. Термометр рынка (RSI и шкала 24ч L—H)'}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-mono-num font-bold text-sky-300 shrink-0">
-                RSI · 0–100
+                RSI | 0–100
               </span>
             </div>
             <p className="text-[11px] text-slate-300 leading-snug">
@@ -219,7 +219,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 {lang === 'en' ? '5. Whale Waves: What happens & how to play' : '5. Волна китов: что происходит и как понимать'}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/45 text-[10px] font-mono-num font-bold text-sky-200 shrink-0">
-                :50–:59 · +10%
+                :50–:59 | +10%
               </span>
             </div>
             <p className="text-[11px] text-slate-200 leading-snug">

@@ -41,7 +41,7 @@ export const FeatureUnlockToast: React.FC<FeatureUnlockToastProps> = ({
             </span>
             <div className="min-w-0">
               <div className="text-[10px] font-bold text-amber-300 leading-tight truncate">
-                {en ? `Unlocked · ${def.enBadge}` : `Открыто · ${def.ruBadge}`}
+                {en ? `Unlocked | ${def.enBadge}` : `Открыто | ${def.ruBadge}`}
               </div>
               <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
                 {en ? def.enName : def.ruName}

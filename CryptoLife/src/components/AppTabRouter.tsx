@@ -114,6 +114,7 @@ export interface AppTabRouterProps {
   onRemovePriceAlert: (alertId: string) => void;
   activeMinigame: MinigameId;
   setActiveMinigame: React.Dispatch<React.SetStateAction<MinigameId>>;
+  onMinigameMatchActiveChange?: (active: boolean) => void;
   minigamesSummary: MinigamesSummaryResponse;
   pendingMafiaCode: string | null;
   setPendingMafiaCode: React.Dispatch<React.SetStateAction<string | null>>;
@@ -170,6 +171,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
   onRemovePriceAlert,
   activeMinigame,
   setActiveMinigame,
+  onMinigameMatchActiveChange,
   minigamesSummary,
   pendingMafiaCode,
   setPendingMafiaCode,
@@ -279,121 +281,125 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
         )}
 
         {state.activeTab === 'market' && (() => {
-          const showUnifiedMarketBar =
-            unlockedFeatures.futures ||
-            unlockedFeatures.options ||
+          const showMarketServicesSwitcher =
             unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy;
-          const effectiveSpotActive =
+          const isTradingTerminalActive =
             state.marketTradeTab === 'spot' ||
-            (!['futures', 'options', 'p2p', 'listing', 'copy'].includes(state.marketTradeTab));
+            state.marketTradeTab === 'futures' ||
+            state.marketTradeTab === 'options' ||
+            !['p2p', 'listing', 'copy'].includes(state.marketTradeTab);
+
+          const allMarketSections = [
+            {
+              key: 'exchange',
+              active: isTradingTerminalActive,
+              unlocked: true,
+              icon: '📈',
+              label: state.lang === 'en' ? 'Exchange' : 'Биржа',
+              subtitle:
+                state.lang === 'en'
+                  ? 'Spot | Futures | Options'
+                  : 'Спот | Фьючерсы | Опционы',
+              dot: Boolean(state.futuresPos) || Boolean(state.activeOption),
+              activeCls: 'bg-emerald-500 text-slate-950',
+              onClick: () => {
+                if (!isTradingTerminalActive) {
+                  playSfx('nav');
+                  updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                }
+              },
+            },
+            {
+              key: 'p2p',
+              active: state.marketTradeTab === 'p2p' && unlockedFeatures.p2p,
+              unlocked: unlockedFeatures.p2p,
+              icon: '🤝',
+              label: 'P2P',
+              subtitle:
+                state.lang === 'en' ? 'Player-to-player deals' : 'Обмен с игроками',
+              dot: unlockedFeatures.p2p && state.userP2pOrders.length > 0,
+              activeCls: 'bg-amber-400 text-slate-950',
+              onClick: () => {
+                if (!unlockedFeatures.p2p) {
+                  handleLockedFeature('p2p');
+                  return;
+                }
+                if (state.marketTradeTab !== 'p2p') playSfx('nav');
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
+              },
+            },
+            {
+              key: 'listing',
+              active: state.marketTradeTab === 'listing' && unlockedFeatures.listing,
+              unlocked: unlockedFeatures.listing,
+              icon: '🚀',
+              label: state.lang === 'en' ? 'Listing' : 'Листинг',
+              subtitle:
+                state.lang === 'en' ? 'Early token launches' : 'Запуск новых токенов',
+              dot: Boolean(state.activeListing),
+              activeCls: 'bg-indigo-500 text-white',
+              onClick: () => {
+                if (!unlockedFeatures.listing) {
+                  handleLockedFeature('listing');
+                  return;
+                }
+                if (state.marketTradeTab !== 'listing') playSfx('nav');
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
+              },
+            },
+            {
+              key: 'copy',
+              active: state.marketTradeTab === 'copy' && unlockedFeatures.copy,
+              unlocked: unlockedFeatures.copy,
+              icon: '🤖',
+              label: state.lang === 'en' ? 'Copy Trade' : 'Копитрейд',
+              subtitle:
+                state.lang === 'en' ? 'Follow top traders' : 'Автосделки за топами',
+              dot: Boolean(state.activeCopy),
+              activeCls: 'bg-sky-400 text-slate-950',
+              onClick: () => {
+                if (!unlockedFeatures.copy) {
+                  handleLockedFeature('copy');
+                  return;
+                }
+                if (state.marketTradeTab !== 'copy') playSfx('nav');
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
+              },
+            },
+          ];
+
+          const unlockedSections = allMarketSections.filter((m) => m.unlocked);
+          const nextLockedSection = allMarketSections.find((m) => !m.unlocked);
+          const visibleMarketSections = nextLockedSection
+            ? [...unlockedSections, nextLockedSection]
+            : unlockedSections;
+
+          const sectionSwitcherEl = showMarketServicesSwitcher ? (
+            <MarketModeBar lang={state.lang} items={visibleMarketSections} align="right" />
+          ) : null;
+
+          const isSubServiceView =
+            (state.marketTradeTab === 'p2p' && unlockedFeatures.p2p) ||
+            (state.marketTradeTab === 'listing' && unlockedFeatures.listing) ||
+            (state.marketTradeTab === 'copy' && unlockedFeatures.copy);
+
           return (
             <div className="space-y-1.5 sm:space-y-2">
-              {showUnifiedMarketBar && (
-                <MarketModeBar
-                  lang={state.lang}
-                  items={[
-                    {
-                      key: 'spot',
-                      active: effectiveSpotActive,
-                      unlocked: true,
-                      icon: '📈',
-                      label: state.lang === 'en' ? 'Spot' : 'Спот',
-                      dot: false,
-                      activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
-                      onClick: () => {
-                        if (!effectiveSpotActive) {
-                          playSfx('nav');
-                          updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
-                        }
-                      },
-                    },
-                    {
-                      key: 'futures',
-                      active: state.marketTradeTab === 'futures' && unlockedFeatures.futures,
-                      unlocked: unlockedFeatures.futures,
-                      icon: '⚡',
-                      label: state.lang === 'en' ? 'Futures' : 'Фьючерсы',
-                      dot: Boolean(state.futuresPos),
-                      activeCls: 'bg-indigo-500 text-white shadow-sm shadow-indigo-500/30',
-                      onClick: () => {
-                        if (!unlockedFeatures.futures) {
-                          handleLockedFeature('futures');
-                          return;
-                        }
-                        if (state.marketTradeTab !== 'futures') playSfx('nav');
-                        updateAndSave((s) => ({ ...s, marketTradeTab: 'futures' }));
-                      },
-                    },
-                    {
-                      key: 'options',
-                      active: state.marketTradeTab === 'options' && unlockedFeatures.options,
-                      unlocked: unlockedFeatures.options,
-                      icon: '⏱️',
-                      label: state.lang === 'en' ? 'Options' : 'Опционы',
-                      dot: Boolean(state.activeOption),
-                      activeCls: 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-500/25',
-                      onClick: () => {
-                        if (!unlockedFeatures.options) {
-                          handleLockedFeature('options');
-                          return;
-                        }
-                        if (state.marketTradeTab !== 'options') playSfx('nav');
-                        updateAndSave((s) => ({ ...s, marketTradeTab: 'options' }));
-                      },
-                    },
-                    {
-                      key: 'p2p',
-                      active: state.marketTradeTab === 'p2p' && unlockedFeatures.p2p,
-                      unlocked: unlockedFeatures.p2p,
-                      icon: '🤝',
-                      label: 'P2P',
-                      dot: unlockedFeatures.p2p && state.userP2pOrders.length > 0,
-                      activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
-                      onClick: () => {
-                        if (!unlockedFeatures.p2p) {
-                          handleLockedFeature('p2p');
-                          return;
-                        }
-                        if (state.marketTradeTab !== 'p2p') playSfx('nav');
-                        updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
-                      },
-                    },
-                    {
-                      key: 'listing',
-                      active: state.marketTradeTab === 'listing' && unlockedFeatures.listing,
-                      unlocked: unlockedFeatures.listing,
-                      icon: '🚀',
-                      label: state.lang === 'en' ? 'Listing' : 'Листинг',
-                      dot: Boolean(state.activeListing),
-                      activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
-                      onClick: () => {
-                        if (!unlockedFeatures.listing) {
-                          handleLockedFeature('listing');
-                          return;
-                        }
-                        if (state.marketTradeTab !== 'listing') playSfx('nav');
-                        updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
-                      },
-                    },
-                    {
-                      key: 'copy',
-                      active: state.marketTradeTab === 'copy' && unlockedFeatures.copy,
-                      unlocked: unlockedFeatures.copy,
-                      icon: '🤖',
-                      label: state.lang === 'en' ? 'Copy Trade' : 'Копитрейд',
-                      dot: Boolean(state.activeCopy),
-                      activeCls: 'bg-sky-400 text-slate-950 shadow-sm shadow-sky-500/25',
-                      onClick: () => {
-                        if (!unlockedFeatures.copy) {
-                          handleLockedFeature('copy');
-                          return;
-                        }
-                        if (state.marketTradeTab !== 'copy') playSfx('nav');
-                        updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
-                      },
-                    },
-                  ]}
-                />
+              {isSubServiceView && (
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('nav');
+                      updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-[#0c101b] hover:bg-slate-800/90 border border-slate-700/80 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 transition active:scale-95"
+                  >
+                    <span>←</span>
+                    <span>{state.lang === 'en' ? 'Exchange' : 'На биржу'}</span>
+                  </button>
+                  {sectionSwitcherEl}
+                </div>
               )}
 
               {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
@@ -441,7 +447,8 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   futuresUnlocked={unlockedFeatures.futures}
                   limitOrdersUnlocked={unlockedFeatures.limit_orders}
                   optionsUnlocked={unlockedFeatures.options}
-                  hideInnerModeTabs={showUnifiedMarketBar}
+                  hideInnerModeTabs={false}
+                  sectionSwitcher={sectionSwitcherEl}
                   onLockedFeature={handleLockedFeature}
                   onSelectCoin={handleSelectMarketCoin}
                   onSetMarketTab={(tab: MarketTradeTab) => {
@@ -512,7 +519,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
 
         {state.activeTab === 'city' && (
           <div className="space-y-2 sm:space-y-2.5">
-            <div className="grid grid-cols-3 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
+            <div className="grid grid-cols-3 border-b border-slate-800/90 bg-[#0a0f1c]/70 rounded-t-xl">
               {([
                 {
                   key: 'shop' as const,
@@ -543,18 +550,18 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   key={m.key}
                   type="button"
                   onClick={m.onClick}
-                  className={`relative min-h-[42px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-extrabold leading-tight transition ${
+                  className={`relative min-h-[42px] sm:min-h-[40px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-t-xl text-[11px] sm:text-xs font-extrabold leading-tight transition ${
                     !m.unlocked
                       ? 'text-slate-500 hover:text-slate-300'
                       : m.active
-                        ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20'
-                        : 'text-slate-300 hover:bg-slate-900/70'
+                        ? 'text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-emerald-400'
+                        : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   <span className="text-sm sm:text-xs leading-none shrink-0">{m.icon}</span>
                   <span className="text-center whitespace-nowrap">{m.label}</span>
                   {!m.unlocked && (
-                    <span className="absolute top-1 right-1.5 sm:static text-[9px] sm:text-[10px] leading-none">
+                    <span className="absolute top-1.5 right-1.5 sm:static text-[9px] sm:text-[10px] leading-none">
                       🔒
                     </span>
                   )}
@@ -798,22 +805,23 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 };
               });
             }}
-            onRecordMinigameResult={(game, won) => {
-              const prevRewards = stateRef.current.stats.minigameStreakRewards || 0;
-              const res = dispatch({
-                type: 'recordMinigameResult',
-                game,
-                won,
-                nowMs: Date.now(),
-              });
-              if (
-                res.ok &&
-                (res.state.stats.minigameStreakRewards || 0) > prevRewards
-              ) {
-                triggerCelebration();
-              }
-            }}
-            onPostChatInvite={(channel, text) => {
+              onRecordMinigameResult={(game, won) => {
+                const prevRewards = stateRef.current.stats.minigameStreakRewards || 0;
+                const res = dispatch({
+                  type: 'recordMinigameResult',
+                  game,
+                  won,
+                  nowMs: Date.now(),
+                });
+                if (
+                  res.ok &&
+                  (res.state.stats.minigameStreakRewards || 0) > prevRewards
+                ) {
+                  triggerCelebration();
+                }
+              }}
+              onMatchActiveChange={onMinigameMatchActiveChange}
+              onPostChatInvite={(channel, text) => {
               social.handleSendChat(text, channel);
             }}
             onShareInvite={async (text) => {

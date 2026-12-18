@@ -142,7 +142,7 @@ export const RaceGarageTab: React.FC<RaceGarageTabProps> = ({
                   {tr(lang, spec.ruTrait, spec.enTrait)}
                 </div>
                 <div className="text-[10px] font-mono-num text-slate-300 mt-1">
-                  ⚡{spec.topSpeed} · 🎯{spec.cornering} · 🛡️{spec.defense} · 🛞{spec.tireSave} · 🌧️{spec.wetGrip}
+                  ⚡{spec.topSpeed} | 🎯{spec.cornering} | 🛡️{spec.defense} | 🛞{spec.tireSave} | 🌧️{spec.wetGrip}
                 </div>
               </div>
             </div>
@@ -267,7 +267,7 @@ export const RaceLeaderboardTab: React.FC<RaceLeaderboardTabProps> = ({
                       )}
                     </div>
                     <div className="text-[10px] text-slate-400 truncate">
-                      {tr(lang, row.rankTitleRu, row.rankTitleEn)} · {tr(lang, fav.ruName, fav.enName)}
+                      {tr(lang, row.rankTitleRu, row.rankTitleEn)}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{tr(lang, fav.ruName, fav.enName)}
                     </div>
                   </div>
                 </div>
@@ -276,7 +276,7 @@ export const RaceLeaderboardTab: React.FC<RaceLeaderboardTabProps> = ({
                     {tr(lang, `${row.mmr} очков`, `${row.mmr} MMR`)}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    🏆{row.wins} · 🥇🥉{row.podiums} · {row.winRatePct}%
+                    🏆{row.wins} | 🥇🥉{row.podiums}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{row.winRatePct}%
                   </div>
                 </div>
               </div>
@@ -373,7 +373,7 @@ export const RaceLeaderboardTab: React.FC<RaceLeaderboardTabProps> = ({
                         )}
                       </div>
                       <div className="text-[10px] text-slate-400 truncate">
-                        {tr(lang, car.ruName, car.enName)} · {row.carClass} ·{' '}
+                        {tr(lang, car.ruName, car.enName)}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{row.carClass} |{' '}
                         {row.mode === 'ranked'
                           ? tr(lang, 'Рейтинг', 'Ranked')
                           : tr(lang, 'Боты', 'Bots')}
