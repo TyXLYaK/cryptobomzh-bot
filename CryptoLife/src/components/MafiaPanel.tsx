@@ -68,9 +68,9 @@ import {
   submitMafiaNightActionRemote,
   submitMafiaVoteRemote,
   toggleMafiaReadyRemote,
-  type FriendEntry,
   type MinigameCashSync,
-} from '../utils/api';
+} from '../utils/api/minigamesApi';
+import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';

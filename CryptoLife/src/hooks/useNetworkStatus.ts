@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getLastApiReachableAt, subscribeApiReachable } from '../utils/api';
+import { getLastApiReachableAt, subscribeApiReachable } from '../utils/api/transport';
 
 export type NetworkStatus = 'online' | 'offline' | 'reconnecting';
 

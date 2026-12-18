@@ -7,7 +7,8 @@ import {
 } from '../data/gameData';
 import { PRICE_HISTORY_LIMIT } from './world';
 import type { ChatMessage, Coin, GameState, SeasonMedal } from '../types/game';
-import type { RemoteChatMessage, SyncPayload } from '../utils/api';
+import type { RemoteChatMessage } from '../utils/api/socialApi';
+import type { SyncPayload } from '../utils/api/transport';
 import {
   getLeagueProgress,
   getNetWorth,

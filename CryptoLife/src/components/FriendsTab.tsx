@@ -17,7 +17,7 @@ import {
   type FriendEntry,
   type FriendRequestEntry,
   type FriendSearchPlayer,
-} from '../utils/api';
+} from '../utils/api/socialApi';
 import { formatUsd } from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
 

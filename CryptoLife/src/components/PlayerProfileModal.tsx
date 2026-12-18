@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
-import type { PublicPlayerProfile } from '../utils/api';
+import type { PublicPlayerProfile } from '../utils/api/socialApi';
 import {
   formatUsd,
   getCareerProgress,

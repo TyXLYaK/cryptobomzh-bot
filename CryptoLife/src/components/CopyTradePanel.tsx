@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Coin, CopyTraderProfile, GameState } from '../types/game';
-import type { LeaderRow } from '../utils/api';
+import type { LeaderRow } from '../utils/api/transport';
 import { BALANCE } from '../core/balance';
 import {
   buildCopyTraderFromLeaderRow,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { MessageSquare, ThumbsDown, ThumbsUp, X } from 'lucide-react';
-import type { RemoteP2PDeal, RemoteP2PReviewsResponse } from '../../utils/api';
+import type { RemoteP2PDeal, RemoteP2PReviewsResponse } from '../../utils/api/p2pApi';
 import { formatCoinQty, formatUsd } from '../../utils/gameEngine';
 
 const QUICK_REVIEW_TAGS = {

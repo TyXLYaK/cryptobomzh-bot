@@ -1,4 +1,4 @@
-import { getActiveWsConfig, type ServerRegion } from './api';
+import { getActiveWsConfig, type ServerRegion } from './api/transport';
 
 export type WsRealtimeGame = 'mafia' | 'battleship' | 'race';
 

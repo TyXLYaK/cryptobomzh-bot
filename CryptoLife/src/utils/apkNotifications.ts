@@ -1,13 +1,10 @@
-import { App as CapApp } from '@capacitor/app';
-import { LocalNotifications } from '@capacitor/local-notifications';
-import { PushNotifications } from '@capacitor/push-notifications';
+import { hasSession } from './api/transport';
 import {
   ackPendingNotifications,
   fetchPendingNotifications,
-  hasSession,
   registerPushDeviceToken,
   unregisterPushDeviceToken,
-} from './api';
+} from './api/socialApi';
 import { isNativeApp } from './appUpdate';
 
 const CHANNEL_GAMEPLAY = 'gameplay_alerts';
@@ -74,8 +71,14 @@ let activeConfig: {
 
 const deliveredLocalIds = new Set<number>();
 
+async function getLocalNotifications() {
+  const { LocalNotifications } = await import('@capacitor/local-notifications');
+  return LocalNotifications;
+}
+
 async function ensureChannelsAndPermissions(): Promise<boolean> {
   if (!isNativeApp()) return false;
+  const LocalNotifications = await getLocalNotifications();
   if (!channelsReady) {
     try {
       await LocalNotifications.createChannel({
@@ -127,6 +130,7 @@ async function ensureChannelsAndPermissions(): Promise<boolean> {
 async function cancelComebackReminders(): Promise<void> {
   if (!isNativeApp()) return;
   try {
+    const LocalNotifications = await getLocalNotifications();
     await LocalNotifications.cancel({
       notifications: [{ id: REMINDER_ID_FIRST }, { id: REMINDER_ID_SECOND }],
     });
@@ -147,6 +151,7 @@ export async function rescheduleComebackReminders(): Promise<void> {
   const second = variants[(idx + 1) % variants.length];
 
   try {
+    const LocalNotifications = await getLocalNotifications();
     await LocalNotifications.schedule({
       notifications: [
         {
@@ -175,6 +180,11 @@ export async function rescheduleComebackReminders(): Promise<void> {
 async function setupNativeFcmPush(): Promise<void> {
   if (!FCM_PUSH_ENABLED) return;
   if (!isNativeApp() || !activeConfig.authenticated || !activeConfig.enabled) return;
+
+  const [{ PushNotifications }, LocalNotifications] = await Promise.all([
+    import('@capacitor/push-notifications'),
+    getLocalNotifications(),
+  ]);
 
   if (!pushListenersBound) {
     pushListenersBound = true;
@@ -249,6 +259,7 @@ export async function pollServerNotificationsNow(): Promise<void> {
     const items = await fetchPendingNotifications();
     if (items.length === 0) return;
     const permOk = await ensureChannelsAndPermissions();
+    const LocalNotifications = await getLocalNotifications();
     const ackIds: number[] = [];
 
     for (const item of items) {
@@ -295,6 +306,7 @@ export async function syncApkNotificationsLifecycle(params: {
 
   if (!appStateListenerHandle) {
     try {
+      const { App: CapApp } = await import('@capacitor/app');
       appStateListenerHandle = await CapApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
           void rescheduleComebackReminders();

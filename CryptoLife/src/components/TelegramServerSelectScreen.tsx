@@ -3,9 +3,9 @@ import { Globe2, Languages, RefreshCw, Server, Sparkles } from 'lucide-react';
 import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 import {
   probeTelegramServerProgress,
-  type ServerRegion,
   type TelegramServerProbeResult,
-} from '../utils/api';
+} from '../utils/api/authApi';
+import type { ServerRegion } from '../utils/api/transport';
 
 interface TelegramServerSelectScreenProps {
   lang: 'ru' | 'en';

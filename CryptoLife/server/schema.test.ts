@@ -160,6 +160,34 @@ const readAllMarketSources = () =>
     '../src/components/MarketPanel.tsx',
     '../src/components/market/MarketTradeJournal.tsx',
     '../src/components/market/MarketGuideModal.tsx',
+    '../src/components/market/MarketFuturesTab.tsx',
+    '../src/components/market/MarketOptionsTab.tsx',
+    '../src/components/market/CoinPickerSheet.tsx',
+  ]);
+
+const readAllModalsSources = () =>
+  readCombinedFiles([
+    '../src/components/Modals.tsx',
+    '../src/components/modals/TourHubModal.tsx',
+    '../src/components/modals/HelpModal.tsx',
+    '../src/components/modals/ProfileCardModal.tsx',
+    '../src/components/modals/MobilePortfolioModal.tsx',
+    '../src/components/modals/StarsTopUpModal.tsx',
+    '../src/components/modals/PrivacyPolicyModal.tsx',
+  ]);
+
+const readAllTasksRoadmapSources = () =>
+  readCombinedFiles([
+    '../src/components/modals/TasksRoadmapModals.tsx',
+    '../src/components/modals/DailyTasksModal.tsx',
+    '../src/components/modals/RoadmapModal.tsx',
+  ]);
+
+const readAllGameDataSources = () =>
+  readCombinedFiles([
+    '../src/data/gameData.ts',
+    '../src/data/tourData.ts',
+    '../src/data/glossaryData.ts',
   ]);
 
 const readAllDonatePanelSources = () =>
@@ -177,6 +205,7 @@ const readAllApiSources = () =>
     '../src/utils/api/socialApi.ts',
     '../src/utils/api/p2pApi.ts',
     '../src/utils/api/minigamesApi.ts',
+    '../src/utils/api/minigamesSummaryApi.ts',
   ]);
 
 const readAllAppSources = () =>
@@ -1276,11 +1305,11 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       marketSrc,
     ] = await Promise.all([
       readFile(new URL('../src/components/SwipeSheet.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readAllModalsSources(),
       readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/PlayerActionModal.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/modals/TasksRoadmapModals.tsx', import.meta.url), 'utf8'),
+      readAllTasksRoadmapSources(),
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SupportModal.tsx', import.meta.url), 'utf8'),
       readAllMarketSources(),
@@ -1289,7 +1318,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     const allModalsSrc = `${modalsSrc}\n${settingsModalSrc}\n${chatModalSrc}\n${playerActionModalSrc}\n${tasksRoadmapModalsSrc}`;
     expect(swipeSheetSrc.includes('export const SwipeSheet')).toBe(true);
     expect(swipeSheetSrc.includes('canStartDragFromTarget')).toBe(true);
-    expect(modalsSrc.includes("import { SwipeSheet } from './SwipeSheet'")).toBe(true);
+    expect(modalsSrc.includes('SwipeSheet')).toBe(true);
     expect(allModalsSrc.split('<SwipeSheet').length - 1).toBeGreaterThanOrEqual(11);
     expect(playerProfileSrc.includes('<SwipeSheet')).toBe(true);
     expect(supportSrc.includes('<SwipeSheet')).toBe(true);
@@ -1300,7 +1329,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     // 8. Exchange comprehension upgrades + Whale Waves guide + universal TourHubModal section menu
     const [tourOverlaySrc, gameDataSrc] = await Promise.all([
       readFile(new URL('../src/components/SmartTourOverlay.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/data/gameData.ts', import.meta.url), 'utf8'),
+      readAllGameDataSources(),
     ]);
     expect(marketSrc.includes('inspectNormX')).toBe(true);
     expect(marketSrc.includes('getNewsAnalysisCost')).toBe(true);
@@ -1368,11 +1397,11 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
       readAllApiSources(),
       readFile(new URL('../src/utils/moderation.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/data/gameData.ts', import.meta.url), 'utf8'),
+      readAllGameDataSources(),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/WebAuthModal.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readAllModalsSources(),
       readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
       readAllAppSources(),

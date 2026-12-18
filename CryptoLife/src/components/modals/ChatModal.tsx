@@ -24,7 +24,7 @@ import { parseMafiaInviteChatText } from '../../core/mafia';
 import { parseRaceInviteChatText } from '../../core/race';
 import { I18N, MESSAGE_FRAMES } from '../../data/gameData';
 import type { GameState } from '../../types/game';
-import type { DmPeer, DmThread, RemoteDirectMessage } from '../../utils/api';
+import type { DmPeer, DmThread, RemoteDirectMessage } from '../../utils/api/socialApi';
 import { getMessageFrameDef, getPlayerSyndicateInfo, hasClan } from '../../utils/gameEngine';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { SwipeSheet } from '../SwipeSheet';

@@ -46,7 +46,6 @@ import {
   releaseP2PDealRemote,
   sendP2PDealMessageRemote,
   submitP2PReviewRemote,
-  syncNow,
   takeP2POrderRemote,
   updateP2PSettingsRemote,
   type P2PMutationResponse,
@@ -55,7 +54,8 @@ import {
   type RemoteP2PDealMessage,
   type RemoteP2POrder,
   type RemoteP2PReviewsResponse,
-} from '../utils/api';
+} from '../utils/api/p2pApi';
+import { syncNow } from '../utils/api/transport';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
 import { MentalIcon } from './HudIcons';
 import type { SoundKind } from '../utils/soundFx';

@@ -4,14 +4,14 @@ import { createInitialCoins, createInitialState, getNetWorth } from '../utils/ga
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 import {
-  deleteMyAccount,
   discardPendingSync,
   getActiveSaveStorageKey,
   getAuthUserId,
   hasSession,
   setLocalSaveOwnerUserId,
-  submitSupportTicket,
-} from '../utils/api';
+} from '../utils/api/transport';
+import { deleteMyAccount } from '../utils/api/authApi';
+import { submitSupportTicket } from '../utils/api/socialApi';
 import { unregisterApkPushOnSignOut } from '../utils/apkNotifications';
 import { writeBlockedPlayers, type BlockedPlayerEntry } from '../utils/moderation';
 

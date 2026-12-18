@@ -21,11 +21,9 @@ import type {
   TabId,
   TradeHistoryEntry,
 } from '../types/game';
-import {
-  bindReferralRemote,
-  hasSession,
-  type P2PMutationResponse,
-} from '../utils/api';
+import { hasSession } from '../utils/api/transport';
+import { bindReferralRemote } from '../utils/api/socialApi';
+import type { P2PMutationResponse } from '../utils/api/p2pApi';
 import {
   formatUsd,
   formatUsdUnit,

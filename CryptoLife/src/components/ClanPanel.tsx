@@ -58,7 +58,7 @@ import type {
   CustomSyndicate,
   GameState,
 } from '../types/game';
-import type { ClanInviteRow, RemoteClan, RemoteClanMember } from '../utils/api';
+import type { ClanInviteRow, RemoteClan, RemoteClanMember } from '../utils/api/socialApi';
 import type { ClanCapacityInfo } from '../hooks/useSocialSync';
 import {
   formatDurationHhMmSs,

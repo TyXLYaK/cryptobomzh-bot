@@ -61,7 +61,7 @@ import {
   isUserOrderFillable,
   rollWhaleDirection,
 } from '../utils/gameEngine';
-import { fetchAuthoritativeMarket, getMarketStreamUrl } from '../utils/api';
+import { fetchAuthoritativeMarket, getMarketStreamUrl } from '../utils/api/billingMarketApi';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 

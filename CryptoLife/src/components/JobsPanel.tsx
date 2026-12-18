@@ -4,7 +4,7 @@ import { BALANCE, SIDE_JOB_IDS, SIDE_JOB_META } from '../core/balance';
 import { I18N, SIDE_JOB_MAX_GROSS_ASSETS } from '../data/gameData';
 import type { Coin, GameState, SideJobId } from '../types/game';
 import { canWorkSideJob, formatUsd, getGrossAssets } from '../utils/gameEngine';
-import { SideJobArt } from './ShopItemArt';
+import { SideJobArt } from './art/SideJobArt';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 import { tr } from '../utils/i18n';
 

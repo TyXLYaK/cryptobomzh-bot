@@ -1,6 +1,4 @@
-import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Browser } from '@capacitor/browser';
 
 export const APK_OAUTH_REDIRECT_URL = 'com.cryptobomzh.game://auth-callback';
 export const CURRENT_APP_VERSION = (import.meta.env.VITE_APP_VERSION || '1.2.0').trim();
@@ -55,6 +53,7 @@ export async function openExternalUrl(url: string): Promise<void> {
   if (!url) return;
   try {
     if (isNativeApp()) {
+      const { Browser } = await import('@capacitor/browser');
       await Browser.open({ url });
       return;
     }
@@ -78,6 +77,7 @@ export async function openOAuthUrl(url: string): Promise<void> {
   if (!url) return;
   try {
     if (isNativeApp()) {
+      const { Browser } = await import('@capacitor/browser');
       await Browser.open({ url });
       return;
     }
@@ -109,18 +109,25 @@ export function subscribeNativeOAuthCallback(
   if (!isNativeApp()) return () => {};
   let removed = false;
   let listenerHandle: { remove: () => Promise<void> } | null = null;
-  void App.addListener('appUrlOpen', ({ url }) => {
-    const token = extractOAuthAccessTokenFromUrl(url || '');
-    if (!token) return;
-    void Browser.close().catch(() => {});
-    onAccessToken(token);
-  }).then((handle) => {
-    if (removed) {
-      void handle.remove();
-    } else {
-      listenerHandle = handle;
-    }
-  });
+  void Promise.all([import('@capacitor/app'), import('@capacitor/browser')])
+    .then(([{ App }, { Browser }]) => {
+      if (removed) return null;
+      return App.addListener('appUrlOpen', ({ url }) => {
+        const token = extractOAuthAccessTokenFromUrl(url || '');
+        if (!token) return;
+        void Browser.close().catch(() => {});
+        onAccessToken(token);
+      });
+    })
+    .then((handle) => {
+      if (!handle) return;
+      if (removed) {
+        void handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    })
+    .catch(() => {});
   return () => {
     removed = true;
     if (listenerHandle) {
@@ -133,18 +140,25 @@ export function subscribeNativePaymentReturn(onPaymentReturn: () => void): () =>
   if (!isNativeApp()) return () => {};
   let removed = false;
   let listenerHandle: { remove: () => Promise<void> } | null = null;
-  void App.addListener('appUrlOpen', ({ url }) => {
-    const raw = String(url || '');
-    if (!raw.includes('yk_pay=') && !raw.includes('pay-return')) return;
-    void Browser.close().catch(() => {});
-    onPaymentReturn();
-  }).then((handle) => {
-    if (removed) {
-      void handle.remove();
-    } else {
-      listenerHandle = handle;
-    }
-  });
+  void Promise.all([import('@capacitor/app'), import('@capacitor/browser')])
+    .then(([{ App }, { Browser }]) => {
+      if (removed) return null;
+      return App.addListener('appUrlOpen', ({ url }) => {
+        const raw = String(url || '');
+        if (!raw.includes('yk_pay=') && !raw.includes('pay-return')) return;
+        void Browser.close().catch(() => {});
+        onPaymentReturn();
+      });
+    })
+    .then((handle) => {
+      if (!handle) return;
+      if (removed) {
+        void handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    })
+    .catch(() => {});
   return () => {
     removed = true;
     if (listenerHandle) {

@@ -21,12 +21,12 @@ import {
 } from 'lucide-react';
 import { I18N } from '../../data/gameData';
 import type { GameState } from '../../types/game';
+import { probeTelegramServerProgress } from '../../utils/api/authApi';
 import {
   isEuServerConfigured,
   isRuServerConfigured,
-  probeTelegramServerProgress,
   type ServerRegion,
-} from '../../utils/api';
+} from '../../utils/api/transport';
 import { openExternalUrl } from '../../utils/appUpdate';
 import type { BlockedPlayerEntry } from '../../utils/moderation';
 import { soundFx } from '../../utils/soundFx';

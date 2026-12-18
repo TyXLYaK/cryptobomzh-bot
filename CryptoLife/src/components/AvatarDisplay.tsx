@@ -1,8 +1,27 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { getPremiumAvatar } from '../core/donate';
 import type { AvatarRarity } from '../types/game';
-import { PremiumAvatarArt } from './PremiumAvatarArt';
-import { STARTER_AVATAR_KEYS, StarterAvatarArt } from './StarterAvatarArt';
+import { lazyRetry } from '../utils/lazyRetry';
+
+const StarterAvatarArt = lazyRetry(() =>
+  import('./StarterAvatarArt').then((m) => ({ default: m.StarterAvatarArt }))
+);
+const PremiumAvatarArt = lazyRetry(() =>
+  import('./PremiumAvatarArt').then((m) => ({ default: m.PremiumAvatarArt }))
+);
+
+const STARTER_AVATAR_KEYS = new Set([
+  '🥷',
+  '🐸',
+  '🦊',
+  '🤖',
+  '👑',
+  '🤡',
+  '🐋',
+  '👻',
+  '🦥',
+  '😎',
+]);
 
 interface AvatarDisplayProps {
   avatar: string;
@@ -22,6 +41,7 @@ const PORTRAIT_RARITY_RIM: Record<AvatarRarity, string> = {
 /**
  * Renders either a clean vector starter portrait, a luxury vector Stars collector portrait,
  * or a painterly WebP collector portrait with rarity rim sheen.
+ * Vector portrait catalogs are lazy-loaded so initial App boot stays lean.
  */
 export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
   avatar,
@@ -37,6 +57,15 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
     setImgFailed(false);
   }, [avatar]);
 
+  const emojiFallback = (
+    <span
+      className={`${sizeClass} inline-flex items-center justify-center leading-none select-none ${emojiClassName}`}
+      aria-hidden={!alt}
+    >
+      {avatar}
+    </span>
+  );
+
   if (!premium) {
     if (STARTER_AVATAR_KEYS.has(avatar)) {
       return (
@@ -45,18 +74,13 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
           aria-hidden={!alt}
           title={alt}
         >
-          <StarterAvatarArt avatar={avatar} className="w-full h-full block" />
+          <Suspense fallback={emojiFallback}>
+            <StarterAvatarArt avatar={avatar} className="w-full h-full block" />
+          </Suspense>
         </span>
       );
     }
-    return (
-      <span
-        className={`${sizeClass} inline-flex items-center justify-center leading-none select-none ${emojiClassName}`}
-        aria-hidden={!alt}
-      >
-        {avatar}
-      </span>
-    );
+    return emojiFallback;
   }
 
   if (premium.imageUrl && !imgFailed) {
@@ -93,11 +117,13 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
       className={`${sizeClass} ${roundedClass} ${premium.bgClass} relative block overflow-hidden select-none`}
       title={alt || premium.ruTitle}
     >
-      <PremiumAvatarArt
-        avatarId={premium.id}
-        rarity={premium.rarity}
-        className="w-full h-full block"
-      />
+      <Suspense fallback={<span className="w-full h-full block" />}>
+        <PremiumAvatarArt
+          avatarId={premium.id}
+          rarity={premium.rarity}
+          className="w-full h-full block"
+        />
+      </Suspense>
     </span>
   );
 };

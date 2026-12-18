@@ -6,7 +6,7 @@ import type {
   CopyTraderRecentTrade,
   CopyTraderStyle,
 } from '../types/game';
-import type { LeaderRow } from '../utils/api';
+import type { LeaderRow } from '../utils/api/transport';
 import { BALANCE, getHousingStakeCapMult } from './balance';
 
 export interface CopyStyleParams {

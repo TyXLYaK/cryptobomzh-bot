@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Search, Send, Users, X } from 'lucide-react';
 import type { Lang } from '../types/game';
-import { inviteFriendsToRoomRemote, type FriendEntry } from '../utils/api';
+import { inviteFriendsToRoomRemote, type FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
 import { AvatarDisplay } from './AvatarDisplay';
 import { SwipeSheet } from './SwipeSheet';

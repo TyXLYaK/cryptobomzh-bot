@@ -7,18 +7,20 @@ import { getMaxStress } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 import {
+  discardPendingSync,
+  flushPendingSync,
+  hasPendingSync,
+} from '../utils/api/transport';
+import { fetchSavedState } from '../utils/api/authApi';
+import {
   checkYooKassaPayment,
   claimAdReward,
   createStarsInvoice,
   createYooKassaPayment,
-  discardPendingSync,
-  fetchSavedState,
   fetchStarsWallet,
-  flushPendingSync,
-  hasPendingSync,
   redeemPromoCode,
   spendInGameStars,
-} from '../utils/api';
+} from '../utils/api/billingMarketApi';
 import { isNativeApp, openExternalUrl } from '../utils/appUpdate';
 import { isRewardedAdsEnabled, runRewardedAd, type StoreChannel } from '../utils/ads';
 

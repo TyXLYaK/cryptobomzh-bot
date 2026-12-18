@@ -40,17 +40,19 @@ import { CARS, CLOTHES, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES } from
 import type { CoinId, Lang } from '../types/game';
 import {
   createAdminPromo,
-  fetchAdminPlayers,
   fetchAdminPromos,
+  toggleAdminPromo,
+  type AdminPromoRecord,
+} from '../utils/api/billingMarketApi';
+import {
+  fetchAdminPlayers,
   fetchAdminSupportTickets,
   fetchAdminTrafficSources,
   grantAdminRewards,
   reconcileLeaderboardAdmin,
   runAdminRetentionPushes,
-  toggleAdminPromo,
   updateAdminSupportTicket,
-  type AdminPromoRecord,
-} from '../utils/api';
+} from '../utils/api/socialApi';
 import { AvatarDisplay } from './AvatarDisplay';
 
 interface AdminPanelModalProps {

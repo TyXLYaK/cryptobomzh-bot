@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Crown, Lock, Search, Shield, Users } from 'lucide-react';
 import { CLAN_ICONS, getClanMaxMembers, I18N } from '../../data/gameData';
 import type { ClanSubtab, CustomSyndicate, GameState } from '../../types/game';
-import type { RemoteClan } from '../../utils/api';
+import type { RemoteClan } from '../../utils/api/socialApi';
 import { formatUsd } from '../../utils/gameEngine';
 import { tr } from '../../utils/i18n';
 

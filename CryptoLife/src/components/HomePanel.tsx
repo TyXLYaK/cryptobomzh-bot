@@ -29,7 +29,7 @@ import {
 import { HomeScene } from './HomeScene';
 import { EnergyIcon, MentalIcon, StarHudIcon } from './HudIcons';
 import type { RoadmapNavigateFn } from './NextStepCard';
-import { ClothingItemArt } from './ShopItemArt';
+import { ClothingItemArt } from './art/ClothingItemArt';
 import type { ShopCategory } from './ShopPanel';
 import { VehicleCardIcon } from './VehicleArt';
 

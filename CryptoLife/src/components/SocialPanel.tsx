@@ -44,11 +44,8 @@ import {
   getSyndicateLeaderboard,
   hasClan,
 } from '../utils/gameEngine';
-import type {
-  LeaderboardSnapshot,
-  LeaderRow,
-  RemoteClan,
-} from '../utils/api';
+import type { RemoteClan } from '../utils/api/socialApi';
+import type { LeaderboardSnapshot, LeaderRow } from '../utils/api/transport';
 import { AvatarDisplay } from './AvatarDisplay';
 import { InfoNotePopover } from './InfoNotePopover';
 

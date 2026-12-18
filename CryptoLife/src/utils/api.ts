@@ -5,3 +5,4 @@ export * from './api/billingMarketApi';
 export * from './api/socialApi';
 export * from './api/p2pApi';
 export * from './api/minigamesApi';
+export * from './api/minigamesSummaryApi';

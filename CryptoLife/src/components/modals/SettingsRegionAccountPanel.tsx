@@ -17,7 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { GameState } from '../../types/game';
-import { getServerRegionLabel, type ServerRegion } from '../../utils/api';
+import { getServerRegionLabel, type ServerRegion } from '../../utils/api/transport';
 import { isNativeApp } from '../../utils/appUpdate';
 import type { BlockedPlayerEntry } from '../../utils/moderation';
 

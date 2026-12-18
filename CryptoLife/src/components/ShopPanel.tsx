@@ -7,7 +7,9 @@ import type { SoundKind } from '../utils/soundFx';
 import { getShopBonuses, getStatusModifiers, getStoryPurchaseGate } from '../utils/gameEngine';
 import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/statChips';
 import { VehicleCardIcon } from './VehicleArt';
-import { ClothingItemArt, ConsumableItemArt, UpgradeItemArt } from './ShopItemArt';
+import { ClothingItemArt } from './art/ClothingItemArt';
+import { ConsumableItemArt } from './art/ConsumableItemArt';
+import { UpgradeItemArt } from './art/UpgradeItemArt';
 import { InfoNotePopover } from './InfoNotePopover';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 

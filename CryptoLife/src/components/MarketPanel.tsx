@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Newspaper,
   Search,
@@ -17,29 +17,40 @@ import {
   ArrowDown,
   Maximize2,
   Minimize2,
-  ShieldCheck,
   Bell,
   BellRing,
-  SlidersHorizontal,
 } from 'lucide-react';
 import type { PriceAlert } from '../utils/priceAlerts';
 import { drawMarketChart, type MarketChartScale } from './market/marketChartDraw';
-import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
+import { I18N, NEWS_ITEMS } from '../data/gameData';
+import { getGlossaryBody } from '../data/glossaryData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CoinIcon } from './CoinIcon';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 import { InfoNotePopover } from './InfoNotePopover';
-import { CoinPickerSheet } from './market/CoinPickerSheet';
 import { PriceAlertPopover } from './market/PriceAlertPopover';
 import { MarketTradeJournal } from './market/MarketTradeJournal';
-import { MarketGuideModal } from './market/MarketGuideModal';
 import { TradingChallengeBar } from './market/TradingChallengeBar';
 import { SpotProtectionBox } from './market/SpotProtectionBox';
-import { BALANCE, getFuturesDrainByLeverage, getNewsAnalysisCost } from '../core/balance';
+import { BALANCE, getNewsAnalysisCost } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
-import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
-import { fetchMarketCandles } from '../utils/api';
+import { getOptionMaxStake } from '../core/options';
+import { fetchMarketCandles } from '../utils/api/billingMarketApi';
+import { lazyRetry } from '../utils/lazyRetry';
+
+const MarketFuturesTab = lazyRetry(() =>
+  import('./market/MarketFuturesTab').then((m) => ({ default: m.MarketFuturesTab }))
+);
+const MarketOptionsTab = lazyRetry(() =>
+  import('./market/MarketOptionsTab').then((m) => ({ default: m.MarketOptionsTab }))
+);
+const CoinPickerSheet = lazyRetry(() =>
+  import('./market/CoinPickerSheet').then((m) => ({ default: m.CoinPickerSheet }))
+);
+const MarketGuideModal = lazyRetry(() =>
+  import('./market/MarketGuideModal').then((m) => ({ default: m.MarketGuideModal }))
+);
 import {
   buildClientCoinStats,
   buildClientTimeframeCandles,
@@ -237,9 +248,6 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   >({});
   const [tfLoading, setTfLoading] = useState(false);
   const [showTpSl, setShowTpSl] = useState(false);
-  const [editPosTpSlOpen, setEditPosTpSlOpen] = useState(false);
-  const [editPosTp, setEditPosTp] = useState('');
-  const [editPosSl, setEditPosSl] = useState('');
   const [futMargin, setFutMargin] = useState<number>(() => Math.min(50, Math.max(0, state.balance)));
   const [futMarginDraft, setFutMarginDraft] = useState<string | null>(null);
   const [tpInput, setTpInput] = useState('');
@@ -1627,788 +1635,65 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         )}
 
         {effectiveMarketTab === 'futures' ? (
-          <div className="space-y-1">
-            {/* Compact Margin Input + Presets on one row */}
-            <div className="flex items-center gap-1" data-tour="market-futures-margin">
-              <div className="relative w-[96px] sm:w-[120px] shrink-0">
-                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
-                  $
-                </span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={futMarginDraft !== null ? futMarginDraft : String(effectiveFutMargin)}
-                  onFocus={() => setFutMarginDraft(String(effectiveFutMargin))}
-                  onChange={(e) => {
-                    const raw = e.target.value.replace(',', '.');
-                    if (raw === '' || /^\d*\.?\d*$/.test(raw)) {
-                      setFutMarginDraft(raw);
-                      setFutMargin(Math.max(0, Number(raw) || 0));
-                    }
-                  }}
-                  onBlur={() => setFutMarginDraft(null)}
-                  aria-label={t.marginLabel}
-                  className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-1.5 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
-                />
-              </div>
-              <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
-                {[50, 100, 250].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={maxFutMargin < preset}
-                    onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
-                    className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
-                      effectiveFutMargin === Math.min(maxFutMargin, preset) && maxFutMargin >= preset
-                        ? 'bg-indigo-600/25 border-indigo-400/50 text-indigo-100'
-                        : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
-                    }`}
-                  >
-                    ${preset}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  disabled={maxFutMargin < 10}
-                  onClick={() => {
-                    if (tourSandboxActive) {
-                      setFutMargin(maxFutMargin);
-                      return;
-                    }
-                    setConfirm({
-                      title: t.confirmAllInTitle,
-                      body: t.confirmAllInBody,
-                      action: () => setFutMargin(maxFutMargin),
-                    });
-                  }}
-                  className="h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-40"
-                >
-                  ALL
-                </button>
-              </div>
-            </div>
-
-            {/* Compact Leverage Strip + Inline TP/SL Toggle */}
-            <div className="flex items-center gap-1" data-tour="market-futures-lev">
-              <div className="grid grid-cols-5 gap-1 flex-1 min-w-0">
-                {[2, 5, 10, 25, 50].map((lv) => {
-                  const unlocked = allowedLeverages.includes(lv);
-                  const capped = lv > m.maxLeverage;
-                  const levAvailable = unlocked && !capped;
-                  const active = state.leverage === lv;
-                  return (
-                    <button
-                      key={lv}
-                      type="button"
-                      onClick={() => onSetLeverage(lv)}
-                      title={
-                        capped
-                          ? state.lang === 'en'
-                            ? `Capped at x${m.maxLeverage} by stress/fatigue`
-                            : `Ограничено до x${m.maxLeverage} из-за стресса/усталости`
-                          : undefined
-                      }
-                      className={`h-8 rounded-lg text-[11px] font-bold border font-mono-num flex items-center justify-center gap-0.5 transition ${
-                        active
-                          ? levAvailable
-                            ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
-                            : 'bg-rose-950/40 border-rose-500/60 text-rose-200'
-                          : levAvailable
-                            ? 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                            : 'bg-slate-950 border-slate-800/70 text-slate-600'
-                      }`}
-                    >
-                      {!levAvailable && <Lock className="w-2.5 h-2.5" />}
-                      <span>x{lv}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setShowTpSl((v) => !v);
-                }}
-                className={`h-8 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
-                  showTpSl || tpInput || slInput
-                    ? 'bg-indigo-600/20 border-indigo-400/45 text-indigo-200'
-                    : 'bg-[#070a12] border-slate-800/90 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>TP/SL</span>
-                <span>{showTpSl ? '▾' : '▸'}</span>
-              </button>
-              <InfoNotePopover
-                title={state.lang === 'en' ? '⚡ Futures & Liquidation' : '⚡ Фьючерсы и ликвидация'}
-                body={
-                  state.lang === 'en'
-                    ? 'Leverage multiplies both profits and losses. Liquidation triggers at -95% margin (after fees). Keep TP/SL set and watch your ⚡ energy drain while a position is open.'
-                    : 'Плечо умножает и прибыль, и убыток. Ликвидация срабатывает при -95% маржи (с учётом комиссии). Открытая позиция постепенно тратит ⚡ энергию — ставь TP/SL для автозакрытия.'
-                }
-                tip={
-                  state.lang === 'en'
-                    ? `Max leverage now: x${m.maxLeverage} (high stress lowers the cap).`
-                    : `Доступное плечо сейчас: до x${m.maxLeverage} (стресс снижает лимит).`
-                }
-                ariaLabel={state.lang === 'en' ? 'Futures info' : 'Подробнее о фьючерсах'}
-                tone="amber"
-                buttonClassName="w-8 h-8 rounded-lg border border-slate-800/90 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
-              />
-            </div>
-
-            {(showTpSl || Boolean(tpInput) || Boolean(slInput)) && (
-              <div className="grid grid-cols-2 gap-1" data-tour="market-futures-tpsl">
-                <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2 h-8">
-                  <span className="text-[10px] font-bold text-emerald-400 shrink-0">TP%</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={5000}
-                    placeholder="+25"
-                    value={tpInput}
-                    onChange={(e) => setTpInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-bold text-emerald-300 focus:outline-none font-mono-num"
-                  />
-                </div>
-                <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2 h-8">
-                  <span className="text-[10px] font-bold text-rose-400 shrink-0">SL%</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={95}
-                    placeholder="-35"
-                    value={slInput}
-                    onChange={(e) => setSlInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-bold text-rose-300 focus:outline-none font-mono-num"
-                  />
-                </div>
-              </div>
-            )}
-
-            {activePos ? (
-              <div
-                data-tour="market-futures-cta"
-                className="rounded-xl bg-[#070a12] border border-indigo-500/40 px-2.5 py-2 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          activePos.side === 'long' ? 'bg-emerald-400' : 'bg-rose-400'
-                        }`}
-                      />
-                      <span>
-                        {activePos.side === 'long' ? 'LONG' : 'SHORT'} {activePos.coinId} x{activePos.leverage}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-mono-num truncate">
-                      ${activePos.margin} · @{formatUsdUnit(activePos.entryPrice)}
-                      {activePos.tpPct ? ` · TP +${activePos.tpPct}%` : ''}
-                      {activePos.slPct !== null && activePos.slPct !== undefined
-                        ? activePos.slPct <= 0
-                          ? ` · SL B/E +${Math.abs(activePos.slPct)}%`
-                          : ` · SL -${activePos.slPct}%`
-                        : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <div
-                      className={`text-right font-mono-num text-xs font-bold leading-tight ${
-                        activePosPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      <div>
-                        {activePosPnl >= 0 ? '+' : ''}
-                        {formatUsd(activePosPnl)}
-                      </div>
-                      <div className="text-[10px]">
-                        ({activePosRoe >= 0 ? '+' : ''}
-                        {activePosRoe.toFixed(1)}%)
-                      </div>
-                    </div>
-                    {onUpdateFuturesTpSl && (
-                      <>
-                        {activePosRoe >= 2 && (activePos.slPct === null || activePos.slPct > 0) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              playSfx?.('click');
-                              onUpdateFuturesTpSl(activePos.tpPct ?? null, -0.5, true);
-                            }}
-                            title={
-                              state.lang === 'en'
-                                ? 'Lock SL in breakeven (+0.5% ROE net of fees)'
-                                : 'Перенести SL в безубыток (+0.5% ROE)'
-                            }
-                            className="h-8 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-extrabold whitespace-nowrap flex items-center gap-1"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>B/E</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playSfx?.('toggle');
-                            setEditPosTp(activePos.tpPct ? String(activePos.tpPct) : '');
-                            setEditPosSl(
-                              activePos.slPct !== null && activePos.slPct > 0
-                                ? String(activePos.slPct)
-                                : ''
-                            );
-                            setEditPosTpSlOpen((v) => !v);
-                          }}
-                          title={state.lang === 'en' ? 'Edit TP / SL' : 'Изменить TP / SL'}
-                          className={`h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
-                            editPosTpSlOpen
-                              ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-100'
-                              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          <SlidersHorizontal className="w-3 h-3" />
-                          <span>TP/SL</span>
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={onCloseFutures}
-                      className="h-8 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold whitespace-nowrap"
-                    >
-                      {state.lang === 'en' ? 'Close' : 'Закрыть'}
-                    </button>
-                  </div>
-                </div>
-
-                {onUpdateFuturesTpSl && editPosTpSlOpen && (
-                  <div className="pt-1.5 border-t border-slate-800/80 grid grid-cols-12 gap-1.5 items-center">
-                    <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 h-8">
-                      <span className="text-[10px] font-bold text-emerald-400 shrink-0">TP%</span>
-                      <input
-                        type="number"
-                        min={5}
-                        max={5000}
-                        placeholder="+25"
-                        value={editPosTp}
-                        onChange={(e) => setEditPosTp(e.target.value)}
-                        className="w-full bg-transparent text-xs font-bold text-emerald-300 focus:outline-none font-mono-num"
-                      />
-                    </div>
-                    <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 h-8">
-                      <span className="text-[10px] font-bold text-rose-400 shrink-0">SL%</span>
-                      <input
-                        type="number"
-                        min={5}
-                        max={95}
-                        placeholder="-35"
-                        value={editPosSl}
-                        onChange={(e) => setEditPosSl(e.target.value)}
-                        className="w-full bg-transparent text-xs font-bold text-rose-300 focus:outline-none font-mono-num"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const tpNum = Number(editPosTp) > 0 ? Number(editPosTp) : null;
-                        const slNum =
-                          editPosSl.trim() === ''
-                            ? activePos.slPct !== null && activePos.slPct <= 0
-                              ? activePos.slPct
-                              : null
-                            : Number(editPosSl) > 0
-                              ? Number(editPosSl)
-                              : null;
-                        onUpdateFuturesTpSl(tpNum, slNum, false);
-                        setEditPosTpSlOpen(false);
-                      }}
-                      className="col-span-4 h-8 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-extrabold whitespace-nowrap transition"
-                    >
-                      {state.lang === 'en' ? 'Save' : 'Сохранить'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1" data-tour="market-futures-cta">
-                {(() => {
-                  const notional = effectiveFutMargin * state.leverage;
-                  const roundTripFee = notional * BALANCE.futures.takerFeeRate * 2;
-                  const liqMoveFrac = Math.max(
-                    0.005,
-                    (0.95 - 2 * state.leverage * BALANCE.futures.takerFeeRate) / Math.max(1, state.leverage)
-                  );
-                  const longLiqPrice = activeCoin.price * Math.max(0.000001, 1 - liqMoveFrac);
-                  const shortLiqPrice = activeCoin.price * (1 + liqMoveFrac);
-                  const tpNum = Number(tpInput) > 0 ? Number(tpInput) : null;
-                  const slNum = Number(slInput) > 0 ? Number(slInput) : null;
-                  const tpUsd = tpNum ? (effectiveFutMargin * tpNum) / 100 : null;
-                  const slUsd = slNum ? (effectiveFutMargin * slNum) / 100 : null;
-                    const levDrain = getFuturesDrainByLeverage(state.leverage);
-                    const shieldsCount = state.boostVault?.liquidationShields ?? 0;
-                    return (
-                      <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2 py-1.5 space-y-0.5 text-[10px] font-mono-num">
-                        <div className="flex items-center justify-between gap-1.5 text-slate-400">
-                          <span className="truncate">
-                            {effectiveFutMargin > 0 ? (
-                              <>
-                                <strong className="text-slate-200">{formatUsd(notional, 0)}</strong>
-                                <span className="text-indigo-300"> ({futPct}%)</span>
-                                <span className="text-slate-600"> · </span>
-                                <span>
-                                  {state.lang === 'en' ? 'Fee' : 'Ком.'} -
-                                  {formatUsd(roundTripFee, roundTripFee >= 10 ? 0 : 2)}
-                                </span>
-                              </>
-                            ) : (
-                              <span>
-                                {state.lang === 'en' ? 'Max' : 'Макс'}: {formatUsd(maxFutMargin)}
-                              </span>
-                            )}
-                          </span>
-                          <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap">
-                            <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
-                              <EnergyIcon className="w-3 h-3 shrink-0" />
-                              <span>-{futFocusCost}</span>
-                            </span>
-                            <span className="text-sky-300 font-bold inline-flex items-center gap-0.5">
-                              <MentalIcon className="w-3 h-3 shrink-0" />
-                              <span>-{m.getFuturesOpenStress(state.leverage)}</span>
-                            </span>
-                            {shieldsCount > 0 && (
-                              <span className="text-cyan-300 font-bold">🛡️×{shieldsCount}</span>
-                            )}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                          <span className="truncate text-amber-300/95 font-semibold">
-                            {state.lang === 'en' ? 'Liq' : 'Ликв.'} L {formatUsdUnit(longLiqPrice)} · S{' '}
-                            {formatUsdUnit(shortLiqPrice)}
-                          </span>
-                          <span className="shrink-0 flex items-center gap-1 whitespace-nowrap text-slate-400">
-                            {tpUsd !== null || slUsd !== null ? (
-                              <>
-                                {tpUsd !== null && (
-                                  <span className="text-emerald-400 font-bold">
-                                    TP+{formatUsd(tpUsd, tpUsd >= 10 ? 0 : 2)}
-                                  </span>
-                                )}
-                                {slUsd !== null && (
-                                  <span className="text-rose-400 font-bold">
-                                    SL-{formatUsd(slUsd, slUsd >= 10 ? 0 : 2)}
-                                  </span>
-                                )}
-                                <span className="text-slate-600">·</span>
-                              </>
-                            ) : null}
-                            <span>
-                              {state.lang === 'en'
-                                ? `-${levDrain.focus}⚡/-${levDrain.stress}🧠/20s`
-                                : `-${levDrain.focus}⚡/-${levDrain.stress}🧠/20с`}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                <div className={tourSandboxActive ? 'grid grid-cols-2 gap-1.5' : 'hidden lg:grid grid-cols-2 gap-1.5'}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenFutures(
-                      'long',
-                      effectiveFutMargin,
-                      Number(tpInput) > 0 ? Number(tpInput) : null,
-                      Number(slInput) > 0 ? Number(slInput) : null
-                    )
-                  }
-                  className="h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400 text-white shadow-md shadow-emerald-950/40 transition active:scale-95 active:shadow-inner flex items-center justify-center gap-1.5 font-mono-num px-2"
-                >
-                  <span className="text-xs font-extrabold">{t.openLong}</span>
-                  <span className="text-[11px] text-emerald-100 font-bold">
-                    {formatUsd(effectiveFutMargin, Number.isInteger(effectiveFutMargin) ? 0 : 2)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenFutures(
-                      'short',
-                      effectiveFutMargin,
-                      Number(tpInput) > 0 ? Number(tpInput) : null,
-                      Number(slInput) > 0 ? Number(slInput) : null
-                    )
-                  }
-                  className="h-10 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-400 text-white shadow-md shadow-rose-950/40 transition active:scale-95 active:shadow-inner flex items-center justify-center gap-1.5 font-mono-num px-2"
-                >
-                  <span className="text-xs font-extrabold">{t.openShort}</span>
-                  <span className="text-[11px] text-rose-100 font-bold">
-                    {formatUsd(effectiveFutMargin, Number.isInteger(effectiveFutMargin) ? 0 : 2)}
-                  </span>
-                </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <Suspense fallback={<div className="min-h-[140px] rounded-xl bg-[#070a12] animate-pulse" />}>
+            <MarketFuturesTab
+              state={state}
+              t={t}
+              activeCoin={activeCoin}
+              m={m}
+              allowedLeverages={allowedLeverages}
+              effectiveFutMargin={effectiveFutMargin}
+              maxFutMargin={maxFutMargin}
+              futPct={futPct}
+              futFocusCost={futFocusCost}
+              futMarginDraft={futMarginDraft}
+              setFutMargin={setFutMargin}
+              setFutMarginDraft={setFutMarginDraft}
+              showTpSl={showTpSl}
+              setShowTpSl={setShowTpSl}
+              tpInput={tpInput}
+              setTpInput={setTpInput}
+              slInput={slInput}
+              setSlInput={setSlInput}
+              activePos={activePos}
+              activePosPnl={activePosPnl}
+              activePosRoe={activePosRoe}
+              tourSandboxActive={tourSandboxActive}
+              onSetLeverage={onSetLeverage}
+              onOpenFutures={onOpenFutures}
+              onUpdateFuturesTpSl={onUpdateFuturesTpSl}
+              onCloseFutures={onCloseFutures}
+              onConfirmAllIn={(action) =>
+                setConfirm({
+                  title: t.confirmAllInTitle,
+                  body: t.confirmAllInBody,
+                  action,
+                })
+              }
+              playSfx={playSfx}
+            />
+          </Suspense>
         ) : effectiveMarketTab === 'options' ? (
-          (() => {
-            const optHardCap = getOptionHardCap(netWorth, state.housingId);
-            const dur = optDur;
-            const p30 = getOptionPayoutMult(30, activeCoin.id, nowMs, m.optionPayoutPenalty);
-            const p60 = getOptionPayoutMult(60, activeCoin.id, nowMs, m.optionPayoutPenalty);
-            const activePayout = dur === 30 ? p30 : p60;
-            const optFocusCost = getActionFocusCost(
-              state,
-              dur === 30 ? BALANCE.focusCosts.option30s : BALANCE.focusCosts.option60s
-            );
-            const optStressGain = Math.max(
-              1,
-              Math.round(
-                (dur === 30 ? BALANCE.options.entryStress30s : BALANCE.options.entryStress60s) *
-                  sb.stressMult *
-                  m.stressGainMult
-              )
-            );
-            const estPayout = Number((effectiveOptStake * activePayout.mult).toFixed(2));
-            const estProfit = Number((estPayout - effectiveOptStake).toFixed(2));
-            const activeOpt = state.activeOption;
-            const optCoin = activeOpt
-              ? coins.find((c) => c.id === activeOpt.coinId) || activeCoin
-              : activeCoin;
-            const optSecLeft = activeOpt
-              ? Math.max(0, Math.ceil((activeOpt.expiresAtMs - nowMs) / 1000))
-              : 0;
-            const optProgressPct = activeOpt
-              ? Math.min(
-                  100,
-                  Math.max(
-                    0,
-                    Math.round(
-                      ((nowMs - activeOpt.openedAtMs) /
-                        Math.max(1000, activeOpt.durationSec * 1000)) *
-                        100
-                    )
-                  )
-                )
-              : 0;
-            const optWinning = activeOpt
-              ? activeOpt.direction === 'up'
-                ? optCoin.price > activeOpt.strikePrice
-                : optCoin.price < activeOpt.strikePrice
-              : false;
-            const optIsTie = activeOpt ? optCoin.price === activeOpt.strikePrice : false;
-            const optDeltaPct =
-              activeOpt && activeOpt.strikePrice > 0
-                ? ((optCoin.price - activeOpt.strikePrice) / activeOpt.strikePrice) * 100
-                : 0;
-
-            return (
-              <div className="space-y-1">
-                {activeOpt ? (
-                  <div
-                    data-tour="market-options-dur"
-                    className={`rounded-xl bg-[#070a12] border p-2 space-y-1.5 ${
-                      optIsTie
-                        ? 'border-amber-400/50'
-                        : optWinning
-                          ? 'border-emerald-400/50'
-                          : 'border-rose-400/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <CoinIcon coinId={optCoin.id} className="w-4 h-4" />
-                        <span className="text-xs font-extrabold text-white">{optCoin.name}</span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
-                            activeOpt.direction === 'up'
-                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                              : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                          }`}
-                        >
-                          {activeOpt.direction === 'up'
-                            ? state.lang === 'en'
-                              ? '▲ HIGHER'
-                              : '▲ ВЫШЕ'
-                            : state.lang === 'en'
-                              ? '▼ LOWER'
-                              : '▼ НИЖЕ'}
-                        </span>
-                        <span className="text-[10px] font-mono-num text-slate-400">
-                          {activeOpt.durationSec}s · x{activeOpt.payoutMult.toFixed(2)}
-                        </span>
-                      </div>
-                      <span className="text-sm font-extrabold font-mono-num text-amber-300 shrink-0">
-                        {optSecLeft}s
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          optIsTie ? 'bg-amber-400' : optWinning ? 'bg-emerald-400' : 'bg-rose-400'
-                        }`}
-                        style={{ width: `${optProgressPct}%` }}
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num">
-                      <div className="rounded-lg bg-slate-900/70 px-2 py-1">
-                        <div className="text-[9px] text-slate-400">
-                          {state.lang === 'en' ? 'Strike' : 'Страйк'}
-                        </div>
-                        <div className="font-bold text-slate-200 truncate">
-                          {formatUsdUnit(activeOpt.strikePrice)}
-                        </div>
-                      </div>
-                      <div className="rounded-lg bg-slate-900/70 px-2 py-1">
-                        <div className="text-[9px] text-slate-400">
-                          {state.lang === 'en' ? 'Now' : 'Сейчас'}
-                        </div>
-                        <div
-                          className={`font-bold truncate ${
-                            optIsTie ? 'text-amber-300' : optWinning ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {formatUsdUnit(optCoin.price)}
-                        </div>
-                      </div>
-                      <div className="rounded-lg bg-slate-900/70 px-2 py-1 text-right">
-                        <div className="text-[9px] text-slate-400">
-                          {state.lang === 'en' ? 'Status' : 'Прогноз'}
-                        </div>
-                        <div
-                          className={`font-extrabold ${
-                            optIsTie ? 'text-amber-300' : optWinning ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {optIsTie
-                            ? state.lang === 'en'
-                              ? 'PUSH'
-                              : 'НИЧЬЯ'
-                            : optWinning
-                              ? `+${formatUsd(activeOpt.stake * (activeOpt.payoutMult - 1))}`
-                              : `${optDeltaPct >= 0 ? '+' : ''}${optDeltaPct.toFixed(2)}%`}
-                        </div>
-                      </div>
-                    </div>
-
-                    {state.selectedCoin !== activeOpt.coinId && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCoin(activeOpt.coinId)}
-                        className="w-full h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-amber-200 transition"
-                      >
-                        {state.lang === 'en'
-                          ? `View ${activeOpt.coinId} chart →`
-                          : `Смотреть график ${activeOpt.coinId} →`}
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {/* Duration selector + floating info */}
-                    <div className="flex items-center gap-1" data-tour="market-options-dur">
-                      <div className="grid grid-cols-2 gap-1 flex-1 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => onSetOptionDuration(30)}
-                          className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
-                            dur === 30
-                              ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                              : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <span>⚡ 30s</span>
-                          <span className="text-amber-300">x{p30.mult.toFixed(2)}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSetOptionDuration(60)}
-                          className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
-                            dur === 60
-                              ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                              : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <span>⏱️ 60s</span>
-                          <span className="text-amber-300">x{p60.mult.toFixed(2)}</span>
-                        </button>
-                      </div>
-                      <InfoNotePopover
-                        title={state.lang === 'en' ? '⏱️ Binary Options' : '⏱️ Бинарные опционы'}
-                        body={
-                          state.lang === 'en'
-                            ? 'Predict whether the price will finish strictly Higher or Lower than your entry strike after 30s or 60s. Exact tie refunds your stake.'
-                            : 'Угадай, будет ли цена строго Выше или Ниже страйка (цены входа) через 30 или 60 сек. При ровной цене ставка возвращается.'
-                        }
-                        tip={
-                          state.lang === 'en'
-                            ? `Stake cap $${optHardCap} scales with Net Worth. Whale waves widen spread.`
-                            : `Лимит ставки $${optHardCap} растёт с капиталом. «Волна китов» снижает выплату.`
-                        }
-                        ariaLabel={state.lang === 'en' ? 'Options info' : 'Подробнее об опционах'}
-                        tone="amber"
-                        buttonClassName="w-8 h-8 rounded-lg border border-slate-800/90 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
-                      />
-                    </div>
-
-                    {activePayout.whaleSpread && (
-                      <div className="rounded-lg bg-sky-950/35 border border-sky-500/35 px-2 py-0.5 text-[10px] font-semibold text-sky-200 flex items-center justify-between gap-2">
-                        <span className="truncate">
-                          🐋{' '}
-                          {state.lang === 'en'
-                            ? `Whale wave on ${activeCoin.name}: spread widened`
-                            : `Волна китов на ${activeCoin.name}: спред выше`}
-                        </span>
-                        <span className="font-mono-num text-sky-300 shrink-0">
-                          x{activePayout.mult.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Stake Input + Presets */}
-                    <div className="flex items-center gap-1">
-                      <div className="relative w-[92px] sm:w-[112px] shrink-0">
-                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
-                          $
-                        </span>
-                        <input
-                          type="number"
-                          min={BALANCE.options.minStake}
-                          max={optMaxAllowed}
-                          step={5}
-                          value={effectiveOptStake}
-                          onChange={(e) => onSetOptionStake(Math.max(0, Number(e.target.value) || 0))}
-                          aria-label={t.stakeAmountLabel}
-                          className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-1.5 text-xs font-bold text-white focus:outline-none focus:border-amber-400 font-mono-num"
-                        />
-                      </div>
-                      <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
-                        {[10, 25, 100].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            disabled={optMaxAllowed < preset}
-                            onClick={() => onSetOptionStake(Math.min(optMaxAllowed, preset))}
-                            className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
-                              effectiveOptStake === preset
-                                ? 'bg-amber-500/25 border-amber-400/50 text-amber-100'
-                                : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
-                            }`}
-                          >
-                            ${preset}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          disabled={optMaxAllowed < BALANCE.options.minStake}
-                          onClick={() => onSetOptionStake(optMaxAllowed)}
-                          className="h-8 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-200 font-mono-num whitespace-nowrap disabled:opacity-40"
-                        >
-                          MAX
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-slate-400 px-0.5 min-w-0">
-                      <span className="truncate min-w-0">
-                        {state.lang === 'en' ? 'Win:' : 'Выплата:'}{' '}
-                        <strong className="text-emerald-300">{formatUsd(estPayout)}</strong>{' '}
-                        <span className="text-emerald-400">(+{formatUsd(estProfit)})</span>
-                      </span>
-                      <span className="shrink-0 flex items-center gap-1.5 font-mono-num whitespace-nowrap">
-                        <span>{state.lang === 'en' ? 'Cap' : 'Лим.'} ${optHardCap}</span>
-                        <span className="text-slate-600">·</span>
-                        <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
-                          <EnergyIcon className="w-3 h-3 shrink-0" />
-                          <span>-{optFocusCost}</span>
-                        </span>
-                        <span className="text-sky-300 font-bold inline-flex items-center gap-0.5">
-                          <MentalIcon className="w-3 h-3 shrink-0" />
-                          <span>-{optStressGain}</span>
-                        </span>
-                      </span>
-                    </div>
-
-                    {/* Dual Higher / Lower CTAs (inline on desktop/tour, sticky dock on mobile) */}
-                    <div
-                      className={tourSandboxActive ? 'grid grid-cols-2 gap-1.5' : 'hidden lg:grid grid-cols-2 gap-1.5'}
-                      data-tour="market-options-cta"
-                    >
-                      <button
-                        type="button"
-                        disabled={optMaxAllowed < BALANCE.options.minStake}
-                        onClick={() => onOpenOption(activeCoin.id, 'up', dur, effectiveOptStake)}
-                        className="h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400 text-white shadow-md shadow-emerald-950/40 transition flex items-center justify-center gap-1.5 font-mono-num px-2 active:scale-95 active:shadow-inner disabled:opacity-45"
-                      >
-                        <ArrowUp className="w-4 h-4 text-emerald-200 shrink-0" />
-                        <span className="text-xs font-extrabold">
-                          {state.lang === 'en' ? 'HIGHER' : 'ВЫШЕ'}
-                        </span>
-                        <span className="text-[11px] text-emerald-100 font-bold">{formatUsd(effectiveOptStake, 0)}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={optMaxAllowed < BALANCE.options.minStake}
-                        onClick={() => onOpenOption(activeCoin.id, 'down', dur, effectiveOptStake)}
-                        className="h-10 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-400 text-white shadow-md shadow-rose-950/40 transition flex items-center justify-center gap-1.5 font-mono-num px-2 active:scale-95 active:shadow-inner disabled:opacity-45"
-                      >
-                        <ArrowDown className="w-4 h-4 text-rose-200 shrink-0" />
-                        <span className="text-xs font-extrabold">
-                          {state.lang === 'en' ? 'LOWER' : 'НИЖЕ'}
-                        </span>
-                        <span className="text-[11px] text-rose-100 font-bold">{formatUsd(effectiveOptStake, 0)}</span>
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {state.optionHistory.length > 0 && (
-                  <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      {state.lang === 'en' ? 'Recent options' : 'Последние опционы'}
-                    </div>
-                    <div className="space-y-1 max-h-28 overflow-y-auto custom-scroll">
-                      {state.optionHistory.slice(0, 5).map((h) => (
-                        <div
-                          key={h.id}
-                          className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num"
-                        >
-                          <div className="min-w-0 truncate">
-                            <span className={h.direction === 'up' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                              {h.direction === 'up' ? '▲' : '▼'}
-                            </span>{' '}
-                            <span className="text-white font-bold">{h.coinId}</span>{' '}
-                            <span className="text-slate-400">{h.durationSec}s · ${h.stake}</span>
-                          </div>
-                          <span
-                            className={`font-bold shrink-0 ${
-                              h.outcome === 'win'
-                                ? 'text-emerald-400'
-                                : h.outcome === 'tie'
-                                  ? 'text-amber-300'
-                                  : 'text-rose-400'
-                            }`}
-                          >
-                            {h.outcome === 'win'
-                              ? `+${formatUsd(h.pnlUsd)}`
-                              : h.outcome === 'tie'
-                                ? state.lang === 'en'
-                                  ? 'PUSH'
-                                  : 'ВОЗВРАТ'
-                                : `-${formatUsd(h.stake)}`}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()
+          <Suspense fallback={<div className="min-h-[140px] rounded-xl bg-[#070a12] animate-pulse" />}>
+            <MarketOptionsTab
+              state={state}
+              t={t}
+              coins={coins}
+              activeCoin={activeCoin}
+              nowMs={nowMs}
+              netWorth={netWorth}
+              optDur={optDur}
+              optMaxAllowed={optMaxAllowed}
+              effectiveOptStake={effectiveOptStake}
+              m={m}
+              sb={sb}
+              tourSandboxActive={tourSandboxActive}
+              onSelectCoin={onSelectCoin}
+              onOpenOption={onOpenOption}
+              onSetOptionStake={onSetOptionStake}
+              onSetOptionDuration={onSetOptionDuration}
+            />
+          </Suspense>
         ) : (
           <div className="space-y-1" data-tour="market-spot-panel">
             {/* Market / Limit Mode Row (Buy & Sell live directly on the dual action buttons below) */}
@@ -3157,28 +2442,36 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         }}
       />
 
-      {/* Overlay Coin Picker Modal (20 Coins) */}
-      <CoinPickerSheet
-        open={coinPickerOpen}
-        lang={state.lang}
-        coins={coins}
-        selectedCoin={state.selectedCoin}
-        holdings={state.holdings}
-        marketStats={marketStats}
-        whale={whale}
-        nowMs={nowMs}
-        onSelectCoin={onSelectCoin}
-        onClose={() => setCoinPickerOpen(false)}
-      />
+      {/* Overlay Coin Picker Modal (20 Coins) — lazy-loaded on open */}
+      {coinPickerOpen && (
+        <Suspense fallback={null}>
+          <CoinPickerSheet
+            open={coinPickerOpen}
+            lang={state.lang}
+            coins={coins}
+            selectedCoin={state.selectedCoin}
+            holdings={state.holdings}
+            marketStats={marketStats}
+            whale={whale}
+            nowMs={nowMs}
+            onSelectCoin={onSelectCoin}
+            onClose={() => setCoinPickerOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      {/* Beginner-Friendly Mentor Guide Modal: "Как анализировать рынок" */}
-      <MarketGuideModal
-        open={marketGuideOpen}
-        lang={state.lang}
-        newsCost={newsCost}
-        onClose={() => setMarketGuideOpen(false)}
-        playSfx={playSfx}
-      />
+      {/* Beginner-Friendly Mentor Guide Modal — lazy-loaded on open */}
+      {marketGuideOpen && (
+        <Suspense fallback={null}>
+          <MarketGuideModal
+            open={marketGuideOpen}
+            lang={state.lang}
+            newsCost={newsCost}
+            onClose={() => setMarketGuideOpen(false)}
+            playSfx={playSfx}
+          />
+        </Suspense>
+      )}
 
       {/* Sticky Mobile Bottom Trade Action Dock (always reachable under the thumb without scrolling) */}
       {showMobileStickyDock && (

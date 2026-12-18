@@ -10,13 +10,8 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import {
-  CONTEXT_TOURS,
-  I18N,
-  TUTORIAL_CONTENT,
-  TUTORIAL_STEPS,
-  type TourContextId,
-} from '../data/gameData';
+import { I18N, TUTORIAL_STEPS } from '../data/gameData';
+import { CONTEXT_TOURS, TUTORIAL_CONTENT, type TourContextId } from '../data/tourData';
 import type { GameState } from '../types/game';
 import { TradingPracticeChart, type PracticeScenarioId } from './TradingPracticeChart';
 

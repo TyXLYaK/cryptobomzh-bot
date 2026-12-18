@@ -31,11 +31,11 @@ import {
   CLOUD_KEY,
   DAILY_TASKS,
   I18N,
-  TUTORIAL_CONTENT,
+  TUTORIAL_STEP_TARGETS,
   TUTORIAL_STEPS,
   WEEKLY_TASKS,
-  type TourContextId,
 } from './data/gameData';
+import type { TourContextId } from './data/tourData';
 import type {
   ChartStyle,
   CitySubtab,
@@ -82,9 +82,7 @@ import {
 import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
 import {
-  auth as apiAuth,
   discardPendingSync,
-  fetchMinigamesSummary,
   flushPendingSync,
   getActiveSaveStorageKey,
   getAuthDisplayName,
@@ -100,18 +98,23 @@ import {
   hasSession,
   isEuServerConfigured,
   isRuServerConfigured,
-  loginWithGoogleAccessToken,
-  notifyGameEvent,
   probeServerHealth,
   queueSync,
   SERVER_REGION_KEY,
   setLocalSaveOwnerUserId,
   setSelectedServerRegion,
-  transferProgressFromPeerServer,
-  updateTgNotificationsRemote,
-  type MinigamesSummaryResponse,
   type ServerRegion,
-} from './utils/api';
+} from './utils/api/transport';
+import {
+  auth as apiAuth,
+  loginWithGoogleAccessToken,
+  transferProgressFromPeerServer,
+} from './utils/api/authApi';
+import {
+  notifyGameEvent,
+  updateTgNotificationsRemote,
+} from './utils/api/socialApi';
+import type { MinigamesSummaryResponse } from './utils/api/minigamesSummaryApi';
 import {
   checkForApkUpdate,
   extractOAuthAccessTokenFromUrl,
@@ -144,7 +147,6 @@ import { useSocialSync } from './hooks/useSocialSync';
 import { HeaderBar } from './components/HeaderBar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
-import { HomePanel } from './components/HomePanel';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
 import { FeatureUnlockToast } from './components/FeatureUnlockToast';
@@ -155,6 +157,9 @@ import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
 
 // Heavy panels & conditional auth/dialog screens — loaded on demand with automatic retry
+const HomePanel = lazyRetry(() =>
+  import('./components/HomePanel').then((m) => ({ default: m.HomePanel }))
+);
 const MarketPanel = lazyRetry(() =>
   import('./components/MarketPanel').then((m) => ({ default: m.MarketPanel }))
 );
@@ -229,31 +234,31 @@ const SmartTourOverlay = lazyRetry(() =>
   import('./components/SmartTourOverlay').then((m) => ({ default: m.SmartTourOverlay }))
 );
 const FeatureUnlockModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.FeatureUnlockModal }))
+  import('./components/modals/TourAndStatusModals').then((m) => ({ default: m.FeatureUnlockModal }))
 );
 const ProfileCardModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.ProfileCardModal }))
+  import('./components/modals/ProfileCardModal').then((m) => ({ default: m.ProfileCardModal }))
 );
 const SettingsModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.SettingsModal }))
+  import('./components/modals/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
 const PrivacyPolicyModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.PrivacyPolicyModal }))
+  import('./components/modals/PrivacyPolicyModal').then((m) => ({ default: m.PrivacyPolicyModal }))
 );
 const HelpModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.HelpModal }))
+  import('./components/modals/HelpModal').then((m) => ({ default: m.HelpModal }))
 );
 const TourHubModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.TourHubModal }))
+  import('./components/modals/TourHubModal').then((m) => ({ default: m.TourHubModal }))
 );
 const StarsTopUpModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.StarsTopUpModal }))
+  import('./components/modals/StarsTopUpModal').then((m) => ({ default: m.StarsTopUpModal }))
 );
 const DailyTasksModal = lazyRetry(() =>
-  import('./components/modals/TasksRoadmapModals').then((m) => ({ default: m.DailyTasksModal }))
+  import('./components/modals/DailyTasksModal').then((m) => ({ default: m.DailyTasksModal }))
 );
 const RoadmapModal = lazyRetry(() =>
-  import('./components/modals/TasksRoadmapModals').then((m) => ({ default: m.RoadmapModal }))
+  import('./components/modals/RoadmapModal').then((m) => ({ default: m.RoadmapModal }))
 );
 const ChatModal = lazyRetry(() =>
   import('./components/modals/ChatModal').then((m) => ({ default: m.ChatModal }))
@@ -262,16 +267,16 @@ const PlayerActionModal = lazyRetry(() =>
   import('./components/modals/PlayerActionModal').then((m) => ({ default: m.PlayerActionModal }))
 );
 const MobilePortfolioModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.MobilePortfolioModal }))
+  import('./components/modals/MobilePortfolioModal').then((m) => ({ default: m.MobilePortfolioModal }))
 );
 const WorkShiftOverlay = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.WorkShiftOverlay }))
+  import('./components/modals/TourAndStatusModals').then((m) => ({ default: m.WorkShiftOverlay }))
 );
 const SleepOverlay = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.SleepOverlay }))
+  import('./components/modals/TourAndStatusModals').then((m) => ({ default: m.SleepOverlay }))
 );
 const GameOverModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.GameOverModal }))
+  import('./components/modals/TourAndStatusModals').then((m) => ({ default: m.GameOverModal }))
 );
 const StoryModal = lazyRetry(() =>
   import('./components/StoryModal').then((m) => ({ default: m.StoryModal }))
@@ -1632,6 +1637,7 @@ export default function App() {
     if (!social.sessionReady) return;
     let alive = true;
     const load = async () => {
+      const { fetchMinigamesSummary } = await import('./utils/api/minigamesSummaryApi');
       const res = await fetchMinigamesSummary();
       if (alive && res) setMinigamesSummary(res);
     };
@@ -1717,7 +1723,7 @@ export default function App() {
   const isTourSandbox = isTutorialOverlayOpen || Boolean(tourContext);
 
   const activeTutorialTourAttr = isTutorialOverlayOpen
-    ? TUTORIAL_CONTENT[Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep))]?.tour || ''
+    ? TUTORIAL_STEP_TARGETS[Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep))]?.tour || ''
     : '';
   const hideMobileHeaderForTour =
     isTourSandbox && activeTutorialTourAttr !== 'header-stats';
@@ -3577,7 +3583,7 @@ export default function App() {
                 );
               } else {
                 const nextStep = state.tutorialStep + 1;
-                const nextCfg = TUTORIAL_CONTENT[nextStep];
+                const nextCfg = TUTORIAL_STEP_TARGETS[nextStep];
                 updateAndSave((s) => ({
                   ...s,
                   tutorialStep: nextStep,
@@ -3594,7 +3600,7 @@ export default function App() {
             onBackTutorial={() => {
               playSfx('click');
               const prevStep = Math.max(0, state.tutorialStep - 1);
-              const prevCfg = TUTORIAL_CONTENT[prevStep];
+              const prevCfg = TUTORIAL_STEP_TARGETS[prevStep];
               updateAndSave((s) => ({
                 ...s,
                 tutorialStep: prevStep,

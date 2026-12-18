@@ -14,14 +14,8 @@ import {
 } from 'lucide-react';
 import { SIDE_JOB_META } from '../../core/balance';
 import { FEATURE_UNLOCKS } from '../../core/unlocks';
-import {
-  ACHIEVEMENTS,
-  CONTEXT_TOURS,
-  I18N,
-  TUTORIAL_CONTENT,
-  TUTORIAL_STEPS,
-  type TourContextId,
-} from '../../data/gameData';
+import { ACHIEVEMENTS, I18N, TUTORIAL_STEPS } from '../../data/gameData';
+import { CONTEXT_TOURS, TUTORIAL_CONTENT, type TourContextId } from '../../data/tourData';
 import type { Coin, FeatureUnlockId, GameState } from '../../types/game';
 import { formatUsd, getShopBonuses, hasClan } from '../../utils/gameEngine';
 import { tr } from '../../utils/i18n';

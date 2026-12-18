@@ -107,11 +107,13 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {
+      chunkSizeWarningLimit: 600,
       rolldownOptions: {
         output: {
           codeSplitting: {
@@ -119,42 +121,17 @@ export default defineConfig(() => {
               {
                 name: 'react-vendor',
                 test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
-                priority: 20,
+                priority: 40,
               },
               {
                 name: 'icons-vendor',
                 test: /node_modules[\\/]lucide-react[\\/]/,
-                priority: 10,
+                priority: 35,
               },
               {
-                name: 'motion-vendor',
-                test: /node_modules[\\/](motion|framer-motion)[\\/]/,
-                priority: 15,
-              },
-              {
-                name: 'story-data',
-                test: /src[\\/]data[\\/]story(Data|Portraits)\.ts$/,
-                priority: 18,
-              },
-              {
-                name: 'game-data',
-                test: /src[\\/]data[\\/]gameData\.ts$/,
-                priority: 14,
-              },
-              {
-                name: 'core-engine',
-                test: /src[\\/](core[\\/]|utils[\\/]gameEngine\.ts$)/,
-                priority: 12,
-              },
-              {
-                name: 'api-client',
-                test: /src[\\/]utils[\\/](api([\\/].*)?\.ts|wsClient\.ts)$/,
-                priority: 11,
-              },
-              {
-                name: 'home-scene',
-                test: /src[\\/]components[\\/]HomeScene\.tsx$/,
-                priority: 9,
+                name: 'capacitor-vendor',
+                test: /node_modules[\\/]@capacitor[\\/]/,
+                priority: 30,
               },
             ],
           },

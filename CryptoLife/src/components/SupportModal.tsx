@@ -21,7 +21,7 @@ import {
   type SupportTicketStatus,
 } from '../core/support';
 import type { Coin, GameState } from '../types/game';
-import { fetchMySupportTickets, submitSupportTicket } from '../utils/api';
+import { fetchMySupportTickets, submitSupportTicket } from '../utils/api/socialApi';
 import { getNetWorth } from '../utils/gameEngine';
 import { SwipeSheet } from './SwipeSheet';
 

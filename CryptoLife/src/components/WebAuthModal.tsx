@@ -18,18 +18,20 @@ import {
 import {
   buildGoogleOAuthUrl,
   checkGoogleOAuthStatus,
-  getSelectedServerRegion,
-  isBackendConfigured,
-  isEuServerConfigured,
-  isRuServerConfigured,
   loginWebAccount,
   pollTelegramLinkAuth,
   registerWebAccount,
   sendWebRegisterCode,
-  setSelectedServerRegion,
   startTelegramLinkAuth,
+} from '../utils/api/authApi';
+import {
+  getSelectedServerRegion,
+  isBackendConfigured,
+  isEuServerConfigured,
+  isRuServerConfigured,
+  setSelectedServerRegion,
   type ServerRegion,
-} from '../utils/api';
+} from '../utils/api/transport';
 import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } from '../utils/appUpdate';
 import { validateNicknameClient } from './AccountDialogs';
 import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';

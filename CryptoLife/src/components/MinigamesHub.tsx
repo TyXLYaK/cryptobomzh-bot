@@ -1,9 +1,10 @@
 import React, { Suspense } from 'react';
 import type { GameState, MinigameId } from '../types/game';
-import type { FriendEntry, MinigameCashSync, RaceEconomySnapshot } from '../utils/api';
+import type { MinigameCashSync, RaceEconomySnapshot } from '../utils/api/minigamesApi';
+import type { FriendEntry } from '../utils/api/socialApi';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
-import { MinigameTabIcon } from './ShopItemArt';
+import { MinigameTabIcon } from './art/MinigameTabIcon';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 
 const BattleshipPanel = lazyRetry(() =>
