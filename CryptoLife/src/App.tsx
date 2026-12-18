@@ -2996,7 +2996,7 @@ export default function App() {
                       updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
                     }
                   }}
-                  showRewardedAdCta={social.sessionReady}
+                  showRewardedAdCta={social.sessionReady && isRewardedAdsEnabled(storeChannel)}
                   adsRemaining={Math.max(0, dailyAdsLimit - dailyAdsUsed)}
                   adCooldownSec={adCooldownSec}
                   adBusy={adBusy}
@@ -4585,7 +4585,7 @@ export default function App() {
               const res = handleUseVaultEnergy();
               if (res.ok && res.state.focus > 0) resetEnergyWarning();
             }}
-            canWatchRewardedAd={social.sessionReady}
+            canWatchRewardedAd={social.sessionReady && isRewardedAdsEnabled(storeChannel)}
             adsRemaining={Math.max(0, dailyAdsLimit - dailyAdsUsed)}
             adCooldownSec={adCooldownSec}
             adBusy={adBusy}
