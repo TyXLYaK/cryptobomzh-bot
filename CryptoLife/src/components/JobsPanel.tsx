@@ -42,7 +42,7 @@ const JOB_ACCENTS: Record<SideJobId, string> = {
   qa_test: 'from-emerald-500/20 via-teal-500/10 to-slate-900 border-emerald-400/35',
 };
 
-export const JobsPanel: React.FC<JobsPanelProps> = ({
+const JobsPanelInner: React.FC<JobsPanelProps> = ({
   state,
   coins,
   nowMs: propNowMs,
@@ -261,3 +261,23 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
     </div>
   );
 };
+
+export const JobsPanel = React.memo(JobsPanelInner, (prev, next) => {
+  if (prev.tourSandboxActive !== next.tourSandboxActive) return false;
+  const a = prev.state;
+  const b = next.state;
+  return (
+    a.lang === b.lang &&
+    a.balance === b.balance &&
+    a.focus === b.focus &&
+    a.stress === b.stress &&
+    a.housingId === b.housingId &&
+    a.carId === b.carId &&
+    a.clothingId === b.clothingId &&
+    a.activeSideJob === b.activeSideJob &&
+    a.sleepSecLeft === b.sleepSecLeft &&
+    a.dailyStats === b.dailyStats &&
+    a.upgrades === b.upgrades &&
+    a.donate === b.donate
+  );
+});

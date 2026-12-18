@@ -31,6 +31,7 @@ import {
   hasClan,
 } from '../utils/gameEngine';
 import { hasVipActive } from '../core/donate';
+import { useDaySecLeft, usePassiveRegenTimers } from '../utils/clockStore';
 import { AvatarDisplay } from './AvatarDisplay';
 import { EnergyIcon, MentalIcon, StarHudIcon } from './HudIcons';
 
@@ -65,6 +66,114 @@ function formatCompactClock(sec: number): string {
   const rem = s % 60;
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
+
+/** Tiny self-subscribed clock span so HeaderBar itself does not re-render every second. */
+const HeaderDayClock: React.FC<{ fallbackSecLeft: number }> = React.memo(({ fallbackSecLeft }) => {
+  const daySecLeft = useDaySecLeft(fallbackSecLeft);
+  const mins = String(Math.floor(Math.max(0, daySecLeft) / 60)).padStart(2, '0');
+  const secs = String(Math.max(0, daySecLeft) % 60).padStart(2, '0');
+  return (
+    <span className="text-amber-300 font-bold font-mono-num shrink-0">
+      {mins}:{secs}
+    </span>
+  );
+});
+
+interface HeaderVitalTimerProps {
+  kind: 'focus' | 'stress';
+  compact?: boolean;
+  isFull: boolean;
+  hasFutures: boolean;
+  futuresDrainAmount: number;
+  regenAmount: number;
+  regenFallbackSec: number;
+  en: boolean;
+}
+
+/** Tiny self-subscribed regen/drain timer badge so HeaderBar stays idle between real stat changes. */
+const HeaderVitalTimer: React.FC<HeaderVitalTimerProps> = React.memo(
+  ({
+    kind,
+    compact = false,
+    isFull,
+    hasFutures,
+    futuresDrainAmount,
+    regenAmount,
+    regenFallbackSec,
+    en,
+  }) => {
+    const timers = usePassiveRegenTimers();
+    const secSuffix = en ? 's' : 'с';
+    const displayFuturesDrainSec = hasFutures
+      ? timers.futuresDrainSecLeft > 0
+        ? timers.futuresDrainSecLeft
+        : 20
+      : 0;
+    const rawRegen = kind === 'focus' ? timers.focusRegenSecLeft : timers.stressReliefSecLeft;
+    const displayRegenSec = !isFull ? (rawRegen > 0 ? rawRegen : regenFallbackSec) : 0;
+
+    if (compact) {
+      if (displayFuturesDrainSec > 0) {
+        return (
+          <span className="text-[10px] text-rose-300 font-semibold leading-none">
+            -{futuresDrainAmount}·{displayFuturesDrainSec}
+            {secSuffix}
+          </span>
+        );
+      }
+      if (displayRegenSec > 0) {
+        return (
+          <span
+            className={`text-[10px] font-semibold leading-none ${
+              kind === 'focus' ? 'text-emerald-400/85' : 'text-sky-400/85'
+            }`}
+          >
+            +{regenAmount}·{formatCompactClock(displayRegenSec)}
+          </span>
+        );
+      }
+      return null;
+    }
+
+    const Icon = kind === 'focus' ? EnergyIcon : MentalIcon;
+    if (displayFuturesDrainSec > 0) {
+      return (
+        <>
+          <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
+            <span>-{futuresDrainAmount}</span>
+            <Icon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+          </span>
+          <span className="text-rose-300/90 font-semibold shrink-0">
+            {displayFuturesDrainSec}
+            {secSuffix}
+          </span>
+        </>
+      );
+    }
+    if (displayRegenSec > 0) {
+      return (
+        <>
+          <span
+            className={`inline-flex items-center gap-0.5 font-bold shrink-0 ${
+              kind === 'focus' ? 'text-emerald-300' : 'text-sky-300'
+            }`}
+          >
+            <span>+{regenAmount}</span>
+            <Icon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+          </span>
+          <span className="text-slate-400 font-semibold shrink-0">
+            {formatCompactClock(displayRegenSec)}
+          </span>
+        </>
+      );
+    }
+    return (
+      <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-medium">
+        {en ? 'Full' : 'Полная'}
+      </span>
+    );
+  }
+);
 
 const HeaderBarInner: React.FC<HeaderBarProps> = ({
   state,
@@ -180,8 +289,6 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
 
   const m = getStatusModifiers(state);
   const spotFeePct = (getSpotFeeRate(state) * 100).toFixed(2);
-  const mins = String(Math.floor(Math.max(0, state.daySecLeft) / 60)).padStart(2, '0');
-  const secs = String(Math.max(0, state.daySecLeft) % 60).padStart(2, '0');
   const cosmetic = getCosmeticDef(state.equippedCosmeticId);
   const syndicate = getPlayerSyndicateInfo(state);
   const netWorth = getNetWorth(state, coins);
@@ -223,12 +330,6 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
   const focusBarPct = m.maxFocus > 0 ? Math.min(100, Math.round((focusVal / m.maxFocus) * 100)) : 0;
   const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressVal / m.maxStress) * 100)) : 0;
   const passiveRates = getPassiveRecoveryConfig(state);
-  const secSuffix = en ? 's' : 'с';
-  const displayFocusRegenSec =
-    focusVal < m.maxFocus ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : passiveRates.focusRegenSec) : 0;
-  const displayStressReliefSec =
-    stressVal < m.maxStress ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : passiveRates.stressReliefSec) : 0;
-  const displayFuturesDrainSec = state.futuresPos ? (futuresDrainSecLeft > 0 ? futuresDrainSecLeft : 20) : 0;
   const activeFutDrain = getFuturesDrainByLeverage(state.futuresPos?.leverage);
 
   const focusBarClass =
@@ -408,17 +509,16 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 >
                   <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{focusVal}</span>
-                  {displayFuturesDrainSec > 0 ? (
-                    <span className="text-[10px] text-rose-300 font-semibold leading-none">
-                      -{activeFutDrain.focus}·{displayFuturesDrainSec}{secSuffix}
-                    </span>
-                  ) : (
-                    displayFocusRegenSec > 0 && (
-                      <span className="text-[10px] text-emerald-400/85 font-semibold leading-none">
-                        +{passiveRates.focusRegenAmount}·{formatCompactClock(displayFocusRegenSec)}
-                      </span>
-                    )
-                  )}
+                  <HeaderVitalTimer
+                    kind="focus"
+                    compact
+                    isFull={focusVal >= m.maxFocus}
+                    hasFutures={Boolean(state.futuresPos)}
+                    futuresDrainAmount={activeFutDrain.focus}
+                    regenAmount={passiveRates.focusRegenAmount}
+                    regenFallbackSec={passiveRates.focusRegenSec}
+                    en={en}
+                  />
                 </button>
 
                 <button
@@ -438,17 +538,16 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 >
                   <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{stressVal}</span>
-                  {displayFuturesDrainSec > 0 ? (
-                    <span className="text-[10px] text-rose-300 font-semibold leading-none">
-                      -{activeFutDrain.stress}·{displayFuturesDrainSec}{secSuffix}
-                    </span>
-                  ) : (
-                    displayStressReliefSec > 0 && (
-                      <span className="text-[10px] text-sky-400/85 font-semibold leading-none">
-                        +{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
-                      </span>
-                    )
-                  )}
+                  <HeaderVitalTimer
+                    kind="stress"
+                    compact
+                    isFull={stressVal >= m.maxStress}
+                    hasFutures={Boolean(state.futuresPos)}
+                    futuresDrainAmount={activeFutDrain.stress}
+                    regenAmount={passiveRates.stressReliefAmount}
+                    regenFallbackSec={passiveRates.stressReliefSec}
+                    en={en}
+                  />
                 </button>
               </div>
 
@@ -552,9 +651,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <strong className="text-slate-100">{state.day}</strong>
               </span>
               <span aria-hidden="true" className="shrink-0">·</span>
-              <span className="text-amber-300 font-bold font-mono-num shrink-0">
-                {mins}:{secs}
-              </span>
+              <HeaderDayClock fallbackSecLeft={state.daySecLeft} />
               <span aria-hidden="true" className="hidden sm:inline shrink-0">·</span>
               <span className="truncate text-slate-300 hidden sm:inline">
                 {activeHome.icon} {homeLabel}
@@ -637,12 +734,12 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               <Moon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${state.sleptToday ? 'text-slate-400' : 'text-amber-300'}`} />
               <span className="font-mono-num">
                 {state.sleepSecLeft > 0
-                  ? `${state.sleepSecLeft}${secSuffix}`
+                  ? `${state.sleepSecLeft}${en ? 's' : 'с'}`
                   : state.sleptToday
                     ? en
                       ? 'Done'
                       : 'Был'
-                    : `10${secSuffix}`}
+                    : `10${en ? 's' : 'с'}`}
               </span>
             </button>
 
@@ -762,31 +859,15 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-1 text-[9.5px] sm:text-[10px] leading-none font-mono-num min-h-[11px] w-full whitespace-nowrap">
-              {displayFuturesDrainSec > 0 ? (
-                <>
-                  <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
-                    <span>-{activeFutDrain.focus}</span>
-                    <EnergyIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                  </span>
-                  <span className="text-rose-300/90 font-semibold shrink-0">
-                    {displayFuturesDrainSec}{secSuffix}
-                  </span>
-                </>
-              ) : displayFocusRegenSec > 0 ? (
-                <>
-                  <span className="inline-flex items-center gap-0.5 text-emerald-300 font-bold shrink-0">
-                    <span>+{passiveRates.focusRegenAmount}</span>
-                    <EnergyIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                  </span>
-                  <span className="text-slate-400 font-semibold shrink-0">
-                    {formatCompactClock(displayFocusRegenSec)}
-                  </span>
-                </>
-              ) : (
-                <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-medium">
-                  {en ? 'Full' : 'Полная'}
-                </span>
-              )}
+              <HeaderVitalTimer
+                kind="focus"
+                isFull={focusVal >= m.maxFocus}
+                hasFutures={Boolean(state.futuresPos)}
+                futuresDrainAmount={activeFutDrain.focus}
+                regenAmount={passiveRates.focusRegenAmount}
+                regenFallbackSec={passiveRates.focusRegenSec}
+                en={en}
+              />
             </div>
           </button>
 
@@ -840,31 +921,15 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-1 text-[9.5px] sm:text-[10px] leading-none font-mono-num min-h-[11px] w-full whitespace-nowrap">
-              {displayFuturesDrainSec > 0 ? (
-                <>
-                  <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
-                    <span>-{activeFutDrain.stress}</span>
-                    <MentalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                  </span>
-                  <span className="text-rose-300/90 font-semibold shrink-0">
-                    {displayFuturesDrainSec}{secSuffix}
-                  </span>
-                </>
-              ) : displayStressReliefSec > 0 ? (
-                <>
-                  <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold shrink-0">
-                    <span>+{passiveRates.stressReliefAmount}</span>
-                    <MentalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                  </span>
-                  <span className="text-slate-400 font-semibold shrink-0">
-                    {formatCompactClock(displayStressReliefSec)}
-                  </span>
-                </>
-              ) : (
-                <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-medium">
-                  {en ? 'Full' : 'Полная'}
-                </span>
-              )}
+              <HeaderVitalTimer
+                kind="stress"
+                isFull={stressVal >= m.maxStress}
+                hasFutures={Boolean(state.futuresPos)}
+                futuresDrainAmount={activeFutDrain.stress}
+                regenAmount={passiveRates.stressReliefAmount}
+                regenFallbackSec={passiveRates.stressReliefSec}
+                en={en}
+              />
             </div>
           </button>
         </div>
@@ -1014,10 +1079,7 @@ export const HeaderBar = React.memo(HeaderBarInner, (prev, next) => {
     prev.forceExpanded !== next.forceExpanded ||
     prev.hiddenOnMobile !== next.hiddenOnMobile ||
     prev.unreadDmCount !== next.unreadDmCount ||
-    prev.starsBalance !== next.starsBalance ||
-    prev.focusRegenSecLeft !== next.focusRegenSecLeft ||
-    prev.stressReliefSecLeft !== next.stressReliefSecLeft ||
-    prev.futuresDrainSecLeft !== next.futuresDrainSecLeft
+    prev.starsBalance !== next.starsBalance
   ) {
     return false;
   }
@@ -1030,7 +1092,6 @@ export const HeaderBar = React.memo(HeaderBarInner, (prev, next) => {
     a.citySubtab !== b.citySubtab ||
     a.socialSubtab !== b.socialSubtab ||
     a.day !== b.day ||
-    a.daySecLeft !== b.daySecLeft ||
     a.sleepSecLeft !== b.sleepSecLeft ||
     a.sleptToday !== b.sleptToday ||
     Boolean(a.activeSideJob) !== Boolean(b.activeSideJob) ||

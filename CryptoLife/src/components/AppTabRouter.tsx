@@ -1,0 +1,830 @@
+import React, { Suspense } from 'react';
+import { MarketModeBar } from './MarketModeBar';
+import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
+import { I18N } from '../data/gameData';
+import type { StoryChapter } from '../data/storyData';
+import type { TourContextId } from '../data/tourData';
+import type { CoinMarketStats } from '../core/marketFeed';
+import type { CommandResult, GameCommand } from '../core/commands';
+import type {
+  ChartStyle,
+  Coin,
+  CoinId,
+  FeatureUnlockId,
+  GameState,
+  MarketTradeTab,
+  MinigameId,
+  SpotOrderMode,
+} from '../types/game';
+import { hasClan } from '../utils/gameEngine';
+import { hasSession } from '../utils/api/transport';
+import type { MinigamesSummaryResponse } from '../utils/api/minigamesSummaryApi';
+import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
+import { openExternalUrl } from '../utils/appUpdate';
+import type { PriceAlert } from '../utils/priceAlerts';
+import type { SoundKind } from '../utils/soundFx';
+import { telegram } from '../utils/telegram';
+import type { useBillingActions } from '../hooks/useBillingActions';
+import type { useGameActionHandlers } from '../hooks/useGameActionHandlers';
+import type { useSocialSync } from '../hooks/useSocialSync';
+import type { NavMenuKey } from './NavMenus';
+import type { P2PSubtab } from './P2PPanel';
+import type { ShopCategory } from './ShopPanel';
+
+// Tab panels — loaded on demand with automatic retry on transient fetch errors
+const HomePanel = lazyRetry(() =>
+  import('./HomePanel').then((m) => ({ default: m.HomePanel }))
+);
+const MarketPanel = lazyRetry(() =>
+  import('./MarketPanel').then((m) => ({ default: m.MarketPanel }))
+);
+const ListingPanel = lazyRetry(() =>
+  import('./ListingPanel').then((m) => ({ default: m.ListingPanel }))
+);
+const CopyTradePanel = lazyRetry(() =>
+  import('./CopyTradePanel').then((m) => ({ default: m.CopyTradePanel }))
+);
+const P2PPanel = lazyRetry(() =>
+  import('./P2PPanel').then((m) => ({ default: m.P2PPanel }))
+);
+const ShopPanel = lazyRetry(() =>
+  import('./ShopPanel').then((m) => ({ default: m.ShopPanel }))
+);
+const MoneyPanel = lazyRetry(() =>
+  import('./MoneyPanel').then((m) => ({ default: m.MoneyPanel }))
+);
+const JobsPanel = lazyRetry(() =>
+  import('./JobsPanel').then((m) => ({ default: m.JobsPanel }))
+);
+const DonatePanel = lazyRetry(() =>
+  import('./DonatePanel').then((m) => ({ default: m.DonatePanel }))
+);
+const ReferralPanel = lazyRetry(() =>
+  import('./ReferralPanel').then((m) => ({ default: m.ReferralPanel }))
+);
+const SocialPanel = lazyRetry(() =>
+  import('./SocialPanel').then((m) => ({ default: m.SocialPanel }))
+);
+const FriendsTab = lazyRetry(() =>
+  import('./FriendsTab').then((m) => ({ default: m.FriendsTab }))
+);
+const SeasonPassPanel = lazyRetry(() =>
+  import('./SeasonPassPanel').then((m) => ({ default: m.SeasonPassPanel }))
+);
+const ClanPanel = lazyRetry(() =>
+  import('./ClanPanel').then((m) => ({ default: m.ClanPanel }))
+);
+const MinigamesHub = lazyRetry(() =>
+  import('./MinigamesHub').then((m) => ({ default: m.MinigamesHub }))
+);
+
+const TabSkeleton: React.FC = () => (
+  <div className="min-h-[320px] rounded-2xl bg-[#0c101b] border border-slate-800/80 p-4 space-y-3 animate-pulse">
+    <div className="h-5 w-40 rounded-lg bg-slate-800/80" />
+    <div className="h-24 rounded-xl bg-slate-900/80" />
+    <div className="grid grid-cols-2 gap-2.5">
+      <div className="h-20 rounded-xl bg-slate-900/80" />
+      <div className="h-20 rounded-xl bg-slate-900/80" />
+    </div>
+  </div>
+);
+
+export interface AppTabRouterProps {
+  state: GameState;
+  coins: Coin[];
+  playerName: string;
+  stateRef: React.MutableRefObject<GameState>;
+  priceTickSeq: number;
+  marketStats: Partial<Record<CoinId, CoinMarketStats>>;
+  unlockedFeatures: Record<FeatureUnlockId, boolean>;
+  isTourSandbox: boolean;
+  storeChannel: StoreChannel;
+  communityChannelUrl: string | null;
+  p2pSubtab: P2PSubtab;
+  setP2PSubtab: React.Dispatch<React.SetStateAction<P2PSubtab>>;
+  shopJumpRequest: { category: ShopCategory; seq: number } | null;
+  setShopJumpRequest: React.Dispatch<
+    React.SetStateAction<{ category: ShopCategory; seq: number } | null>
+  >;
+  requestedSpotMode: { mode: SpotOrderMode; seq: number } | null;
+  requestedTpSl: { open: boolean; seq: number } | null;
+  requestedMarketGuide: { open: boolean; seq: number } | null;
+  priceAlerts: PriceAlert[];
+  onAddPriceAlert: (coinId: CoinId, targetPrice: number) => void;
+  onRemovePriceAlert: (alertId: string) => void;
+  activeMinigame: MinigameId;
+  setActiveMinigame: React.Dispatch<React.SetStateAction<MinigameId>>;
+  minigamesSummary: MinigamesSummaryResponse;
+  pendingMafiaCode: string | null;
+  setPendingMafiaCode: React.Dispatch<React.SetStateAction<string | null>>;
+  pendingBattleshipCode: string | null;
+  setPendingBattleshipCode: React.Dispatch<React.SetStateAction<string | null>>;
+  pendingRaceCode: string | null;
+  setPendingRaceCode: React.Dispatch<React.SetStateAction<string | null>>;
+  social: ReturnType<typeof useSocialSync>;
+  billing: ReturnType<typeof useBillingActions>;
+  actions: ReturnType<typeof useGameActionHandlers>;
+  tourContext: TourContextId | null;
+  seenAutoToursRef: React.MutableRefObject<Set<TourContextId>>;
+  launchSmartTour: (ctx: TourContextId) => void;
+  setMoreMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setOpenNavMenu: React.Dispatch<React.SetStateAction<NavMenuKey | null>>;
+  setManualStoryChapter: React.Dispatch<React.SetStateAction<StoryChapter | null>>;
+  setStoryModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  handleLockedFeature: (id: FeatureUnlockId) => void;
+  handleOpenMarketFromHome: () => void;
+  handleOpenShopCategory: (category: ShopCategory) => void;
+  handleOpenShopUpgrades: () => void;
+  handleOpenDailyWithSfx: () => void;
+  handleOpenRoadmapWithSfx: () => void;
+  handleRequestRegisterAuth: () => void;
+  handleSelectMarketCoin: (coinId: CoinId) => void;
+  handleSetChartStyle: (style: ChartStyle) => void;
+  updateAndSave: (updater: (prev: GameState) => GameState, customCoins?: Coin[], immediateSync?: boolean) => void;
+  dispatch: (cmd: GameCommand) => CommandResult;
+  triggerCelebration: () => void;
+  notify: (msg: string) => void;
+  playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
+}
+
+export const AppTabRouter: React.FC<AppTabRouterProps> = ({
+  state,
+  coins,
+  playerName,
+  stateRef,
+  priceTickSeq,
+  marketStats,
+  unlockedFeatures,
+  isTourSandbox,
+  storeChannel,
+  communityChannelUrl,
+  p2pSubtab,
+  setP2PSubtab,
+  shopJumpRequest,
+  setShopJumpRequest,
+  requestedSpotMode,
+  requestedTpSl,
+  requestedMarketGuide,
+  priceAlerts,
+  onAddPriceAlert,
+  onRemovePriceAlert,
+  activeMinigame,
+  setActiveMinigame,
+  minigamesSummary,
+  pendingMafiaCode,
+  setPendingMafiaCode,
+  pendingBattleshipCode,
+  setPendingBattleshipCode,
+  pendingRaceCode,
+  setPendingRaceCode,
+  social,
+  billing,
+  actions,
+  tourContext,
+  seenAutoToursRef,
+  launchSmartTour,
+  setMoreMenuOpen,
+  setOpenNavMenu,
+  setManualStoryChapter,
+  setStoryModalOpen,
+  handleLockedFeature,
+  handleOpenMarketFromHome,
+  handleOpenShopCategory,
+  handleOpenShopUpgrades,
+  handleOpenDailyWithSfx,
+  handleOpenRoadmapWithSfx,
+  handleRequestRegisterAuth,
+  handleSelectMarketCoin,
+  handleSetChartStyle,
+  updateAndSave,
+  dispatch,
+  triggerCelebration,
+  notify,
+  playSfx,
+}) => {
+  return (
+    <LazyErrorBoundary
+      lang={state.lang}
+      resetKey={`${state.activeTab}:${state.marketTradeTab}:${state.citySubtab}`}
+    >
+      <Suspense fallback={<TabSkeleton />}>
+        {state.activeTab === 'home' && (
+          <HomePanel
+            state={state}
+            coins={coins}
+            onGoToExchange={handleOpenMarketFromHome}
+            onOpenShopCategory={handleOpenShopCategory}
+            onOpenStoryDiary={() => {
+              playSfx('nav');
+              void import('../data/storyData').then(({ getNextUnseenStoryChapter }) => {
+                setManualStoryChapter(getNextUnseenStoryChapter(state));
+                setStoryModalOpen(true);
+              });
+            }}
+            onOpenDaily={handleOpenDailyWithSfx}
+            onOpenRoadmap={handleOpenRoadmapWithSfx}
+            onNavigateRoadmap={(tab, citySubtab, socialSubtab, extra) => {
+              if (extra?.shopCategory) {
+                setShopJumpRequest((prev) => ({
+                  category: extra.shopCategory!,
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+              }
+              if (tab === 'market' && extra?.marketTab && extra.marketTab !== 'spot') {
+                const sub = extra.marketTab;
+                if (sub === 'p2p' && !unlockedFeatures.p2p) {
+                  handleLockedFeature('p2p');
+                  return;
+                }
+                if (sub === 'futures' && !unlockedFeatures.futures) {
+                  handleLockedFeature('futures');
+                  return;
+                }
+                if (sub === 'options' && !unlockedFeatures.options) {
+                  handleLockedFeature('options');
+                  return;
+                }
+                if (sub === 'listing' && !unlockedFeatures.listing) {
+                  handleLockedFeature('listing');
+                  return;
+                }
+                if (sub === 'copy' && !unlockedFeatures.copy) {
+                  handleLockedFeature('copy');
+                  return;
+                }
+                playSfx('nav');
+                setMoreMenuOpen(false);
+                setOpenNavMenu(null);
+                updateAndSave((s) => ({
+                  ...s,
+                  activeTab: 'market',
+                  marketTradeTab: sub,
+                }));
+                return;
+              }
+              actions.handleSwitchTab(tab, citySubtab, socialSubtab);
+              if (tab === 'market' && extra?.marketTab === 'spot') {
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+              }
+            }}
+            showRewardedAdCta={social.sessionReady && isRewardedAdsEnabled(storeChannel)}
+            adsRemaining={Math.max(0, billing.dailyAdsLimit - billing.dailyAdsUsed)}
+            adCooldownSec={billing.adCooldownSec}
+            adBusy={billing.adBusy}
+            onWatchRewardedAd={billing.handleWatchRewardedAd}
+            sessionReady={social.sessionReady}
+            isTelegram={telegram.isActive()}
+            onRequestAuth={handleRequestRegisterAuth}
+          />
+        )}
+
+        {state.activeTab === 'market' && (() => {
+          const showUnifiedMarketBar =
+            unlockedFeatures.futures ||
+            unlockedFeatures.options ||
+            unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy;
+          const effectiveSpotActive =
+            state.marketTradeTab === 'spot' ||
+            (!['futures', 'options', 'p2p', 'listing', 'copy'].includes(state.marketTradeTab));
+          return (
+            <div className="space-y-1.5 sm:space-y-2">
+              {showUnifiedMarketBar && (
+                <MarketModeBar
+                  lang={state.lang}
+                  items={[
+                    {
+                      key: 'spot',
+                      active: effectiveSpotActive,
+                      unlocked: true,
+                      icon: '📈',
+                      label: state.lang === 'en' ? 'Spot' : 'Спот',
+                      dot: false,
+                      activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
+                      onClick: () => {
+                        if (!effectiveSpotActive) {
+                          playSfx('nav');
+                          updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                        }
+                      },
+                    },
+                    {
+                      key: 'futures',
+                      active: state.marketTradeTab === 'futures' && unlockedFeatures.futures,
+                      unlocked: unlockedFeatures.futures,
+                      icon: '⚡',
+                      label: state.lang === 'en' ? 'Futures' : 'Фьючерсы',
+                      dot: Boolean(state.futuresPos),
+                      activeCls: 'bg-indigo-500 text-white shadow-sm shadow-indigo-500/30',
+                      onClick: () => {
+                        if (!unlockedFeatures.futures) {
+                          handleLockedFeature('futures');
+                          return;
+                        }
+                        if (state.marketTradeTab !== 'futures') playSfx('nav');
+                        updateAndSave((s) => ({ ...s, marketTradeTab: 'futures' }));
+                      },
+                    },
+                    {
+                      key: 'options',
+                      active: state.marketTradeTab === 'options' && unlockedFeatures.options,
+                      unlocked: unlockedFeatures.options,
+                      icon: '⏱️',
+                      label: state.lang === 'en' ? 'Options' : 'Опционы',
+                      dot: Boolean(state.activeOption),
+                      activeCls: 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-500/25',
+                      onClick: () => {
+                        if (!unlockedFeatures.options) {
+                          handleLockedFeature('options');
+                          return;
+                        }
+                        if (state.marketTradeTab !== 'options') playSfx('nav');
+                        updateAndSave((s) => ({ ...s, marketTradeTab: 'options' }));
+                      },
+                    },
+                    {
+                      key: 'p2p',
+                      active: state.marketTradeTab === 'p2p' && unlockedFeatures.p2p,
+                      unlocked: unlockedFeatures.p2p,
+                      icon: '🤝',
+                      label: 'P2P',
+                      dot: unlockedFeatures.p2p && state.userP2pOrders.length > 0,
+                      activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
+                      onClick: () => {
+                        if (!unlockedFeatures.p2p) {
+                          handleLockedFeature('p2p');
+                          return;
+                        }
+                        if (state.marketTradeTab !== 'p2p') playSfx('nav');
+                        updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
+                      },
+                    },
+                    {
+                      key: 'listing',
+                      active: state.marketTradeTab === 'listing' && unlockedFeatures.listing,
+                      unlocked: unlockedFeatures.listing,
+                      icon: '🚀',
+                      label: state.lang === 'en' ? 'Listing' : 'Листинг',
+                      dot: Boolean(state.activeListing),
+                      activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
+                      onClick: () => {
+                        if (!unlockedFeatures.listing) {
+                          handleLockedFeature('listing');
+                          return;
+                        }
+                        if (state.marketTradeTab !== 'listing') playSfx('nav');
+                        updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
+                      },
+                    },
+                    {
+                      key: 'copy',
+                      active: state.marketTradeTab === 'copy' && unlockedFeatures.copy,
+                      unlocked: unlockedFeatures.copy,
+                      icon: '🤖',
+                      label: state.lang === 'en' ? 'Copy Trade' : 'Копитрейд',
+                      dot: Boolean(state.activeCopy),
+                      activeCls: 'bg-sky-400 text-slate-950 shadow-sm shadow-sky-500/25',
+                      onClick: () => {
+                        if (!unlockedFeatures.copy) {
+                          handleLockedFeature('copy');
+                          return;
+                        }
+                        if (state.marketTradeTab !== 'copy') playSfx('nav');
+                        updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
+                      },
+                    },
+                  ]}
+                />
+              )}
+
+              {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
+                <P2PPanel
+                  state={state}
+                  coins={coins}
+                  sessionReady={social.sessionReady}
+                  subtab={p2pSubtab}
+                  onSetSubtab={(sub) => {
+                    playSfx('nav');
+                    setP2PSubtab(sub);
+                  }}
+                  onApplyServerDelta={actions.handleApplyP2PServerDelta}
+                  onUpdateTrust={actions.handleUpdateP2PTrust}
+                  notify={notify}
+                  playSfx={playSfx}
+                />
+              ) : state.marketTradeTab === 'listing' && unlockedFeatures.listing ? (
+                <ListingPanel
+                  state={state}
+                  coins={coins}
+                  onSetStake={actions.handleSetListingStake}
+                  onEnterListing={actions.handleEnterListing}
+                  onSellListing={actions.handleSellListing}
+                />
+              ) : state.marketTradeTab === 'copy' && unlockedFeatures.copy ? (
+                <CopyTradePanel
+                  state={state}
+                  coins={coins}
+                  liveTop={social.liveTop}
+                  liveCopyTraders={social.liveCopyTraders}
+                  onSetStake={actions.handleSetCopyStake}
+                  onSetStopLoss={actions.handleSetCopyStopLoss}
+                  onStartCopy={actions.handleStartCopyTrade}
+                  onStopCopy={actions.handleStopCopyTrade}
+                  onInspectPlayer={social.handleInspectPlayer}
+                  onOpenTop={() => actions.handleSwitchTab('social', undefined, 'top')}
+                />
+              ) : (
+                <MarketPanel
+                  state={state}
+                  coins={coins}
+                  priceTickSeq={priceTickSeq}
+                  marketStats={marketStats}
+                  futuresUnlocked={unlockedFeatures.futures}
+                  limitOrdersUnlocked={unlockedFeatures.limit_orders}
+                  optionsUnlocked={unlockedFeatures.options}
+                  hideInnerModeTabs={showUnifiedMarketBar}
+                  onLockedFeature={handleLockedFeature}
+                  onSelectCoin={handleSelectMarketCoin}
+                  onSetMarketTab={(tab: MarketTradeTab) => {
+                    if (tab === 'futures' && !unlockedFeatures.futures) {
+                      handleLockedFeature('futures');
+                      return;
+                    }
+                    if (tab === 'options' && !unlockedFeatures.options) {
+                      handleLockedFeature('options');
+                      return;
+                    }
+                    if (tab === 'listing' && !unlockedFeatures.listing) {
+                      handleLockedFeature('listing');
+                      return;
+                    }
+                    if (tab === 'copy' && !unlockedFeatures.copy) {
+                      handleLockedFeature('copy');
+                      return;
+                    }
+                    if (tab === 'p2p' && !unlockedFeatures.p2p) {
+                      handleLockedFeature('p2p');
+                      return;
+                    }
+                    playSfx('nav');
+                    updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
+                  }}
+                  onSetChartStyle={handleSetChartStyle}
+                  onAnalyzeNews={actions.handleAnalyzeNews}
+                  onOpenFutures={actions.handleOpenFutures}
+                  onUpdateFuturesTpSl={actions.handleUpdateFuturesTpSl}
+                  onCloseFutures={actions.handleCloseFutures}
+                  onSetLeverage={actions.handleSetLeverage}
+                  onSpotTrade={actions.handleSpotTrade}
+                  onSetSpotProtection={actions.handleSetSpotProtection}
+                  onStartTradingChallenge={actions.handleStartTradingChallenge}
+                  onClaimTradingChallenge={actions.handleClaimTradingChallenge}
+                  onOpenShopUpgrades={handleOpenShopUpgrades}
+                  onCreateLimitOrder={actions.handleCreateLimitOrder}
+                  onCancelLimitOrder={actions.handleCancelLimitOrder}
+                  onOpenOption={actions.handleOpenOption}
+                  onSetOptionStake={actions.handleSetOptionStake}
+                  onSetOptionDuration={actions.handleSetOptionDuration}
+                  onShareTrade={actions.handleShareTrade}
+                  hasClan={hasClan(state)}
+                  requestedSpotMode={requestedSpotMode}
+                  requestedTpSl={requestedTpSl}
+                  requestedMarketGuide={requestedMarketGuide}
+                  tourSandboxActive={isTourSandbox}
+                  priceAlerts={priceAlerts}
+                  onAddPriceAlert={onAddPriceAlert}
+                  onRemovePriceAlert={onRemovePriceAlert}
+                  playSfx={playSfx}
+                  onSpotOrderModeChange={(mode) => {
+                    if (
+                      mode === 'limit' &&
+                      stateRef.current.tutorialDone &&
+                      !seenAutoToursRef.current.has('market:limit') &&
+                      !tourContext
+                    ) {
+                      window.setTimeout(() => launchSmartTour('market:limit'), 140);
+                    }
+                  }}
+                />
+              )}
+            </div>
+          );
+        })()}
+
+        {state.activeTab === 'city' && (
+          <div className="space-y-2 sm:space-y-2.5">
+            <div className="grid grid-cols-3 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
+              {([
+                {
+                  key: 'shop' as const,
+                  active: state.citySubtab === 'shop',
+                  unlocked: true,
+                  icon: '🛒',
+                  label: state.lang === 'en' ? 'Shop' : 'Магазин',
+                  onClick: () => actions.handleSwitchTab('city', 'shop'),
+                },
+                {
+                  key: 'money' as const,
+                  active: state.citySubtab === 'money',
+                  unlocked: unlockedFeatures.bank,
+                  icon: '🏦',
+                  label: state.lang === 'en' ? 'Bank' : 'Банк',
+                  onClick: () => actions.handleSwitchTab('city', 'money'),
+                },
+                {
+                  key: 'jobs' as const,
+                  active: state.citySubtab === 'jobs',
+                  unlocked: true,
+                  icon: '🧹',
+                  label: state.lang === 'en' ? 'Side Jobs' : 'Подработки',
+                  onClick: () => actions.handleSwitchTab('city', 'jobs'),
+                },
+              ]).map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={m.onClick}
+                  className={`relative min-h-[42px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-extrabold leading-tight transition ${
+                    !m.unlocked
+                      ? 'text-slate-500 hover:text-slate-300'
+                      : m.active
+                        ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20'
+                        : 'text-slate-300 hover:bg-slate-900/70'
+                  }`}
+                >
+                  <span className="text-sm sm:text-xs leading-none shrink-0">{m.icon}</span>
+                  <span className="text-center whitespace-nowrap">{m.label}</span>
+                  {!m.unlocked && (
+                    <span className="absolute top-1 right-1.5 sm:static text-[9px] sm:text-[10px] leading-none">
+                      🔒
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {state.citySubtab === 'shop' ? (
+              <ShopPanel
+                state={state}
+                requestedCategory={shopJumpRequest}
+                onBuyConsumable={actions.handleBuyConsumable}
+                onBuyUpgrade={actions.handleBuyUpgrade}
+                onBuyHousing={actions.handleBuyHousing}
+                onBuyCar={actions.handleBuyCar}
+                onBuyClothing={actions.handleBuyClothing}
+                onEquipClothing={actions.handleEquipClothing}
+                playSfx={playSfx}
+              />
+            ) : state.citySubtab === 'jobs' ? (
+              <JobsPanel
+                state={state}
+                coins={coins}
+                tourSandboxActive={isTourSandbox}
+                onSideJob={actions.handleSideJob}
+                onGoToExchange={handleOpenMarketFromHome}
+              />
+            ) : (
+              <MoneyPanel
+                state={state}
+                tourSandboxActive={isTourSandbox}
+                onBorrow={actions.handleBorrow}
+                onRepay={actions.handleRepay}
+                onBuyPrestige={(id) => dispatch({ type: 'buyPrestige', id })}
+              />
+            )}
+          </div>
+        )}
+
+        {state.activeTab === 'donate' && (
+          <DonatePanel
+            state={state}
+            playerName={playerName}
+            busySkuId={billing.busyDonateSkuId}
+            storeChannel={storeChannel}
+            starsBalance={billing.starsWalletBalance}
+            dailyAdsUsed={billing.dailyAdsUsed}
+            dailyAdsLimit={billing.dailyAdsLimit}
+            adCooldownSec={billing.adCooldownSec}
+            adCountdownSec={billing.adCountdownSec}
+            adBusy={billing.adBusy}
+            promoBusy={billing.promoBusy}
+            rubPaymentsEnabled={billing.rubPaymentsEnabled}
+            pendingYookassaPayment={billing.pendingYookassaPayment}
+            checkingPendingPayment={billing.checkingPendingPayment}
+            sessionReady={social.sessionReady}
+            communityUrl={communityChannelUrl ?? undefined}
+            onRequestAuth={handleRequestRegisterAuth}
+            onOpenCommunity={
+              communityChannelUrl
+                ? () => void openExternalUrl(communityChannelUrl)
+                : undefined
+            }
+            onWatchRewardedAd={billing.handleWatchRewardedAd}
+            onOpenTopUp={
+              storeChannel === 'google_play'
+                ? undefined
+                : (forSku) => billing.setStarsTopUpState({ open: true, forSku: forSku ?? null })
+            }
+            onRecheckPendingPayment={billing.handleRecheckPendingPayment}
+            onDismissPendingPayment={billing.handleDismissPendingPayment}
+            onRedeemPromo={billing.handleRedeemPromoCode}
+            onBuySku={billing.handleBuyDonateSku}
+            onEquipCosmetic={actions.handleEquipCosmetic}
+            onEquipMessageFrame={actions.handleEquipMessageFrame}
+            onEquipAvatar={actions.handleSelectAvatar}
+          />
+        )}
+
+        {state.activeTab === 'referral' && (
+          <ReferralPanel
+            state={state}
+            coins={coins}
+            onBindReferralCode={actions.handleBindReferralCode}
+            onClaimInviteeBonus={actions.handleClaimInviteeBonus}
+            onClaimInviterReward={actions.handleClaimInviterReward}
+            onClaimReferralMilestone={actions.handleClaimReferralMilestone}
+            onCopyReferralLink={actions.handleCopyReferralLink}
+            onShareReferralLink={actions.handleShareReferralLink}
+            onInspectPlayer={social.handleInspectPlayer}
+          />
+        )}
+
+        {state.activeTab === 'friends' && (
+          <FriendsTab
+            lang={state.lang}
+            hasOnlineSession={social.sessionReady}
+            friends={social.friends}
+            incoming={social.incomingFriendRequests}
+            outgoing={social.outgoingFriendRequests}
+            loading={social.friendsLoading}
+            onRefresh={() => void social.refreshFriends(true)}
+            onSendRequest={social.handleSendFriendRequest}
+            onRespondRequest={social.handleRespondFriendRequest}
+            onRemoveFriend={social.handleRemoveFriend}
+            onMessageFriend={social.handleOpenDmWithPeer}
+            onInspectPlayer={social.handleInspectPlayer}
+          />
+        )}
+
+        {state.activeTab === 'social' && (
+          <SocialPanel
+            state={state}
+            coins={coins}
+            playerName={playerName}
+            liveTop={social.liveTop}
+            liveTopMeta={social.liveTopMeta}
+            liveAllTimeTop={social.liveAllTimeTop}
+            liveAllTimeTopMeta={social.liveAllTimeTopMeta}
+            liveClans={social.liveClans}
+            loadingLiveTop={hasSession() && social.liveTop === null}
+            onSetSubtab={(sub) => {
+              playSfx('nav');
+              updateAndSave((s) => ({ ...s, socialSubtab: sub }));
+            }}
+            onEquipCosmetic={actions.handleEquipCosmetic}
+            onEquipMessageFrame={actions.handleEquipMessageFrame}
+            onInspectPlayer={social.handleInspectPlayer}
+            onOpenSeasonPass={() => actions.handleSwitchTab('pass')}
+          />
+        )}
+
+        {state.activeTab === 'pass' && (
+          <SeasonPassPanel
+            state={state}
+            coins={coins}
+            onClaimTier={actions.handleClaimSeasonPassTier}
+            onClaimAll={actions.handleClaimAllSeasonPass}
+            onBuyPro={actions.handleBuySeasonPassPro}
+            onOpenSeasonTab={() => actions.handleSwitchTab('social', undefined, 'season')}
+            busy={billing.busyDonateSkuId === 'sku_season_pass'}
+          />
+        )}
+
+        {state.activeTab === 'clans' && (
+          <ClanPanel
+            state={state}
+            coins={coins}
+            playerName={playerName}
+            clanView={state.clanSubtab || (hasClan(state) ? 'hq' : 'browse')}
+            onSetClanView={(view) => {
+              playSfx('nav');
+              updateAndSave((s) => ({ ...s, clanSubtab: view }));
+            }}
+            liveClans={social.liveClans}
+            liveRoster={social.liveClanRoster}
+            clanCapacityInfo={social.clanCapacityInfo}
+            weeklyContracts={social.clanWeeklyContracts}
+            clanInvites={social.clanInvites}
+            creatingClan={social.creatingClan}
+            joiningTag={social.joiningClanTag}
+            onJoinSyndicate={social.handleJoinSyndicate}
+            onLeaveSyndicate={social.handleLeaveSyndicate}
+            onDisbandClan={social.handleDisbandClan}
+            onCreateSyndicate={social.handleCreateCustomSyndicate}
+            onContributeClan={social.handleContributeClan}
+            onClaimWeeklyContract={social.handleClaimClanContract}
+            onBuyClanUpgrade={social.handleBuyClanUpgrade}
+            onResetClanResearch={social.handleResetClanResearch}
+            onOpenClanChat={social.handleOpenClanChat}
+            onJumpToWhale={actions.handleJumpToWhale}
+            onInspectPlayer={social.handleInspectPlayer}
+            onRespondClanInvite={social.handleRespondClanInvite}
+            onUpdateClanMotto={social.handleUpdateClanMotto}
+            onUpdateClanAnnouncement={social.handleUpdateClanAnnouncement}
+            onSendGlobalClanRecruitment={social.handleSendGlobalClanRecruitment}
+            onKickClanMember={social.handleKickClanMember}
+            onSetClanMemberRole={social.handleSetClanMemberRole}
+            onTransferClanLeader={social.handleTransferClanLeader}
+            onUpdateClanRoleNames={social.handleUpdateClanRoleNames}
+          />
+        )}
+
+        {state.activeTab === 'minigames' && (
+          <MinigamesHub
+            state={state}
+            activeGame={activeMinigame}
+            hasOnlineSession={social.sessionReady}
+            hasClan={hasClan(state)}
+            waitingMafiaCount={minigamesSummary.waitingMafia}
+            waitingBattleshipCount={minigamesSummary.waitingBattleship}
+            waitingRaceCount={minigamesSummary.waitingRace}
+            pendingMafiaCode={pendingMafiaCode}
+            pendingBattleshipCode={pendingBattleshipCode}
+            pendingRaceCode={pendingRaceCode}
+            friends={social.friends}
+            onRefreshFriends={() => void social.refreshFriends(false)}
+            onSelectGame={setActiveMinigame}
+            onClearPendingMafiaCode={() => setPendingMafiaCode(null)}
+            onClearPendingBattleshipCode={() => setPendingBattleshipCode(null)}
+            onClearPendingRaceCode={() => setPendingRaceCode(null)}
+            onSyncRaceEconomy={(eco) => {
+              updateAndSave((s) => {
+                const curRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
+                const revUp = eco.adminRevision > curRev;
+                const revDelta = revUp ? Math.max(0, Math.floor(eco.adminRevision) - curRev) : 0;
+                const alignedSaveSeq = Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
+                const statsChanged =
+                  (s.stats.raceMmr ?? 1000) !== eco.mmr ||
+                  (s.stats.raceWins ?? 0) !== eco.wins ||
+                  (s.stats.racePodiums ?? 0) !== eco.podiums ||
+                  (s.stats.raceGames ?? 0) !== eco.games;
+                if (!revUp && !statsChanged) return s;
+                return {
+                  ...s,
+                  balance: revUp ? eco.balance : s.balance,
+                  adminRevision: revUp ? eco.adminRevision : s.adminRevision,
+                  saveSeq: alignedSaveSeq,
+                  stats: {
+                    ...s.stats,
+                    raceMmr: eco.mmr,
+                    raceWins: eco.wins,
+                    racePodiums: eco.podiums,
+                    raceGames: eco.games,
+                  },
+                };
+              });
+            }}
+            onSyncCashEconomy={(eco) => {
+              updateAndSave((s) => {
+                const curRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
+                if (eco.adminRevision <= curRev && eco.balance === s.balance) return s;
+                const revUp = eco.adminRevision > curRev;
+                const revDelta = revUp ? Math.max(0, Math.floor(eco.adminRevision) - curRev) : 0;
+                const alignedSaveSeq = Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
+                return {
+                  ...s,
+                  balance: eco.balance,
+                  adminRevision: revUp ? eco.adminRevision : s.adminRevision,
+                  saveSeq: alignedSaveSeq,
+                };
+              });
+            }}
+            onRecordMinigameResult={(game, won) => {
+              const prevRewards = stateRef.current.stats.minigameStreakRewards || 0;
+              const res = dispatch({
+                type: 'recordMinigameResult',
+                game,
+                won,
+                nowMs: Date.now(),
+              });
+              if (
+                res.ok &&
+                (res.state.stats.minigameStreakRewards || 0) > prevRewards
+              ) {
+                triggerCelebration();
+              }
+            }}
+            onPostChatInvite={(channel, text) => {
+              social.handleSendChat(text, channel);
+            }}
+            onShareInvite={async (text) => {
+              const res = await telegram.shareResult(text);
+              if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
+            }}
+            notify={notify}
+            playSfx={playSfx}
+          />
+        )}
+      </Suspense>
+    </LazyErrorBoundary>
+  );
+};

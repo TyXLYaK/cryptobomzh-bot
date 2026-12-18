@@ -185,21 +185,30 @@ export function useSimulationLoop({
       coinsRef.current = nextCoins;
 
       const prevS = stateRef.current;
-      // Performance: when inside Minigames with no active market positions/limits, update React coin state every 4th tick
-      const canThrottleCoinsRender =
-        prevS.activeTab === 'minigames' &&
-        !prevS.futuresPos &&
-        !prevS.activeOption &&
-        prevS.spotLimitOrders.length === 0 &&
-        Object.keys(prevS.spotProtections || {}).length === 0;
-      if (!canThrottleCoinsRender || tickSeq % 4 === 0) {
+      // Performance: only push 800ms React coin re-renders when prices are visibly displayed on screen
+      // (Home/Market/P2P, or while Futures/Options/Limits/Protections are live). On Shop, Clans, Social,
+      // Minigames, Donate, Pass, etc. we keep coinsRef 100% live and throttle React updates dramatically.
+      const showsLivePrices =
+        prevS.activeTab === 'home' ||
+        prevS.activeTab === 'market' ||
+        Boolean(prevS.futuresPos) ||
+        Boolean(prevS.activeOption) ||
+        prevS.spotLimitOrders.length > 0 ||
+        Object.keys(prevS.spotProtections || {}).length > 0;
+      if (showsLivePrices) {
         setCoins(nextCoins);
+      } else {
+        const hasHeldCoins = Object.values(prevS.holdings || {}).some((q) => (Number(q) || 0) > 0);
+        if (hasHeldCoins && tickSeq % 6 === 0) {
+          setCoins(nextCoins);
+        }
       }
 
       if (prevS.gameOverReason) return;
 
       let s: GameState = prevS;
       let shouldPersistNow = false;
+      let visibleChange = false;
       const curMaxStress = getMaxStress(s, tickNowMs);
 
       // Sync global synchronized news from server when available
@@ -221,6 +230,9 @@ export function useSimulationLoop({
               },
               ...s.newsHistory,
             ].slice(0, 10);
+          }
+          if (slotChanged || safeIdx !== s.newsIndex) {
+            visibleChange = true;
           }
           s = {
             ...s,
@@ -656,7 +668,12 @@ export function useSimulationLoop({
       const peakUpdated = nw > s.peakNetWorth;
       const effectiveRngCursor = Math.max(rngCursor, localRngCursorRef.current);
       localRngCursorRef.current = effectiveRngCursor;
-      const visibleStateChanged = s !== prevS || peakUpdated || shouldPersistNow;
+      const visibleStateChanged =
+        visibleChange ||
+        peakUpdated ||
+        shouldPersistNow ||
+        s.spotProtections !== prevS.spotProtections ||
+        s.tradingChallenge !== prevS.tradingChallenge;
       s = peakUpdated
         ? { ...s, rngCounter: effectiveRngCursor, peakNetWorth: nw }
         : { ...s, rngCounter: effectiveRngCursor };
@@ -675,7 +692,7 @@ export function useSimulationLoop({
         s = persist(s, nextCoins, true);
       }
       stateRef.current = s;
-      syncClockMs(tickNowMs, s.newsSecLeft);
+      syncClockMs(tickNowMs, s.newsSecLeft, s.daySecLeft, passiveSecLeftRef.current);
       if (visibleStateChanged) {
         setState(s);
       }
@@ -1457,12 +1474,38 @@ export function useSimulationLoop({
         notify(I18N[s.lang].seasonRolloverMsg);
       }
 
+      const clockVisibleChange =
+        shouldPersistNow ||
+        s.newsIndex !== prevS.newsIndex ||
+        s.day !== prevS.day ||
+        s.balance !== prevS.balance ||
+        s.debt !== prevS.debt ||
+        s.focus !== prevS.focus ||
+        s.stress !== prevS.stress ||
+        s.sleepSecLeft !== prevS.sleepSecLeft ||
+        s.activeSideJob !== prevS.activeSideJob ||
+        s.activeStreetEvent !== prevS.activeStreetEvent ||
+        s.activeListing !== prevS.activeListing ||
+        s.activeCopy !== prevS.activeCopy ||
+        s.userP2pOrders !== prevS.userP2pOrders ||
+        s.dailyQuestDate !== prevS.dailyQuestDate ||
+        s.weeklyQuestKey !== prevS.weeklyQuestKey ||
+        s.peakNetWorth !== prevS.peakNetWorth ||
+        s.gameOverReason !== prevS.gameOverReason ||
+        s.activeSeasonNumber !== prevS.activeSeasonNumber ||
+        s.seasonMedals !== prevS.seasonMedals ||
+        s.unlockedAvatars !== prevS.unlockedAvatars ||
+        s.unlockedCosmetics !== prevS.unlockedCosmetics ||
+        s.seasonBonusPoints !== prevS.seasonBonusPoints;
+
       if (shouldPersistNow || s.daySecLeft % 5 === 0 || s.gameOverReason) {
         s = persist(s, nextCoins, shouldPersistNow || Boolean(s.gameOverReason));
       }
       stateRef.current = s;
-      syncClockMs(tickNowMs, s.newsSecLeft);
-      setState(s);
+      syncClockMs(tickNowMs, s.newsSecLeft, s.daySecLeft, passiveSecLeftRef.current);
+      if (clockVisibleChange) {
+        setState(s);
+      }
     }, 1000);
 
     return () => window.clearInterval(id);

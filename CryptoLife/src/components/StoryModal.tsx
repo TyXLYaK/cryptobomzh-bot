@@ -12,7 +12,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { getStorySceneArt } from '../data/stageArt';
+import { getStorySceneArt } from '../data/storySceneArt';
 import {
   getUnlockedStoryChapters,
   isStoryChapterUnlocked,

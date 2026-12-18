@@ -224,7 +224,7 @@ function buildShotMap(shots: BattleshipShot[]): Map<string, BattleshipShot['kind
   return m;
 }
 
-export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
+const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   state,
   hasOnlineSession,
   hasClan,
@@ -2838,3 +2838,12 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     </div>
   );
 };
+
+export const BattleshipPanel = React.memo(BattleshipPanelInner, (prev, next) => (
+  prev.state.lang === next.state.lang &&
+  prev.state.balance === next.state.balance &&
+  prev.hasOnlineSession === next.hasOnlineSession &&
+  prev.hasClan === next.hasClan &&
+  prev.pendingRoomCode === next.pendingRoomCode &&
+  prev.friends === next.friends
+));

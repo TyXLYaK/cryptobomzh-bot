@@ -199,7 +199,7 @@ function phaseLabel(phase: MafiaPhase, roundNum: number, isEn: boolean): { text:
   }
 }
 
-export const MafiaPanel: React.FC<MafiaPanelProps> = ({
+const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   state,
   hasOnlineSession,
   hasClan,
@@ -2543,3 +2543,12 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     </div>
   );
 };
+
+export const MafiaPanel = React.memo(MafiaPanelInner, (prev, next) => (
+  prev.state.lang === next.state.lang &&
+  prev.state.balance === next.state.balance &&
+  prev.hasOnlineSession === next.hasOnlineSession &&
+  prev.hasClan === next.hasClan &&
+  prev.pendingRoomCode === next.pendingRoomCode &&
+  prev.friends === next.friends
+));

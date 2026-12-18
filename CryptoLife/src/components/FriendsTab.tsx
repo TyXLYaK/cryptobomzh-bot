@@ -43,7 +43,7 @@ interface FriendsTabProps {
   }) => void;
 }
 
-export const FriendsTab: React.FC<FriendsTabProps> = ({
+const FriendsTabInner: React.FC<FriendsTabProps> = ({
   lang,
   hasOnlineSession,
   friends,
@@ -506,3 +506,13 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
     </div>
   );
 };
+
+export const FriendsTab = React.memo(FriendsTabInner, (prev, next) => (
+  prev.lang === next.lang &&
+  prev.hasOnlineSession === next.hasOnlineSession &&
+  prev.loading === next.loading &&
+  prev.friends === next.friends &&
+  prev.incoming === next.incoming &&
+  prev.outgoing === next.outgoing
+));
+

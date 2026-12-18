@@ -203,7 +203,7 @@ function mapP2PError(error: string | undefined, lang: 'ru' | 'en', extra?: P2PMu
   }
 }
 
-export const P2PPanel: React.FC<P2PPanelProps> = ({
+const P2PPanelInner: React.FC<P2PPanelProps> = ({
   state,
   coins,
   nowMs: propNowMs,
@@ -2111,3 +2111,29 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     </div>
   );
 };
+
+export const P2PPanel = React.memo(P2PPanelInner, (prev, next) => {
+  if (
+    prev.sessionReady !== next.sessionReady ||
+    prev.subtab !== next.subtab ||
+    prev.coins !== next.coins
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  return (
+    a.lang === b.lang &&
+    a.balance === b.balance &&
+    a.holdings === b.holdings &&
+    a.focus === b.focus &&
+    a.stress === b.stress &&
+    a.day === b.day &&
+    a.housingId === b.housingId &&
+    a.p2pTrust === b.p2pTrust &&
+    a.userP2pOrders === b.userP2pOrders &&
+    a.p2pActivityLog === b.p2pActivityLog &&
+    a.dailyStats === b.dailyStats &&
+    a.donate === b.donate
+  );
+});

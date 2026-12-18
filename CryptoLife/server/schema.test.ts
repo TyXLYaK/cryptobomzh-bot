@@ -215,6 +215,8 @@ const readAllApiSources = () =>
 const readAllAppSources = () =>
   readCombinedFiles([
     '../src/App.tsx',
+    '../src/components/AppTabRouter.tsx',
+    '../src/components/AppModalsLayer.tsx',
     '../src/hooks/useBillingActions.ts',
     '../src/hooks/useGameActionHandlers.ts',
     '../src/hooks/useModerationAndAccount.ts',
@@ -1759,8 +1761,87 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(settingsRegSrc.includes('CrossServerTransferInfo')).toBe(true);
     expect(appSrc.includes('handleTransferFromPeerServer')).toBe(true);
   });
+
+  test('Tech Debt #3: App decomposition, lazy AppModalsLayer, clockStore 1s timer isolation, memoized panels, storySceneArt split, and RuStore default RU routing', async () => {
+    const [
+      appSrc,
+      tabRouterSrc,
+      modalsLayerSrc,
+      clockSrc,
+      headerSrc,
+      simLoopSrc,
+      stageArtSrc,
+      storySceneArtSrc,
+      transportSrc,
+      viteSrc,
+      clanSrc,
+      p2pSrc,
+      socialSrc,
+      jobsSrc,
+      moneySrc,
+      friendsSrc,
+      refSrc,
+      passSrc,
+      raceSrc,
+      mafiaSrc,
+      bsSrc,
+    ] = await Promise.all([
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/AppTabRouter.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/AppModalsLayer.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/clockStore.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/hooks/useSimulationLoop.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/data/stageArt.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/data/storySceneArt.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api/transport.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../vite.config.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/ClanPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/P2PPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/JobsPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/MoneyPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/FriendsTab.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/ReferralPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/MafiaPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/BattleshipPanel.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    // 1. App.tsx decomposed into AppTabRouter + lazy-mounted AppModalsLayer
+    expect(appSrc.split('\n').length).toBeLessThan(3200);
+    expect(appSrc.includes("import { AppTabRouter } from './components/AppTabRouter'")).toBe(true);
+    expect(appSrc.includes("import('./components/AppModalsLayer')")).toBe(true);
+    expect(tabRouterSrc.includes('export const AppTabRouter')).toBe(true);
+    expect(modalsLayerSrc.includes('export const AppModalsLayer')).toBe(true);
+
+    // 2. 1s clock & passive timers isolated via clockStore + conditional setState/setCoins throttling
+    expect(clockSrc.includes('export function useDaySecLeft')).toBe(true);
+    expect(clockSrc.includes('export function usePassiveRegenTimers')).toBe(true);
+    expect(headerSrc.includes('useDaySecLeft')).toBe(true);
+    expect(headerSrc.includes('usePassiveRegenTimers')).toBe(true);
+    expect(simLoopSrc.includes('clockVisibleChange')).toBe(true);
+    expect(simLoopSrc.includes('visibleStateChanged')).toBe(true);
+
+    // 3. Story-only artwork split out of stageArt.ts into storySceneArt.ts
+    expect(stageArtSrc.includes('STORY_CHAPTER_ART')).toBe(false);
+    expect(storySceneArtSrc.includes('export const STORY_CHAPTER_ART')).toBe(true);
+    expect(storySceneArtSrc.includes('export function getStorySceneArt')).toBe(true);
+
+    // 4. RuStore default RU routing
+    expect(transportSrc.includes("storeChannelEnv === 'rustore'")).toBe(true);
+
+    // 5. Vite code splitting isolates game-data, story-data, tour-data, game-core, api-client
+    expect(viteSrc.includes("name: 'game-data'")).toBe(true);
+    expect(viteSrc.includes("name: 'story-data'")).toBe(true);
+    expect(viteSrc.includes("name: 'tour-data'")).toBe(true);
+    expect(viteSrc.includes("name: 'game-core'")).toBe(true);
+    expect(viteSrc.includes("name: 'api-client'")).toBe(true);
+
+    // 6. All 11 heavy panels memoized with React.memo
+    for (const src of [clanSrc, p2pSrc, socialSrc, jobsSrc, moneySrc, friendsSrc, refSrc, passSrc, raceSrc, mafiaSrc, bsSrc]) {
+      expect(src.includes('React.memo(')).toBe(true);
+    }
+  });
 });
-
-
-
-

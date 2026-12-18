@@ -375,7 +375,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
   }
 );
 
-export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
+const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
   state,
   coins,
   nowMs: propNowMs,
@@ -731,3 +731,26 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
     </div>
   );
 };
+
+export const SeasonPassPanel = React.memo(SeasonPassPanelInner, (prev, next) => (
+  prev.busy === next.busy &&
+  prev.coins === next.coins &&
+  prev.nowMs === next.nowMs &&
+  prev.state.lang === next.state.lang &&
+  prev.state.day === next.state.day &&
+  prev.state.balance === next.state.balance &&
+  prev.state.debt === next.state.debt &&
+  prev.state.holdings === next.state.holdings &&
+  prev.state.futuresPos === next.state.futuresPos &&
+  prev.state.seasonPassClaimedFree === next.state.seasonPassClaimedFree &&
+  prev.state.seasonPassClaimedPro === next.state.seasonPassClaimedPro &&
+  prev.state.activeSeasonNumber === next.state.activeSeasonNumber &&
+  prev.state.seasonStartNetWorth === next.state.seasonStartNetWorth &&
+  prev.state.seasonBonusPoints === next.state.seasonBonusPoints &&
+  prev.state.seasonP2pProfit === next.state.seasonP2pProfit &&
+  prev.state.seasonPeakPoints === next.state.seasonPeakPoints &&
+  prev.state.seasonMedals === next.state.seasonMedals &&
+  prev.state.donate === next.state.donate &&
+  prev.state.stats === next.state.stats &&
+  prev.state.referral === next.state.referral
+));

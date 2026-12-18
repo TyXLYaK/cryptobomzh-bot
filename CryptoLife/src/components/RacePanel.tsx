@@ -118,7 +118,7 @@ export interface RacePanelProps {
 
 type RaceSubtab = 'race' | 'garage' | 'leaderboard';
 
-export const RacePanel: React.FC<RacePanelProps> = ({
+const RacePanelInner: React.FC<RacePanelProps> = ({
   state,
   hasOnlineSession,
   hasClan,
@@ -3306,3 +3306,15 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     </div>
   );
 };
+
+export const RacePanel = React.memo(RacePanelInner, (prev, next) => (
+  prev.state.lang === next.state.lang &&
+  prev.state.balance === next.state.balance &&
+  prev.state.carId === next.state.carId &&
+  prev.state.stats === next.state.stats &&
+  prev.state.adminRevision === next.state.adminRevision &&
+  prev.hasOnlineSession === next.hasOnlineSession &&
+  prev.hasClan === next.hasClan &&
+  prev.pendingRoomCode === next.pendingRoomCode &&
+  prev.friends === next.friends
+));

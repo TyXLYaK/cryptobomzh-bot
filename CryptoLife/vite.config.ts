@@ -134,9 +134,29 @@ export default defineConfig(() => {
                 priority: 30,
               },
               {
+                name: 'game-data',
+                test: /[\\/]src[\\/]data[\\/](gameData|stageArt|storyTriggers)\.ts$/,
+                priority: 28,
+              },
+              {
                 name: 'story-data',
-                test: /[\\/]src[\\/]data[\\/]storyData\.ts/,
-                priority: 25,
+                test: /[\\/]src[\\/]data[\\/](storyData|storySceneArt|storyPortraits)\.ts$/,
+                priority: 24,
+              },
+              {
+                name: 'tour-data',
+                test: /[\\/]src[\\/]data[\\/](tourData|glossaryData)\.ts$/,
+                priority: 24,
+              },
+              {
+                name: 'game-core',
+                test: /[\\/]src[\\/](core[\\/]|utils[\\/]gameEngine\.ts$)/,
+                priority: 20,
+              },
+              {
+                name: 'api-client',
+                test: /[\\/]src[\\/]utils[\\/]api[\\/]/,
+                priority: 18,
               },
             ],
           },

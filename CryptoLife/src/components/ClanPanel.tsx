@@ -129,7 +129,7 @@ interface ClanPanelProps {
 const DONATE_PRESETS = [25, 50, 100, 250];
 const TIER_ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
 
-export const ClanPanel: React.FC<ClanPanelProps> = ({
+const ClanPanelInner: React.FC<ClanPanelProps> = ({
   state,
   playerName,
   nowMs: propNowMs,
@@ -2436,3 +2436,38 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
     </div>
   );
 };
+
+export const ClanPanel = React.memo(ClanPanelInner, (prev, next) => {
+  if (
+    prev.playerName !== next.playerName ||
+    prev.clanView !== next.clanView ||
+    prev.liveClans !== next.liveClans ||
+    prev.liveRoster !== next.liveRoster ||
+    prev.clanCapacityInfo !== next.clanCapacityInfo ||
+    prev.weeklyContracts !== next.weeklyContracts ||
+    prev.clanInvites !== next.clanInvites ||
+    prev.creatingClan !== next.creatingClan ||
+    prev.joiningTag !== next.joiningTag
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  return (
+    a.lang === b.lang &&
+    a.balance === b.balance &&
+    a.day === b.day &&
+    a.syndicateId === b.syndicateId &&
+    a.customSyndicate === b.customSyndicate &&
+    a.clanXp === b.clanXp &&
+    a.clanTreasury === b.clanTreasury &&
+    a.clanContribTotal === b.clanContribTotal &&
+    a.clanUpgrades === b.clanUpgrades &&
+    a.unreadClanChat === b.unreadClanChat &&
+    a.avatar === b.avatar &&
+    a.equippedCosmeticId === b.equippedCosmeticId &&
+    a.holdings === b.holdings &&
+    a.activeSeasonNumber === b.activeSeasonNumber &&
+    a.seasonBonusPoints === b.seasonBonusPoints
+  );
+});

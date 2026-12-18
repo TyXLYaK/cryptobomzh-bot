@@ -42,7 +42,7 @@ interface ReferralPanelProps {
   }) => void;
 }
 
-export const ReferralPanel: React.FC<ReferralPanelProps> = ({
+const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
   state,
   coins,
   nowMs: propNowMs,
@@ -511,3 +511,16 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
     </div>
   );
 };
+
+export const ReferralPanel = React.memo(ReferralPanelInner, (prev, next) => (
+  prev.state.lang === next.state.lang &&
+  prev.state.referral === next.state.referral &&
+  prev.state.day === next.state.day &&
+  prev.state.balance === next.state.balance &&
+  prev.state.debt === next.state.debt &&
+  prev.state.holdings === next.state.holdings &&
+  prev.state.futuresPos === next.state.futuresPos &&
+  prev.state.stats === next.state.stats &&
+  prev.coins === next.coins &&
+  prev.nowMs === next.nowMs
+));

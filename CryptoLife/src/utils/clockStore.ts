@@ -18,6 +18,22 @@ const channels = new Map<number, BucketChannel>();
 let latestNewsSecLeft = 35;
 const newsListeners = new Set<Listener>();
 
+let latestDaySecLeft = 300;
+const dayListeners = new Set<Listener>();
+
+export interface PassiveRegenTimersSnapshot {
+  focusRegenSecLeft: number;
+  stressReliefSecLeft: number;
+  futuresDrainSecLeft: number;
+}
+
+let latestPassiveTimers: PassiveRegenTimersSnapshot = {
+  focusRegenSecLeft: 0,
+  stressReliefSecLeft: 0,
+  futuresDrainSecLeft: 0,
+};
+const passiveTimerListeners = new Set<Listener>();
+
 function normalizeInterval(intervalMs: number): number {
   return Math.max(250, Math.floor(intervalMs));
 }
@@ -54,7 +70,12 @@ function notifyChannelIfBucketChanged(ch: BucketChannel, nowMs: number) {
 }
 
 /** Called once per second by useSimulationLoop to drive all clock subscribers without extra intervals or root re-renders. */
-export function syncClockMs(nowMs: number, newsSecLeft?: number): void {
+export function syncClockMs(
+  nowMs: number,
+  newsSecLeft?: number,
+  daySecLeft?: number,
+  passiveTimers?: PassiveRegenTimersSnapshot
+): void {
   latestClockMs = nowMs;
   lastExternalSyncAt = nowMs;
 
@@ -67,6 +88,29 @@ export function syncClockMs(nowMs: number, newsSecLeft?: number): void {
   if (typeof newsSecLeft === 'number' && newsSecLeft !== latestNewsSecLeft) {
     latestNewsSecLeft = newsSecLeft;
     for (const listener of newsListeners) {
+      listener();
+    }
+  }
+
+  if (typeof daySecLeft === 'number' && daySecLeft !== latestDaySecLeft) {
+    latestDaySecLeft = daySecLeft;
+    for (const listener of dayListeners) {
+      listener();
+    }
+  }
+
+  if (
+    passiveTimers &&
+    (passiveTimers.focusRegenSecLeft !== latestPassiveTimers.focusRegenSecLeft ||
+      passiveTimers.stressReliefSecLeft !== latestPassiveTimers.stressReliefSecLeft ||
+      passiveTimers.futuresDrainSecLeft !== latestPassiveTimers.futuresDrainSecLeft)
+  ) {
+    latestPassiveTimers = {
+      focusRegenSecLeft: passiveTimers.focusRegenSecLeft,
+      stressReliefSecLeft: passiveTimers.stressReliefSecLeft,
+      futuresDrainSecLeft: passiveTimers.futuresDrainSecLeft,
+    };
+    for (const listener of passiveTimerListeners) {
       listener();
     }
   }
@@ -144,5 +188,35 @@ export function useNewsSecLeft(propFallback?: number): number {
     [propFallback]
   );
 
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** Subscribes a tiny day-timer span in HeaderBar to 1s day countdown without re-rendering HeaderBar or App. */
+export function useDaySecLeft(propFallback?: number): number {
+  const subscribe = useCallback((listener: Listener) => {
+    dayListeners.add(listener);
+    return () => {
+      dayListeners.delete(listener);
+    };
+  }, []);
+
+  const getSnapshot = useCallback(
+    () => (lastExternalSyncAt > 0 ? latestDaySecLeft : (propFallback ?? latestDaySecLeft)),
+    [propFallback]
+  );
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** Subscribes tiny vital countdown labels in HeaderBar without forcing HeaderBar or App to re-render every second. */
+export function usePassiveRegenTimers(): PassiveRegenTimersSnapshot {
+  const subscribe = useCallback((listener: Listener) => {
+    passiveTimerListeners.add(listener);
+    return () => {
+      passiveTimerListeners.delete(listener);
+    };
+  }, []);
+
+  const getSnapshot = useCallback(() => latestPassiveTimers, []);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

@@ -159,6 +159,13 @@ function detectDefaultServerRegion(): ServerRegion {
   } catch {
     // ignore storage errors
   }
+  // RuStore flagship channel always defaults to RU (CIS/Russia) server so all RuStore players share one live lobby.
+  const storeChannelEnv = String(import.meta.env.VITE_STORE_CHANNEL || '')
+    .trim()
+    .toLowerCase();
+  if (storeChannelEnv === 'rustore' && RU_SERVER_URL && !isRunningInsideTelegramWebApp()) {
+    return 'ru';
+  }
   // Existing Telegram Mini App users continue seamlessly on EU VPS by default.
   if (isRunningInsideTelegramWebApp() && EU_SERVER_URLS.length > 0) {
     return 'eu';

@@ -113,7 +113,7 @@ type RewardPreviewModalState =
       cosmeticId: string;
     };
 
-export const SocialPanel: React.FC<SocialPanelProps> = ({
+const SocialPanelInner: React.FC<SocialPanelProps> = ({
   state,
   coins,
   playerName,
@@ -1946,3 +1946,41 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
     </div>
   );
 };
+
+export const SocialPanel = React.memo(SocialPanelInner, (prev, next) => {
+  if (
+    prev.playerName !== next.playerName ||
+    prev.liveTop !== next.liveTop ||
+    prev.liveTopMeta !== next.liveTopMeta ||
+    prev.liveAllTimeTop !== next.liveAllTimeTop ||
+    prev.liveAllTimeTopMeta !== next.liveAllTimeTopMeta ||
+    prev.liveClans !== next.liveClans ||
+    prev.loadingLiveTop !== next.loadingLiveTop
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  return (
+    a.lang === b.lang &&
+    a.socialSubtab === b.socialSubtab &&
+    a.balance === b.balance &&
+    a.holdings === b.holdings &&
+    a.day === b.day &&
+    a.activeSeasonNumber === b.activeSeasonNumber &&
+    a.seasonBonusPoints === b.seasonBonusPoints &&
+    a.seasonStartNetWorth === b.seasonStartNetWorth &&
+    a.seasonPeakPoints === b.seasonPeakPoints &&
+    a.seasonP2pProfit === b.seasonP2pProfit &&
+    a.seasonMedals === b.seasonMedals &&
+    a.seasonPassClaimedFree === b.seasonPassClaimedFree &&
+    a.seasonPassClaimedPro === b.seasonPassClaimedPro &&
+    a.unlockedCosmetics === b.unlockedCosmetics &&
+    a.equippedCosmeticId === b.equippedCosmeticId &&
+    a.equippedMessageFrameId === b.equippedMessageFrameId &&
+    a.syndicateId === b.syndicateId &&
+    a.customSyndicate === b.customSyndicate &&
+    a.stats === b.stats &&
+    a.donate === b.donate
+  );
+});

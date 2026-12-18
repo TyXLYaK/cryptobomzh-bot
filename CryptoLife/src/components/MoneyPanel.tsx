@@ -23,7 +23,7 @@ interface MoneyPanelProps {
   onBuyPrestige?: (id: string) => void;
 }
 
-export const MoneyPanel: React.FC<MoneyPanelProps> = ({
+const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
   state,
   tourSandboxActive = false,
   onBorrow,
@@ -345,3 +345,20 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
     </div>
   );
 };
+
+export const MoneyPanel = React.memo(MoneyPanelInner, (prev, next) => {
+  if (prev.tourSandboxActive !== next.tourSandboxActive) return false;
+  const a = prev.state;
+  const b = next.state;
+  return (
+    a.lang === b.lang &&
+    a.balance === b.balance &&
+    a.debt === b.debt &&
+    a.rentDaysLeft === b.rentDaysLeft &&
+    a.housingId === b.housingId &&
+    a.carId === b.carId &&
+    a.clothingId === b.clothingId &&
+    a.seasonBonusPoints === b.seasonBonusPoints &&
+    a.upgrades === b.upgrades
+  );
+});
