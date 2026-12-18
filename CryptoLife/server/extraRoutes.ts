@@ -1758,7 +1758,9 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     };
 
     const sourceDisplayName =
-      typeof previewData.displayName === 'string' ? sanitizeWebDisplayName(previewData.displayName) : '';
+      typeof previewData.displayName === 'string' && previewData.displayName.trim()
+        ? sanitizeWebDisplayName(previewData.displayName, sourceEmail || targetEmail || 'CryptoHobo')
+        : '';
     const sourceNickChanges = Math.max(0, Math.floor(Number(previewData.nicknameChanges) || 0));
 
     const importTxRes = await withTransaction(async (tx) => {
