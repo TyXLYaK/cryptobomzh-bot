@@ -534,18 +534,41 @@ export interface TelegramServerProbeResult {
   hasSave: boolean;
   day?: number;
   netWorth?: number;
+  starsBalance?: number;
   nick?: string;
   legacyTransferEligible?: boolean;
   migratedFromRegion?: string | null;
+  exportedToRegion?: string | null;
 }
 
+export interface ServerTransferStatus {
+  reachable: boolean;
+  region: ServerRegion;
+  userId?: number;
+  provider?: 'telegram' | 'web';
+  email?: string | null;
+  displayName?: string;
+  hasSave: boolean;
+  day?: number;
+  netWorth?: number;
+  starsBalance?: number;
+  migratedFromRegion?: string | null;
+  exportedToRegion?: string | null;
+  canImport: boolean;
+  canExport: boolean;
+  authExpired?: boolean;
+}
+
+function getRegionServerBaseUrl(region: ServerRegion): string {
+  return region === 'ru' ? RU_SERVER_URL : EU_SERVER_URLS[0] || '';
+}
 
 export async function probeTelegramServerProgress(
   region: ServerRegion,
   initData: string
 ): Promise<TelegramServerProbeResult> {
   if (!initData) return { reachable: false, exists: false, hasSave: false };
-  const targetBase = region === 'ru' ? RU_SERVER_URL : EU_SERVER_URLS[0] || '';
+  const targetBase = getRegionServerBaseUrl(region);
   const targetUrl = targetBase ? buildApiEndpoint(targetBase, '/auth/telegram-probe') : '';
   if (!targetUrl) return { reachable: false, exists: false, hasSave: false };
 
@@ -567,11 +590,16 @@ export async function probeTelegramServerProgress(
       hasSave: Boolean(data.hasSave),
       day: typeof data.day === 'number' ? data.day : undefined,
       netWorth: typeof data.netWorth === 'number' ? data.netWorth : undefined,
+      starsBalance: typeof data.starsBalance === 'number' ? data.starsBalance : undefined,
       nick: typeof data.nick === 'string' ? data.nick : undefined,
       legacyTransferEligible: Boolean(data.legacyTransferEligible),
       migratedFromRegion:
         typeof data.migratedFromRegion === 'string' && data.migratedFromRegion
           ? data.migratedFromRegion
+          : null,
+      exportedToRegion:
+        typeof data.exportedToRegion === 'string' && data.exportedToRegion
+          ? data.exportedToRegion
           : null,
     };
   } catch {
@@ -581,10 +609,156 @@ export async function probeTelegramServerProgress(
   }
 }
 
+export async function fetchServerTransferStatus(
+  region: ServerRegion = sessionState.activeServerRegion
+): Promise<ServerTransferStatus> {
+  const token =
+    region === sessionState.activeServerRegion
+      ? sessionState.token || ''
+      : readPersistedSession(region)?.token || '';
+  if (!token) {
+    return { reachable: false, region, hasSave: false, canImport: false, canExport: false };
+  }
+  const baseUrl =
+    region === sessionState.activeServerRegion ? '' : getRegionServerBaseUrl(region);
+  const url = baseUrl ? buildApiEndpoint(baseUrl, '/transfer/status') : '';
+  if (region !== sessionState.activeServerRegion && !url) {
+    return { reachable: false, region, hasSave: false, canImport: false, canExport: false };
+  }
+
+  try {
+    const res =
+      region === sessionState.activeServerRegion
+        ? await apiFetch('/transfer/status', {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        : await fetch(
+            url,
+            withDefaultSignal(
+              {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${token}` },
+              },
+              4500
+            )
+          );
+    if (res.status === 401 || res.status === 403) {
+      return {
+        reachable: true,
+        region,
+        hasSave: false,
+        canImport: false,
+        canExport: false,
+        authExpired: true,
+      };
+    }
+    if (!res.ok) {
+      return { reachable: res.status < 500, region, hasSave: false, canImport: false, canExport: false };
+    }
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data?.ok) {
+      return { reachable: true, region, hasSave: false, canImport: false, canExport: false };
+    }
+    return {
+      reachable: true,
+      region,
+      userId: typeof data.userId === 'number' ? data.userId : undefined,
+      provider: data.provider === 'web' || data.provider === 'telegram' ? data.provider : undefined,
+      email: typeof data.email === 'string' ? data.email : null,
+      displayName: typeof data.displayName === 'string' ? data.displayName : undefined,
+      hasSave: Boolean(data.hasSave),
+      day: typeof data.day === 'number' ? data.day : undefined,
+      netWorth: typeof data.netWorth === 'number' ? data.netWorth : undefined,
+      starsBalance: typeof data.starsBalance === 'number' ? data.starsBalance : undefined,
+      migratedFromRegion:
+        typeof data.migratedFromRegion === 'string' && data.migratedFromRegion
+          ? data.migratedFromRegion
+          : null,
+      exportedToRegion:
+        typeof data.exportedToRegion === 'string' && data.exportedToRegion
+          ? data.exportedToRegion
+          : null,
+      canImport: Boolean(data.canImport),
+      canExport: Boolean(data.canExport),
+    };
+  } catch {
+    return { reachable: false, region, hasSave: false, canImport: false, canExport: false };
+  }
+}
+
+export async function loginPeerServerAccount(
+  region: ServerRegion,
+  identifier: string,
+  password: string
+): Promise<WebAuthResult> {
+  const targetBase = getRegionServerBaseUrl(region);
+  const url = targetBase ? buildApiEndpoint(targetBase, '/auth/login') : '';
+  if (!url) return { ok: false, error: 'server_unavailable' };
+  const ident = identifier.trim();
+  if (!ident || !password) return { ok: false, error: 'invalid_credentials' };
+
+  try {
+    const rawRes = await fetch(
+      url,
+      withDefaultSignal(
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: ident,
+            email: ident,
+            password,
+          }),
+        },
+        10_000
+      )
+    );
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawRes.ok || !res || typeof res.token !== 'string' || !res.token) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'login_failed',
+        reason: typeof res?.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    const u = res.user as { id?: unknown; displayName?: unknown; email?: unknown } | undefined;
+    const uid = Number(u?.id);
+    try {
+      localStorage.setItem(
+        getSessionStorageKey(region),
+        JSON.stringify({
+          token: res.token,
+          userId: Number.isSafeInteger(uid) && uid > 0 ? uid : null,
+          email: typeof u?.email === 'string' && u.email ? u.email : null,
+          displayName: typeof u?.displayName === 'string' && u.displayName ? u.displayName : null,
+          provider: 'email',
+          referralCode: typeof res.referralCode === 'string' ? res.referralCode : null,
+          nicknameChangesLeft:
+            typeof res.nicknameChangesLeft === 'number'
+              ? Math.max(0, Math.min(1, Math.trunc(res.nicknameChangesLeft)))
+              : 1,
+          isAdmin: Boolean(res.isAdmin),
+          mode: res.mode === 'dev' ? 'dev' : 'prod',
+          savedAtMs: Date.now(),
+        } satisfies PersistedSessionData)
+      );
+    } catch {
+      // ignore storage errors
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 export interface TransferServerProgressResult {
   ok: boolean;
   error?: string;
   save?: RemoteSave;
+  starsBalance?: number;
+  displayName?: string;
+  migratedFromRegion?: ServerRegion;
 }
 
 export async function transferProgressFromPeerServer(
@@ -596,7 +770,7 @@ export async function transferProgressFromPeerServer(
 
   let sourceToken = readPersistedSession(sourceRegion)?.token || '';
   if (!sourceToken && tgInitData) {
-    const sourceBase = sourceRegion === 'ru' ? RU_SERVER_URL : EU_SERVER_URLS[0] || '';
+    const sourceBase = getRegionServerBaseUrl(sourceRegion);
     const sourceUrl = sourceBase ? buildApiEndpoint(sourceBase, '/auth') : '';
     if (sourceUrl) {
       try {
@@ -662,6 +836,9 @@ export async function transferProgressFromPeerServer(
       ok?: boolean;
       error?: string;
       save?: RemoteSave;
+      starsBalance?: number;
+      displayName?: string;
+      migratedFromRegion?: ServerRegion;
     } | null;
     if (!rawRes.ok || !data?.ok || !data.save) {
       return {
@@ -669,7 +846,17 @@ export async function transferProgressFromPeerServer(
         error: typeof data?.error === 'string' ? data.error : 'transfer_failed',
       };
     }
-    return { ok: true, save: data.save };
+    if (typeof data.displayName === 'string' && data.displayName.trim()) {
+      sessionState.authDisplayName = data.displayName.trim();
+      writePersistedSession(sessionState.activeServerRegion);
+    }
+    return {
+      ok: true,
+      save: data.save,
+      starsBalance: typeof data.starsBalance === 'number' ? data.starsBalance : undefined,
+      displayName: typeof data.displayName === 'string' ? data.displayName : undefined,
+      migratedFromRegion: data.migratedFromRegion,
+    };
   } catch {
     return { ok: false, error: 'network_error' };
   }

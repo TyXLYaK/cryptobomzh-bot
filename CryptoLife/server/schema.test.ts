@@ -128,6 +128,10 @@ const clanContractsMigrationUrl = new URL(
   './migrations/202612140024_clan_contracts.sql',
   import.meta.url
 );
+const serverTransferMigrationUrl = new URL(
+  './migrations/202612180026_server_transfer.sql',
+  import.meta.url
+);
 
 async function readCombinedFiles(relPaths: string[]): Promise<string> {
   const parts = await Promise.all(
@@ -256,6 +260,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       await db.exec(await readFile(starsPromosAdsMigrationUrl, 'utf8'));
       await db.exec(await readFile(raceLapRecordsMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanContractsMigrationUrl, 'utf8'));
+      await db.exec(await readFile(serverTransferMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
@@ -263,6 +268,9 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('clans.weekly_contracts')).toBe(true);
+      expect(names.has('players.migrated_from_region')).toBe(true);
+      expect(names.has('players.exported_to_region')).toBe(true);
+      expect(names.has('players.migrated_at')).toBe(true);
       expect(names.has('clan_contract_claims.clan_tag')).toBe(true);
       expect(names.has('clan_contract_claims.user_id')).toBe(true);
       expect(names.has('clan_contract_claims.week_key')).toBe(true);
@@ -1709,6 +1717,47 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(adminSupportSrc.includes('todayUtc')).toBe(true);
     expect(soundFxSrc.includes('./soundFxEngine')).toBe(true);
     expect(indexHtml.includes('user-scalable=no')).toBe(false);
+  });
+
+  test('cross-server 1-time transfer (EU <-> RU) supports Web/Email/Google/APK & Telegram with SQL + API + UI parity', async () => {
+    const [
+      migrationSql,
+      dbSrc,
+      extraSrc,
+      rateLimitSrc,
+      authApiSrc,
+      settingsModalSrc,
+      settingsRegSrc,
+      appSrc,
+    ] = await Promise.all([
+      readFile(serverTransferMigrationUrl, 'utf8'),
+      readFile(new URL('./db.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./rateLimit.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api/authApi.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/SettingsRegionAccountPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    expect(migrationSql.includes('migrated_from_region')).toBe(true);
+    expect(migrationSql.includes('exported_to_region')).toBe(true);
+    expect(migrationSql.includes('migrated_at')).toBe(true);
+    expect(dbSrc.includes('migrated_from_region')).toBe(true);
+    expect(dbSrc.includes('exported_to_region')).toBe(true);
+    expect(extraSrc.includes('/api/transfer/status')).toBe(true);
+    expect(extraSrc.includes('/api/transfer/export-snapshot')).toBe(true);
+    expect(extraSrc.includes('/api/transfer/import-from-peer')).toBe(true);
+    expect(extraSrc.includes('legacyTransferEligible')).toBe(true);
+    expect(extraSrc.includes('telegram_only')).toBe(false);
+    expect(rateLimitSrc.includes("path.startsWith('/api/transfer/')")).toBe(true);
+    expect(authApiSrc.includes('export async function fetchServerTransferStatus')).toBe(true);
+    expect(authApiSrc.includes('export async function loginPeerServerAccount')).toBe(true);
+    expect(authApiSrc.includes('export async function transferProgressFromPeerServer')).toBe(true);
+    expect(settingsModalSrc.includes('fetchServerTransferStatus')).toBe(true);
+    expect(settingsModalSrc.includes('loginPeerServerAccount')).toBe(true);
+    expect(settingsRegSrc.includes('CrossServerTransferInfo')).toBe(true);
+    expect(appSrc.includes('handleTransferFromPeerServer')).toBe(true);
   });
 });
 

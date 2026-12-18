@@ -21,10 +21,16 @@ import {
 } from 'lucide-react';
 import { I18N } from '../../data/gameData';
 import type { GameState } from '../../types/game';
-import { probeTelegramServerProgress } from '../../utils/api/authApi';
+import {
+  fetchServerTransferStatus,
+  loginPeerServerAccount,
+  probeTelegramServerProgress,
+  type ServerTransferStatus,
+} from '../../utils/api/authApi';
 import {
   isEuServerConfigured,
   isRuServerConfigured,
+  readPersistedSession,
   type ServerRegion,
 } from '../../utils/api/transport';
 import { openExternalUrl } from '../../utils/appUpdate';
@@ -35,7 +41,10 @@ import { telegram } from '../../utils/telegram';
 import { getReduceMotionPref, setReduceMotionPref } from '../../utils/uiPrefs';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { SwipeSheet } from '../SwipeSheet';
-import { SettingsRegionAccountPanel } from './SettingsRegionAccountPanel';
+import {
+  SettingsRegionAccountPanel,
+  type CrossServerTransferInfo,
+} from './SettingsRegionAccountPanel';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -113,6 +122,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [transferError, setTransferError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [legacyEuTransferReady, setLegacyEuTransferReady] = useState(false);
+  const [transferInfo, setTransferInfo] = useState<CrossServerTransferInfo | null>(null);
+  const [transferLoading, setTransferLoading] = useState(false);
+  const [transferCheckNonce, setTransferCheckNonce] = useState(0);
   const [confirmDeleteStep, setConfirmDeleteStep] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -134,6 +146,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setTransferError(null);
       setCopiedId(false);
       setLegacyEuTransferReady(false);
+      setTransferInfo(null);
+      setTransferLoading(false);
       setConfirmDeleteStep(false);
       setDeleteBusy(false);
       setDeleteError(null);
@@ -144,31 +158,297 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setMusicVolPct(Math.round(soundFx.getMusicVolume() * 100));
     setReduceMotion(getReduceMotionPref());
 
-    if (!tgActive || !bothServersAvailable) {
+    if (!bothServersAvailable) {
       setLegacyEuTransferReady(false);
+      setTransferInfo(null);
+      setTransferLoading(false);
       return;
     }
-    const initData = telegram.getInitData();
-    if (!initData) {
-      setLegacyEuTransferReady(false);
-      return;
-    }
+
+    const currentRegion: ServerRegion = serverRegion || 'eu';
+    const peerRegion: ServerRegion = currentRegion === 'eu' ? 'ru' : 'eu';
     let cancelled = false;
+
+    if (tgActive) {
+      const initData = telegram.getInitData();
+      if (!initData) {
+        setLegacyEuTransferReady(false);
+        setTransferInfo(null);
+        setTransferLoading(false);
+        return;
+      }
+      setTransferLoading(true);
+      void Promise.all([
+        probeTelegramServerProgress('eu', initData),
+        probeTelegramServerProgress('ru', initData),
+      ])
+        .then(([euProbe, ruProbe]) => {
+          if (cancelled) return;
+          const localProbe = currentRegion === 'eu' ? euProbe : ruProbe;
+          const peerProbe = currentRegion === 'eu' ? ruProbe : euProbe;
+
+          if (localProbe.migratedFromRegion) {
+            const fromReg: ServerRegion = localProbe.migratedFromRegion === 'ru' ? 'ru' : 'eu';
+            setLegacyEuTransferReady(false);
+            setTransferInfo({
+              canTransferNow: false,
+              sourceRegion: fromReg,
+              targetRegion: currentRegion,
+              alreadyUsedReason: 'imported',
+              usedFromRegion: fromReg,
+              usedToRegion: currentRegion,
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+            });
+            return;
+          }
+          if (localProbe.exportedToRegion) {
+            const toReg: ServerRegion = localProbe.exportedToRegion === 'ru' ? 'ru' : 'eu';
+            setLegacyEuTransferReady(false);
+            setTransferInfo({
+              canTransferNow: false,
+              sourceRegion: currentRegion,
+              targetRegion: toReg,
+              alreadyUsedReason: 'exported',
+              usedFromRegion: currentRegion,
+              usedToRegion: toReg,
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+            });
+            return;
+          }
+          if (peerProbe.migratedFromRegion || peerProbe.exportedToRegion) {
+            setLegacyEuTransferReady(false);
+            setTransferInfo({
+              canTransferNow: false,
+              sourceRegion: peerRegion,
+              targetRegion: currentRegion,
+              alreadyUsedReason: 'peer_used',
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+            });
+            return;
+          }
+
+          if (currentRegion === 'ru' && euProbe.reachable && euProbe.hasSave && euProbe.legacyTransferEligible) {
+            setLegacyEuTransferReady(true);
+            setTransferInfo({
+              canTransferNow: true,
+              sourceRegion: 'eu',
+              targetRegion: 'ru',
+              alreadyUsedReason: null,
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+              sourceSummary: {
+                nick: euProbe.nick,
+                day: euProbe.day,
+                netWorth: euProbe.netWorth,
+                starsBalance: euProbe.starsBalance,
+              },
+            });
+            return;
+          }
+
+          if (
+            currentRegion === 'eu' &&
+            ruProbe.reachable &&
+            ruProbe.hasSave &&
+            ruProbe.legacyTransferEligible &&
+            !euProbe.hasSave
+          ) {
+            setLegacyEuTransferReady(true);
+            setTransferInfo({
+              canTransferNow: true,
+              sourceRegion: 'ru',
+              targetRegion: 'eu',
+              alreadyUsedReason: null,
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+              sourceSummary: {
+                nick: ruProbe.nick,
+                day: ruProbe.day,
+                netWorth: ruProbe.netWorth,
+                starsBalance: ruProbe.starsBalance,
+              },
+            });
+            return;
+          }
+
+          if (currentRegion === 'eu' && euProbe.reachable && euProbe.hasSave && euProbe.legacyTransferEligible) {
+            setLegacyEuTransferReady(true);
+            setTransferInfo({
+              canTransferNow: true,
+              sourceRegion: 'eu',
+              targetRegion: 'ru',
+              alreadyUsedReason: null,
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+              sourceSummary: {
+                nick: euProbe.nick,
+                day: euProbe.day,
+                netWorth: euProbe.netWorth,
+                starsBalance: euProbe.starsBalance,
+              },
+            });
+            return;
+          }
+
+          setLegacyEuTransferReady(false);
+          setTransferInfo(null);
+        })
+        .finally(() => {
+          if (!cancelled) setTransferLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!hasOnlineSession) {
+      setLegacyEuTransferReady(false);
+      setTransferInfo(null);
+      setTransferLoading(false);
+      return;
+    }
+
+    const hasPeerToken = Boolean(readPersistedSession(peerRegion)?.token);
+    setTransferLoading(true);
     void Promise.all([
-      probeTelegramServerProgress('eu', initData),
-      probeTelegramServerProgress('ru', initData),
-    ]).then(([euProbe, ruProbe]) => {
-      if (cancelled) return;
-      const alreadyMigrated = Boolean(ruProbe.migratedFromRegion);
-      const eligible = Boolean(
-        euProbe.reachable && euProbe.hasSave && euProbe.legacyTransferEligible && !alreadyMigrated
-      );
-      setLegacyEuTransferReady(eligible);
-    });
+      fetchServerTransferStatus(currentRegion),
+      hasPeerToken ? fetchServerTransferStatus(peerRegion) : Promise.resolve<ServerTransferStatus | null>(null),
+    ])
+      .then(([localStatus, peerStatus]) => {
+        if (cancelled) return;
+        setLegacyEuTransferReady(false);
+
+        if (localStatus.migratedFromRegion) {
+          const fromReg: ServerRegion = localStatus.migratedFromRegion === 'ru' ? 'ru' : 'eu';
+          setTransferInfo({
+            canTransferNow: false,
+            sourceRegion: fromReg,
+            targetRegion: currentRegion,
+            alreadyUsedReason: 'imported',
+            usedFromRegion: fromReg,
+            usedToRegion: currentRegion,
+            needsPeerAuth: false,
+            needsTargetSwitch: false,
+            peerEmpty: false,
+          });
+          return;
+        }
+        if (localStatus.exportedToRegion) {
+          const toReg: ServerRegion = localStatus.exportedToRegion === 'ru' ? 'ru' : 'eu';
+          setTransferInfo({
+            canTransferNow: false,
+            sourceRegion: currentRegion,
+            targetRegion: toReg,
+            alreadyUsedReason: 'exported',
+            usedFromRegion: currentRegion,
+            usedToRegion: toReg,
+            needsPeerAuth: false,
+            needsTargetSwitch: false,
+            peerEmpty: false,
+          });
+          return;
+        }
+        if (peerStatus && (peerStatus.migratedFromRegion || peerStatus.exportedToRegion)) {
+          setTransferInfo({
+            canTransferNow: false,
+            sourceRegion: peerRegion,
+            targetRegion: currentRegion,
+            alreadyUsedReason: 'peer_used',
+            needsPeerAuth: false,
+            needsTargetSwitch: false,
+            peerEmpty: false,
+          });
+          return;
+        }
+
+        if (peerStatus && peerStatus.reachable && !peerStatus.authExpired) {
+          if (peerStatus.hasSave && peerStatus.canExport && localStatus.canImport) {
+            setTransferInfo({
+              canTransferNow: true,
+              sourceRegion: peerRegion,
+              targetRegion: currentRegion,
+              alreadyUsedReason: null,
+              needsPeerAuth: false,
+              needsTargetSwitch: false,
+              peerEmpty: false,
+              sourceSummary: {
+                nick: peerStatus.displayName,
+                day: peerStatus.day,
+                netWorth: peerStatus.netWorth,
+                starsBalance: peerStatus.starsBalance,
+              },
+            });
+            return;
+          }
+          if (!peerStatus.hasSave && localStatus.hasSave && localStatus.canExport) {
+            setTransferInfo({
+              canTransferNow: false,
+              sourceRegion: currentRegion,
+              targetRegion: peerRegion,
+              alreadyUsedReason: null,
+              needsPeerAuth: false,
+              needsTargetSwitch: true,
+              peerEmpty: false,
+            });
+            return;
+          }
+          setTransferInfo({
+            canTransferNow: false,
+            sourceRegion: peerRegion,
+            targetRegion: currentRegion,
+            alreadyUsedReason: null,
+            needsPeerAuth: false,
+            needsTargetSwitch: false,
+            peerEmpty: true,
+          });
+          return;
+        }
+
+        if (currentRegion === 'eu' && localStatus.hasSave && localStatus.canExport) {
+          setTransferInfo({
+            canTransferNow: false,
+            sourceRegion: 'eu',
+            targetRegion: 'ru',
+            alreadyUsedReason: null,
+            needsPeerAuth: false,
+            needsTargetSwitch: true,
+            peerEmpty: false,
+          });
+          return;
+        }
+
+        if (localStatus.canImport) {
+          setTransferInfo({
+            canTransferNow: false,
+            sourceRegion: peerRegion,
+            targetRegion: currentRegion,
+            alreadyUsedReason: null,
+            needsPeerAuth: true,
+            needsTargetSwitch: false,
+            peerEmpty: false,
+          });
+          return;
+        }
+
+        setTransferInfo(null);
+      })
+      .finally(() => {
+        if (!cancelled) setTransferLoading(false);
+      });
+
     return () => {
       cancelled = true;
     };
-  }, [open, tgActive, bothServersAvailable, serverRegion]);
+  }, [open, tgActive, bothServersAvailable, serverRegion, hasOnlineSession, transferCheckNonce]);
 
   if (!open) return null;
 
@@ -198,15 +478,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ? 'Telegram'
           : 'Email';
 
-  const handleRunLegacyTransfer = async () => {
+  const handleRunLegacyTransfer = async (sourceRegionArg?: ServerRegion) => {
     if (!onTransferFromPeerServer || transferBusy) return;
+    const srcRegion: ServerRegion = sourceRegionArg || transferInfo?.sourceRegion || 'eu';
     setTransferError(null);
     setTransferBusy(true);
     try {
-      const res = await onTransferFromPeerServer('eu');
+      const res = await onTransferFromPeerServer(srcRegion);
       if (res.ok) {
         setConfirmTransfer(false);
         setLegacyEuTransferReady(false);
+        setTransferCheckNonce((v) => v + 1);
       } else {
         const msg =
           res.error === 'already_migrated'
@@ -215,16 +497,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               : 'Единоразовый перенос уже выполнен.'
             : res.error === 'source_save_empty'
               ? en
-                ? 'No legacy Europe save found.'
-                : 'На Европе нет сохранения для переноса.'
-              : en
-                ? 'Transfer failed. Try again.'
-                : 'Не удалось перенести. Попробуй ещё раз.';
+                ? 'No cloud save found on the source server.'
+                : 'На исходном сервере нет сохранения для переноса.'
+              : res.error === 'account_mismatch'
+                ? en
+                  ? 'Both servers must use the same account (matching Email or Telegram).'
+                  : 'На обоих серверах должен быть один и тот же аккаунт (одинаковый Email или Telegram).'
+                : res.error === 'source_auth_expired' || res.error === 'source_login_required'
+                  ? en
+                    ? 'Source server session expired — please connect it again.'
+                    : 'Сессия на исходном сервере истекла — подключи его заново.'
+                  : res.error === 'source_unavailable' || res.error === 'source_unreachable'
+                    ? en
+                      ? 'Source server is temporarily unreachable. Try again later.'
+                      : 'Исходный сервер временно недоступен. Попробуй позже.'
+                    : en
+                      ? 'Transfer failed. Try again.'
+                      : 'Не удалось перенести. Попробуй ещё раз.';
         setTransferError(msg);
       }
     } finally {
       setTransferBusy(false);
     }
+  };
+
+  const handleLoginPeerForTransfer = async (
+    peerRegion: ServerRegion,
+    identifier: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await loginPeerServerAccount(peerRegion, identifier, password);
+    if (res.ok) {
+      setTransferCheckNonce((v) => v + 1);
+    }
+    return { ok: res.ok, error: res.error };
   };
 
   const handleSfxSlider = (pct: number) => {
@@ -404,7 +710,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-sky-500/12 border border-sky-500/30 flex items-center justify-center shrink-0 relative">
                   <Globe2 className="w-4 h-4 text-sky-400" />
-                  {showLegacyTgTransfer && (
+                  {(showLegacyTgTransfer || Boolean(transferInfo?.canTransferNow)) && (
                     <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-400" />
                   )}
                 </span>
@@ -650,6 +956,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   serverRegion={serverRegion}
                   bothServersAvailable={bothServersAvailable}
                   showLegacyTgTransfer={showLegacyTgTransfer}
+                  transferInfo={transferInfo}
+                  transferLoading={transferLoading}
                   confirmTransfer={confirmTransfer}
                   transferBusy={transferBusy}
                   transferError={transferError}
@@ -662,6 +970,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onSetConfirmTransfer={setConfirmTransfer}
                   onSetTransferError={setTransferError}
                   onRunLegacyTransfer={handleRunLegacyTransfer}
+                  onLoginPeerForTransfer={handleLoginPeerForTransfer}
                   onOpenChangeNickname={onOpenChangeNickname}
                   onOpenWebAuth={onOpenWebAuth}
                   onSignOutWeb={onSignOutWeb}

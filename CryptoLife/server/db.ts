@@ -623,6 +623,9 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists p2p_likes integer not null default 0;`);
   await db.exec(`alter table players add column if not exists p2p_dislikes integer not null default 0;`);
   await db.exec(`alter table players add column if not exists clan_joined_at timestamptz;`);
+  await db.exec(`alter table players add column if not exists migrated_from_region text;`);
+  await db.exec(`alter table players add column if not exists exported_to_region text;`);
+  await db.exec(`alter table players add column if not exists migrated_at timestamptz;`);
   await db.exec(SCHEMA_WEB_ACCOUNTS);
   await db.exec(SCHEMA_TELEGRAM_AUTH_LINKS);
   await db.exec(SCHEMA_SAVES);

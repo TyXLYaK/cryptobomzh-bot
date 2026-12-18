@@ -114,6 +114,9 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
   if (path === '/api/chat' || path === '/api/dm') {
     return { bucket: 'chat', limit: 30, windowMs: 60_000, keyBy: 'user_or_ip' };
   }
+  if (path.startsWith('/api/transfer/')) {
+    return { bucket: 'transfer', limit: 15, windowMs: 60_000, keyBy: 'user_or_ip' };
+  }
   if (path.startsWith('/api/p2p/')) {
     return { bucket: 'p2p', limit: 45, windowMs: 60_000, keyBy: 'user_or_ip' };
   }

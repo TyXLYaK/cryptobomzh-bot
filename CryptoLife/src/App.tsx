@@ -1211,17 +1211,18 @@ export default function App() {
 
   const handleTransferFromPeerServer = useCallback(
     async (sourceRegion: ServerRegion): Promise<{ ok: boolean; error?: string }> => {
+      const targetRegion: ServerRegion = sourceRegion === 'eu' ? 'ru' : 'eu';
       const initData = telegram.isActive() ? telegram.getInitData() : '';
-      // If user clicks legacy transfer while still on EU inside Telegram, switch to Moscow first & auth there
-      if (sourceRegion === 'eu' && getSelectedServerRegion() !== 'ru') {
+      // If user triggers transfer while still on the source region inside Telegram, switch to target first & auth there
+      if (getSelectedServerRegion() === sourceRegion) {
         if (!initData) {
           return { ok: false, error: 'source_login_required' };
         }
-        const applied = setSelectedServerRegion('ru');
+        const applied = setSelectedServerRegion(targetRegion);
         setServerRegionState(applied);
         telegram.setCloudValue(SERVER_REGION_KEY, applied);
-        const authedOnRu = await apiAuth(initData, telegram.getUserInfo()?.displayName);
-        if (!authedOnRu) {
+        const authedOnTarget = await apiAuth(initData, telegram.getUserInfo()?.displayName);
+        if (!authedOnTarget) {
           return { ok: false, error: 'transfer_failed' };
         }
       }
@@ -1267,15 +1268,18 @@ export default function App() {
         // ignore storage errors
       }
       setAuthProfileTick((v) => v + 1);
+      void refreshStarsWallet();
       playSfx('reward');
+      const targetLabelRu = targetRegion === 'ru' ? 'СНГ/Россия' : 'Европа / США';
+      const targetLabelEn = targetRegion === 'ru' ? 'CIS/Russia' : 'Europe / USA';
       notify(
         stateRef.current.lang === 'en'
-          ? 'Progress transferred to CIS/Russia server!'
-          : 'Прогресс перенесён на сервер СНГ/Россия!'
+          ? `Progress transferred to ${targetLabelEn} server!`
+          : `Прогресс перенесён на сервер ${targetLabelRu}!`
       );
       return { ok: true };
     },
-    [notify, playSfx]
+    [notify, playSfx, refreshStarsWallet]
   );
 
   const tgServerGateActive = telegram.isActive() && tgServerPromptState !== 'done';
