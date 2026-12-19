@@ -1,34 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Anchor,
-  ArrowRight,
   Bot,
-  Check,
   ChevronDown,
   Clock,
   Copy,
-  Crosshair,
   HelpCircle,
   Lock,
   LogOut,
   Megaphone,
   MessageSquare,
-  Plus,
-  Radar,
   RefreshCw,
   RotateCcw,
-  RotateCw,
   Send,
   Share2,
   Shield,
-  Shuffle,
-  Target,
-  Trash2,
   Trophy,
   UserPlus,
-  WifiOff,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   acquireWsTopics,
@@ -45,7 +33,6 @@ import {
   BS_COL_LABELS_EN,
   BS_COL_LABELS_RU,
   BS_FLEET_LENGTHS,
-  BS_GRID_SIZE,
   canPlaceShipOnDraft,
   countRemainingShips,
   createDefaultBattleshipSkills,
@@ -85,6 +72,20 @@ import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
+import {
+  bsPhaseMeta,
+  formatMsgTime,
+  formatTimer,
+  mapBsError,
+  type ActiveCombatTool,
+  type BotMatchState,
+} from './battleship/battleshipHelpers';
+import { BattleshipLobbyView } from './battleship/BattleshipLobbyView';
+import { BattleshipHelpModal } from './battleship/BattleshipHelpModal';
+import {
+  BattleshipCombatBoards,
+  BattleshipPlacementBoard,
+} from './battleship/BattleshipBoards';
 
 export interface BattleshipPanelProps {
   state: GameState;
@@ -101,128 +102,6 @@ export interface BattleshipPanelProps {
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
-}
-
-interface BotMatchState {
-  matchId: number;
-  phase: 'placing' | 'playing' | 'finished';
-  turn: 'player' | 'bot';
-  playerShips: BattleshipShip[];
-  botShips: BattleshipShip[];
-  playerShots: BattleshipShot[];
-  botShots: BattleshipShot[];
-  playerSkills: BattleshipSkillCharges;
-  botSkills: BattleshipSkillCharges;
-  playerSonarScans: BattleshipSonarScan[];
-  botSonarScans: BattleshipSonarScan[];
-  winner: 'player' | 'bot' | null;
-  lastEventRu: string;
-  lastEventEn: string;
-}
-
-type ActiveCombatTool = 'shot' | 'sonar' | 'torpedo' | 'cross';
-
-function formatTimer(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function formatMsgTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function mapBsError(code: string | undefined, isEn: boolean): string {
-  switch (code) {
-    case 'offline':
-      return isEn ? 'Online connection required.' : 'Нужна связь с сервером.';
-    case 'room_not_found':
-    case 'not_found':
-      return isEn ? 'Room not found or closed.' : 'Комната не найдена или закрыта.';
-    case 'wrong_password':
-      return isEn ? 'Wrong room password.' : 'Неверный пароль комнаты.';
-    case 'room_full':
-      return isEn ? 'Room already has 2 players.' : 'В комнате уже 2 игрока.';
-    case 'not_in_room':
-      return isEn ? 'You left this room.' : 'Вы уже вышли из комнаты.';
-    case 'not_your_turn':
-      return isEn ? 'Wait for your turn!' : 'Сейчас ход соперника!';
-    case 'already_shot':
-      return isEn ? 'Already fired here.' : 'Сюда уже стреляли.';
-    case 'already_scanned':
-      return isEn ? 'Sector already scanned.' : 'Этот центр уже просканирован.';
-    case 'no_skill_charges':
-      return isEn ? 'Skill already used in this duel.' : 'Навык уже использован в этом бою.';
-    case 'invalid_skill':
-      return isEn ? 'Unknown tactical skill.' : 'Неизвестный навык.';
-    case 'insufficient_balance':
-      return isEn
-        ? 'Not enough cash for this table stake.'
-        : 'Недостаточно средств на балансе для ставки этого стола.';
-    case 'host_insufficient_balance':
-      return isEn
-        ? 'Host no longer has enough cash for this stake.'
-        : 'У создателя стола недостаточно средств для ставки.';
-    case 'insufficient_balance_for_rematch':
-      return isEn
-        ? 'One of the players lacks cash for a staked rematch.'
-        : 'У одного из игроков не хватает средств на реванш со ставкой.';
-    case 'invalid_fleet_count':
-    case 'invalid_fleet_composition':
-    case 'invalid_ship_placement':
-      return isEn
-        ? 'Ships cannot touch even diagonally.'
-        : 'Корабли не могут касаться даже углами.';
-    default:
-      return isEn ? 'Action failed — try again.' : 'Не удалось выполнить действие.';
-  }
-}
-
-function bsPhaseMeta(phase: BattleshipPhase, isMyTurn: boolean, isEn: boolean): { text: string; tone: string } {
-  switch (phase) {
-    case 'waiting':
-      return {
-        text: isEn ? 'Waiting' : 'Ожидание',
-        tone: 'bg-sky-500/20 border-sky-400/45 text-sky-200',
-      };
-    case 'placing':
-      return {
-        text: isEn ? 'Placement' : 'Расстановка',
-        tone: 'bg-amber-500/20 border-amber-400/45 text-amber-200',
-      };
-    case 'playing':
-      return isMyTurn
-        ? {
-            text: isEn ? 'Your Turn' : 'Ваш ход',
-            tone: 'bg-emerald-500/25 border-emerald-400/55 text-emerald-200',
-          }
-        : {
-            text: isEn ? 'Enemy Turn' : 'Ход врага',
-            tone: 'bg-slate-800/90 border-slate-600 text-slate-300',
-          };
-    case 'finished':
-      return {
-        text: isEn ? 'Finished' : 'Финал',
-        tone: 'bg-purple-500/20 border-purple-400/45 text-purple-200',
-      };
-  }
-}
-
-function buildShipCellSet(ships: BattleshipShip[]): Set<string> {
-  const s = new Set<string>();
-  for (const ship of ships) {
-    for (const c of getShipCells(ship)) s.add(`${c.x},${c.y}`);
-  }
-  return s;
-}
-
-function buildShotMap(shots: BattleshipShot[]): Map<string, BattleshipShot['kind']> {
-  const m = new Map<string, BattleshipShot['kind']>();
-  for (const sh of shots) m.set(`${sh.x},${sh.y}`, sh.kind);
-  return m;
 }
 
 const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
@@ -1249,86 +1128,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
 
   // Shared Help Overlay Modal (triggered by compact "?" button)
   const helpOverlay = helpOpen && (
-    <div
-      onClick={(e) => e.target === e.currentTarget && setHelpOpen(false)}
-      className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-sky-500/45 flex flex-col overflow-hidden shadow-2xl">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-extrabold text-sm text-white">
-            <span>⚓</span>
-            <span>{isEn ? 'Battleship Mechanics' : 'Механика Морского боя'}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setHelpOpen(false)}
-            aria-label={isEn ? 'Close' : 'Закрыть'}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-4 space-y-2.5 overflow-y-auto text-xs text-slate-300">
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-            <div className="font-bold text-sky-300">{isEn ? 'Fleet (10 ships)' : 'Состав флота (10 кораблей)'}</div>
-            <p className="text-[11px] leading-relaxed">
-              {isEn
-                ? '1×4-cell, 2×3-cell, 3×2-cell, 4×1-cell (20 cells total). Ships cannot touch even diagonally.'
-                : '1 четырёхпалубный, 2 трёхпалубных, 3 двухпалубных и 4 однопалубных (20 клеток). Корабли не касаются даже углами.'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-            <div className="font-bold text-emerald-300">{isEn ? 'Placement Controls' : 'Управление расстановкой'}</div>
-            <p className="text-[11px] leading-relaxed">
-              {isEn
-                ? 'Tap water to place selected ship, tap a placed ship to pick it up, use Random for instant valid layout or Rotate to switch H/V.'
-                : 'Нажмите на клетку — поставить корабль. Нажмите на стоящий корабль — убрать. «Случайно» мгновенно соберёт флот, «Гориз./Верт.» меняет поворот.'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-            <div className="font-bold text-amber-300">{isEn ? 'Combat & Fog of War' : 'Бой и туман войны'}</div>
-            <p className="text-[11px] leading-relaxed">
-              {isEn
-                ? 'Hit = shoot again! Sinking a ship auto-marks water around it. Enemy ships stay hidden on the server until sunk or match end.'
-                : 'Попал — стреляешь ещё раз! Вокруг потопленного корабля вода отмечается сама. Вражеский флот скрыт на сервере до конца боя.'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
-            <div className="font-bold text-cyan-300">{isEn ? 'Balanced Tactical Skills (1× per duel)' : 'Тактические навыки (по 1 разу за бой)'}</div>
-            <ul className="text-[11px] leading-relaxed space-y-1 text-slate-300">
-              <li>
-                <span className="font-bold text-cyan-200">📡 {isEn ? 'Sonar 3×3' : 'Сонар 3×3'}:</span>{' '}
-                {isEn
-                  ? 'Free action — reveals exact count of intact enemy cells inside 3×3 without spending your turn.'
-                  : 'Бесплатное действие — показывает точное число целых вражеских палуб в квадрате 3×3, не тратя ход.'}
-              </li>
-              <li>
-                <span className="font-bold text-amber-200">🔱 {isEn ? 'Torpedo 1×3' : 'Торпеда 1×3'}:</span>{' '}
-                {isEn
-                  ? 'Strikes 3 cells in a line (H or V). You keep your turn if at least 1 cell hits.'
-                  : 'Бьёт по 3 клеткам в ряд (гор./верт.). При хотя бы одном попадании ход остаётся за вами.'}
-              </li>
-              <li>
-                <span className="font-bold text-rose-200">💥 {isEn ? 'Cross Salvo (+)' : 'Залп «Крест» (+)'}:</span>{' '}
-                {isEn
-                  ? 'Covers up to 5 cells in a cross, but always passes turn afterwards.'
-                  : 'Накрывает до 5 клеток крестом, но всегда завершает ваш ход после залпа.'}
-              </li>
-            </ul>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-            <div className="font-bold text-indigo-300">{isEn ? 'PvP Stakes & Solo Bot' : 'Ставки PvP и игра с ботом'}</div>
-            <p className="text-[11px] leading-relaxed">
-              {isEn
-                ? 'Play 1v1 for free ($0) or optional $5 / $25 stakes (winner takes the 2× pot), or practice anytime against the smart Bot.'
-                : 'Играйте 1×1 бесплатно ($0) или со ставкой $5 / $25 (победитель забирает весь банк ×2), либо тренируйтесь против умного бота.'}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+    <BattleshipHelpModal isEn={isEn} onClose={() => setHelpOpen(false)} />
   );
 
   // Reusable 10x10 Fleet Placement Panel
@@ -1337,141 +1137,25 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
     locked: boolean,
     onConfirmFleet: () => void,
     busy: boolean
-  ) => {
-    const myShipSet = buildShipCellSet(shipsToShow);
-    return (
-      <div className="rounded-2xl bg-[#0c101b] border border-sky-500/40 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-xs font-extrabold text-white">
-            {locked
-              ? isEn
-                ? '✓ Fleet ready'
-                : '✓ Флот готов'
-              : `${isEn ? 'Fleet' : 'Флот'} ${draftShips.length}/10`}
-          </span>
-          {!locked && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('ship_place');
-                  setDraftShips(generateRandomFleet());
-                }}
-                className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-[11px] font-bold flex items-center gap-1"
-              >
-                <Shuffle className="w-3 h-3" />
-                <span>{isEn ? 'Random' : 'Случайно'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('click');
-                  setPlaceDir((d) => (d === 'H' ? 'V' : 'H'));
-                }}
-                className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
-              >
-                <RotateCw className="w-3 h-3" />
-                <span>{placeDir === 'H' ? (isEn ? 'H' : 'Гор.') : isEn ? 'V' : 'Верт.'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('cancel');
-                  setDraftShips([]);
-                  setSelectedLen(4);
-                }}
-                title={isEn ? 'Clear' : 'Очистить'}
-                className="h-7 w-7 rounded-lg bg-slate-900 hover:bg-rose-950/50 border border-slate-700 text-slate-400 hover:text-rose-200 flex items-center justify-center"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {!locked && (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[4, 3, 2, 1].map((len) => {
-              const left = remainingByLen[len] || 0;
-              const active = selectedLen === len && left > 0;
-              return (
-                <button
-                  key={len}
-                  type="button"
-                  disabled={left === 0}
-                  onClick={() => setSelectedLen(len)}
-                  className={`px-2 py-1 rounded-lg border text-[11px] font-mono-num font-bold flex items-center gap-1.5 transition ${
-                    active
-                      ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100'
-                      : left > 0
-                        ? 'bg-[#070a12] border-slate-700 text-slate-300'
-                        : 'bg-[#070a12]/50 border-slate-800 text-slate-600 line-through'
-                  }`}
-                >
-                  <span className="inline-flex gap-0.5">
-                    {Array.from({ length: len }).map((_, i) => (
-                      <span key={i} className="w-2 h-2 rounded-[2px] bg-current" />
-                    ))}
-                  </span>
-                  <span>×{left}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="max-w-[332px] mx-auto select-none">
-          <div className="grid grid-cols-11 gap-0.5 text-[9px] font-mono-num text-slate-500 text-center mb-0.5">
-            <span />
-            {colLabels.map((c) => (
-              <span key={c}>{c}</span>
-            ))}
-          </div>
-          <div className="space-y-0.5">
-            {Array.from({ length: BS_GRID_SIZE }).map((_, y) => (
-              <div key={y} className="grid grid-cols-11 gap-0.5 items-center">
-                <span className="text-[9px] font-mono-num text-slate-500 text-center">{y + 1}</span>
-                {Array.from({ length: BS_GRID_SIZE }).map((__, x) => {
-                  const hasShip = myShipSet.has(`${x},${y}`);
-                  return (
-                    <button
-                      key={x}
-                      type="button"
-                      disabled={locked}
-                      onClick={() => handleTapDraftCell(x, y, locked)}
-                      className={`aspect-square rounded-[4px] border transition ${
-                        hasShip
-                          ? 'bg-emerald-500/45 border-emerald-300/75 shadow-[inset_0_0_6px_rgba(52,211,153,0.4)]'
-                          : 'bg-[#081224] hover:bg-sky-900/50 border-slate-800/90'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {!locked && (
-          <button
-            type="button"
-            disabled={busy || draftShips.length !== BS_FLEET_LENGTHS.length}
-            onClick={onConfirmFleet}
-            className="w-full h-10 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-          >
-            <Check className="w-4 h-4" />
-            <span>
-              {draftShips.length === BS_FLEET_LENGTHS.length
-                ? isEn
-                  ? 'Start Battle'
-                  : 'В бой!'
-                : `${draftShips.length}/10`}
-            </span>
-          </button>
-        )}
-      </div>
-    );
-  };
+  ) => (
+    <BattleshipPlacementBoard
+      isEn={isEn}
+      colLabels={colLabels}
+      shipsToShow={shipsToShow}
+      draftShips={draftShips}
+      setDraftShips={setDraftShips}
+      placeDir={placeDir}
+      setPlaceDir={setPlaceDir}
+      selectedLen={selectedLen}
+      setSelectedLen={setSelectedLen}
+      remainingByLen={remainingByLen}
+      locked={locked}
+      busy={busy}
+      onTapDraftCell={handleTapDraftCell}
+      onConfirmFleet={onConfirmFleet}
+      playSfx={playSfx}
+    />
+  );
 
   // Reusable Dual Combat Boards (Enemy Radar + Own Fleet + Tactical Arsenal)
   const renderCombatBoards = (params: {
@@ -1488,377 +1172,21 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
     mySonarScans: BattleshipSonarScan[];
     busy: boolean;
     onFireCell: (x: number, y: number) => void;
-  }) => {
-    const myShipSet = buildShipCellSet(params.myShips);
-    const incomingShotMap = buildShotMap(params.incomingShots);
-    const myShotMap = buildShotMap(params.myShots);
-    const revealedEnemyShipSet = buildShipCellSet(params.revealedEnemyShips);
-
-    const activeSkillId = resolveSelectedSkillId();
-    const previewCellSet = new Set<string>();
-    if (!params.isFinished && params.isMyTurn && hoverCell && activeSkillId) {
-      for (const c of getBattleshipSkillCells(activeSkillId, hoverCell.x, hoverCell.y)) {
-        previewCellSet.add(`${c.x},${c.y}`);
-      }
-    }
-
-    const sonarCenterMap = new Map<string, number>();
-    const sonarClearedSet = new Set<string>();
-    const sonarHotSet = new Set<string>();
-    for (const sc of params.mySonarScans) {
-      sonarCenterMap.set(`${sc.x},${sc.y}`, sc.count);
-      for (const c of getBattleshipSkillCells('sonar', sc.x, sc.y)) {
-        if (sc.count === 0) sonarClearedSet.add(`${c.x},${c.y}`);
-        else sonarHotSet.add(`${c.x},${c.y}`);
-      }
-    }
-
-    const enemySkillsLeft =
-      (params.enemySkills.sonar > 0 ? 1 : 0) +
-      (params.enemySkills.torpedo > 0 ? 1 : 0) +
-      (params.enemySkills.cross > 0 ? 1 : 0);
-
-    const skillHintText =
-      activeTool === 'sonar'
-        ? isEn
-          ? 'Sonar 3×3: tap any sector — reveals intact ship count without spending your turn.'
-          : 'Сонар 3×3: нажмите на клетку — покажет число целых палуб, ход останется за вами.'
-        : activeTool === 'torpedo'
-          ? isEn
-            ? `Torpedo 1×3 (${torpedoDir === 'H' ? 'Horiz.' : 'Vert.'}): hits 3 cells; keeps turn on any hit.`
-            : `Торпеда 1×3 (${torpedoDir === 'H' ? 'Гориз.' : 'Верт.'}): бьёт 3 клетки; при попадании ход ваш.`
-          : activeTool === 'cross'
-            ? isEn
-              ? 'Cross Salvo (+): strikes up to 5 cells at once, then passes turn.'
-              : 'Залп «Крест» (+): бьёт по 5 клеткам сразу, но завершает ваш ход.'
-            : null;
-
-    return (
-      <div className="space-y-2.5">
-        {/* TACTICAL ARSENAL BAR */}
-        {!params.isFinished && (
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-400 px-0.5">
-              <span>{isEn ? 'Tactical Arsenal' : 'Тактические навыки'}</span>
-              <span className="font-mono-num text-slate-500">
-                {isEn ? `Enemy charges: ${enemySkillsLeft}/3` : `Навыки врага: ${enemySkillsLeft}/3`}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-4 gap-1.5">
-              <button
-                type="button"
-                disabled={!params.isMyTurn || params.busy}
-                onClick={() => {
-                  playSfx('click');
-                  setActiveTool('shot');
-                }}
-                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
-                  activeTool === 'shot'
-                    ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-100'
-                    : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700 disabled:opacity-45'
-                }`}
-              >
-                <span className="flex items-center gap-1 leading-none">
-                  <Target className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{isEn ? 'Shot' : 'Выстрел'}</span>
-                </span>
-                <span className="text-[9px] font-mono-num opacity-75 leading-none">∞</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!params.isMyTurn || params.busy || params.mySkills.sonar <= 0}
-                onClick={() => {
-                  playSfx('click');
-                  setActiveTool((t) => (t === 'sonar' ? 'shot' : 'sonar'));
-                }}
-                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
-                  params.mySkills.sonar <= 0
-                    ? 'bg-[#070a12]/60 border-slate-800/70 text-slate-600 line-through'
-                    : activeTool === 'sonar'
-                      ? 'bg-cyan-500/25 border-cyan-400/75 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.18)]'
-                      : 'bg-[#070a12] border-slate-800 text-cyan-200/90 hover:border-cyan-500/45 disabled:opacity-45'
-                }`}
-              >
-                <span className="flex items-center gap-1 leading-none">
-                  <Radar className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{isEn ? 'Sonar' : 'Сонар'}</span>
-                </span>
-                <span className="text-[9px] font-mono-num opacity-80 leading-none">
-                  3×3 | {params.mySkills.sonar}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!params.isMyTurn || params.busy || params.mySkills.torpedo <= 0}
-                onClick={() => {
-                  playSfx('click');
-                  if (activeTool === 'torpedo') {
-                    setTorpedoDir((d) => (d === 'H' ? 'V' : 'H'));
-                  } else {
-                    setActiveTool('torpedo');
-                  }
-                }}
-                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
-                  params.mySkills.torpedo <= 0
-                    ? 'bg-[#070a12]/60 border-slate-800/70 text-slate-600 line-through'
-                    : activeTool === 'torpedo'
-                      ? 'bg-amber-500/25 border-amber-400/75 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.18)]'
-                      : 'bg-[#070a12] border-slate-800 text-amber-200/90 hover:border-amber-500/45 disabled:opacity-45'
-                }`}
-              >
-                <span className="flex items-center gap-1 leading-none">
-                  <Zap className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{isEn ? 'Torpedo' : 'Торпеда'}</span>
-                </span>
-                <span className="text-[9px] font-mono-num opacity-80 leading-none">
-                  1×3 {torpedoDir === 'H' ? '↔' : '↕'}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{params.mySkills.torpedo}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!params.isMyTurn || params.busy || params.mySkills.cross <= 0}
-                onClick={() => {
-                  playSfx('click');
-                  setActiveTool((t) => (t === 'cross' ? 'shot' : 'cross'));
-                }}
-                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
-                  params.mySkills.cross <= 0
-                    ? 'bg-[#070a12]/60 border-slate-800/70 text-slate-600 line-through'
-                    : activeTool === 'cross'
-                      ? 'bg-rose-500/25 border-rose-400/75 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.18)]'
-                      : 'bg-[#070a12] border-slate-800 text-rose-200/90 hover:border-rose-500/45 disabled:opacity-45'
-                }`}
-              >
-                <span className="flex items-center gap-1 leading-none">
-                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{isEn ? 'Cross' : 'Крест'}</span>
-                </span>
-                <span className="text-[9px] font-mono-num opacity-80 leading-none">
-                  +5 | {params.mySkills.cross}
-                </span>
-              </button>
-            </div>
-
-            {skillHintText && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 text-[11px] text-slate-200">
-                <span className="leading-snug">{skillHintText}</span>
-                {activeTool === 'torpedo' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setTorpedoDir((d) => (d === 'H' ? 'V' : 'H'));
-                    }}
-                    className="h-7 px-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-100 text-[10px] font-bold flex items-center gap-1 shrink-0"
-                  >
-                    <RotateCw className="w-3 h-3" />
-                    <span>{torpedoDir === 'H' ? '↔' : '↕'}</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {/* ENEMY RADAR */}
-          <div
-            className={`rounded-2xl bg-[#0c101b] border p-3 space-y-2 ${
-              params.isMyTurn && !params.isFinished
-                ? 'border-emerald-400/60 shadow-[0_0_18px_rgba(16,185,129,0.12)]'
-                : 'border-slate-800/90'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                <Crosshair
-                  className={`w-3.5 h-3.5 ${params.isMyTurn && !params.isFinished ? 'text-emerald-400' : 'text-slate-400'}`}
-                />
-                <span>{isEn ? 'Enemy Radar' : 'Поле врага'}</span>
-              </span>
-              <span className="text-[11px] font-mono-num text-rose-300 font-bold">
-                🚢 {params.enemyShipsRemaining}/10
-              </span>
-            </div>
-
-            <div
-              className="max-w-[320px] mx-auto select-none"
-              onMouseLeave={() => setHoverCell(null)}
-            >
-              <div className="grid grid-cols-11 gap-0.5 text-[9px] font-mono-num text-slate-500 text-center mb-0.5">
-                <span />
-                {colLabels.map((c) => (
-                  <span key={c}>{c}</span>
-                ))}
-              </div>
-              <div className="space-y-0.5">
-                {Array.from({ length: BS_GRID_SIZE }).map((_, y) => (
-                  <div key={y} className="grid grid-cols-11 gap-0.5 items-center">
-                    <span className="text-[9px] font-mono-num text-slate-500 text-center">{y + 1}</span>
-                    {Array.from({ length: BS_GRID_SIZE }).map((__, x) => {
-                      const k = `${x},${y}`;
-                      const shot = myShotMap.get(k);
-                      const revealedShip = revealedEnemyShipSet.has(k);
-                      const scanCenterCount = sonarCenterMap.get(k);
-                      const inClearedSonar = sonarClearedSet.has(k);
-                      const inHotSonar = sonarHotSet.has(k);
-                      const inPreview = previewCellSet.has(k);
-
-                      const canUseSkillHere = activeSkillId
-                        ? activeSkillId === 'sonar'
-                          ? !sonarCenterMap.has(k)
-                          : getBattleshipSkillCells(activeSkillId, x, y).some(
-                              (c) => !myShotMap.has(`${c.x},${c.y}`)
-                            )
-                        : !shot;
-
-                      const clickable =
-                        !params.isFinished && params.isMyTurn && !params.busy && canUseSkillHere;
-
-                      let cellClass = 'bg-[#081224] border-slate-800/90';
-                      let content: React.ReactNode = null;
-
-                      if (shot === 'sunk') {
-                        cellClass = 'bg-rose-600/55 border-rose-400/80';
-                        content = <span className="text-[10px] leading-none">💥</span>;
-                      } else if (shot === 'hit') {
-                        cellClass = 'bg-amber-500/45 border-amber-300/80';
-                        content = <span className="text-[10px] leading-none">🔥</span>;
-                      } else if (shot === 'miss') {
-                        cellClass = 'bg-slate-900/90 border-slate-700/70';
-                        content = <span className="w-1.5 h-1.5 rounded-full bg-sky-300/75" />;
-                      } else if (shot === 'auto_miss') {
-                        cellClass = 'bg-slate-950/80 border-slate-800/60';
-                        content = <span className="w-1 h-1 rounded-full bg-slate-600" />;
-                      } else if (revealedShip && params.isFinished) {
-                        cellClass = 'bg-purple-500/35 border-purple-400/70';
-                      } else if (inClearedSonar) {
-                        cellClass = 'bg-cyan-950/35 border-cyan-800/60';
-                        content =
-                          scanCenterCount !== undefined ? (
-                            <span className="text-[9px] font-mono-num font-extrabold text-cyan-300">
-                              0
-                            </span>
-                          ) : (
-                            <span className="w-1 h-1 rounded-full bg-cyan-500/45" />
-                          );
-                      } else if (scanCenterCount !== undefined) {
-                        cellClass = 'bg-cyan-500/20 border-cyan-400/75';
-                        content = (
-                          <span className="text-[9px] font-mono-num font-extrabold text-cyan-100">
-                            {scanCenterCount}
-                          </span>
-                        );
-                      } else if (inHotSonar) {
-                        cellClass =
-                          'bg-cyan-950/30 hover:bg-emerald-500/30 border-cyan-500/45 cursor-crosshair';
-                      } else if (clickable) {
-                        cellClass =
-                          'bg-[#0a1830] hover:bg-emerald-500/30 hover:border-emerald-400/70 border-sky-900/70 cursor-crosshair active:scale-90';
-                      }
-
-                      if (inPreview) {
-                        cellClass +=
-                          activeSkillId === 'sonar'
-                            ? ' ring-1 ring-inset ring-cyan-300 bg-cyan-500/20'
-                            : activeSkillId === 'cross'
-                              ? ' ring-1 ring-inset ring-rose-300 bg-rose-500/25'
-                              : ' ring-1 ring-inset ring-amber-300 bg-amber-500/25';
-                      }
-
-                      return (
-                        <button
-                          key={x}
-                          type="button"
-                          disabled={!clickable}
-                          onMouseEnter={() => setHoverCell({ x, y })}
-                          onClick={() => params.onFireCell(x, y)}
-                          className={`relative aspect-square rounded-[4px] border flex items-center justify-center transition ${cellClass}`}
-                        >
-                          {content}
-                          {shot && scanCenterCount !== undefined && (
-                            <span className="absolute -top-0.5 -right-0.5 px-0.5 rounded bg-cyan-950/90 text-[7px] font-mono-num font-extrabold text-cyan-300 leading-tight">
-                              {scanCenterCount}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-        {/* OWN FLEET */}
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
-              <Anchor className="w-3.5 h-3.5 text-sky-400" />
-              <span>{isEn ? 'Your Fleet' : 'Ваш флот'}</span>
-            </span>
-            <span className="text-[11px] font-mono-num text-emerald-300 font-bold">
-              🚢 {params.myShipsRemaining}/10
-            </span>
-          </div>
-
-          <div className="max-w-[320px] mx-auto select-none">
-            <div className="grid grid-cols-11 gap-0.5 text-[9px] font-mono-num text-slate-500 text-center mb-0.5">
-              <span />
-              {colLabels.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
-            </div>
-            <div className="space-y-0.5">
-              {Array.from({ length: BS_GRID_SIZE }).map((_, y) => (
-                <div key={y} className="grid grid-cols-11 gap-0.5 items-center">
-                  <span className="text-[9px] font-mono-num text-slate-500 text-center">{y + 1}</span>
-                  {Array.from({ length: BS_GRID_SIZE }).map((__, x) => {
-                    const k = `${x},${y}`;
-                    const hasShip = myShipSet.has(k);
-                    const shot = incomingShotMap.get(k);
-
-                    let cellClass = hasShip
-                      ? 'bg-emerald-500/35 border-emerald-400/60'
-                      : 'bg-[#081224] border-slate-800/80';
-                    let content: React.ReactNode = null;
-
-                    if (shot === 'sunk') {
-                      cellClass = 'bg-rose-600/55 border-rose-400/80';
-                      content = <span className="text-[10px] leading-none">💥</span>;
-                    } else if (shot === 'hit') {
-                      cellClass = 'bg-amber-500/50 border-amber-300/80';
-                      content = <span className="text-[10px] leading-none">🔥</span>;
-                    } else if (shot === 'miss') {
-                      cellClass = 'bg-slate-900/90 border-slate-700/70';
-                      content = <span className="w-1.5 h-1.5 rounded-full bg-sky-300/75" />;
-                    } else if (shot === 'auto_miss') {
-                      cellClass = 'bg-slate-950/80 border-slate-800/60';
-                      content = <span className="w-1 h-1 rounded-full bg-slate-600" />;
-                    }
-
-                    return (
-                      <div
-                        key={x}
-                        className={`aspect-square rounded-[4px] border flex items-center justify-center ${cellClass}`}
-                      >
-                        {content}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-        </div>
-      </div>
-    );
-  };
+  }) => (
+    <BattleshipCombatBoards
+      isEn={isEn}
+      colLabels={colLabels}
+      activeTool={activeTool}
+      setActiveTool={setActiveTool}
+      torpedoDir={torpedoDir}
+      setTorpedoDir={setTorpedoDir}
+      hoverCell={hoverCell}
+      setHoverCell={setHoverCell}
+      activeSkillId={resolveSelectedSkillId()}
+      playSfx={playSfx}
+      {...params}
+    />
+  );
 
   // ============================================================================
   // RENDER: SOLO BOT DUEL
@@ -2610,242 +1938,33 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   );
 
   return (
-    <div className="space-y-2.5" data-tour="battleship-lobby">
-      {/* Unified Compact Control + Code-Entry Card */}
-      <div className="rounded-2xl bg-[#0c101b] border border-sky-500/35 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-lg leading-none shrink-0">⚓</span>
-            <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
-              {isEn ? 'Battleship 1v1' : 'Морской бой'}
-            </h2>
-            <span className="text-[11px] font-mono-num text-sky-300/85 font-bold shrink-0">10×10</span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('nav');
-                setHelpOpen(true);
-              }}
-              aria-label={isEn ? 'Rules' : 'Правила'}
-              className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={loadingRooms || !hasOnlineSession}
-              onClick={() => void loadRoomsList(false)}
-              title={isEn ? 'Refresh' : 'Обновить'}
-              className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingRooms ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={!hasOnlineSession || submittingCreate || joiningCode !== null}
-          onClick={() => void handleQuickMatch()}
-          className="w-full h-10 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-        >
-          <Zap className="w-4 h-4 shrink-0" />
-          <span>{isEn ? 'Quick Match (PvP)' : 'Быстрый подбор (PvP)'}</span>
-        </button>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={!hasOnlineSession}
-            onClick={() => {
-              playSfx('nav');
-              setCreateOpen(true);
-            }}
-            className="h-10 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>{isEn ? 'Create Table' : 'Создать стол'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleStartBotMatch}
-            className="h-10 px-3 rounded-xl bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/45 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-          >
-            <Bot className="w-4 h-4 text-emerald-300 shrink-0" />
-            <span>{isEn ? 'vs Bot' : 'С ботом'}</span>
-          </button>
-        </div>
-
-        {myRoomCode && (
-          <button
-            type="button"
-            onClick={() => void handleJoinRoom(myRoomCode)}
-            className="w-full h-9 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
-          >
-            <span>
-              {isEn ? `Return to duel #${myRoomCode}` : `Вернуться в бой #${myRoomCode}`}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        )}
-
-        {/* Inline Join by Code Bar */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleJoinRoom(joinCode, joinPassword);
-          }}
-          className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5"
-        >
-          <input
-            type="text"
-            maxLength={8}
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            placeholder={isEn ? 'CODE' : 'КОД'}
-            className="w-24 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-sky-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500"
-          />
-          <input
-            type="text"
-            maxLength={24}
-            value={joinPassword}
-            onChange={(e) => setJoinPassword(e.target.value)}
-            placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
-            className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500"
-          />
-          <button
-            type="submit"
-            disabled={!hasOnlineSession || !joinCode.trim() || joiningCode !== null}
-            className="h-9 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 disabled:bg-slate-800 border border-sky-400/45 disabled:border-slate-700 text-sky-100 disabled:text-slate-500 text-xs font-extrabold flex items-center gap-1 shrink-0 transition active:scale-95"
-          >
-            <span>{joiningCode ? '...' : isEn ? 'Join' : 'Войти'}</span>
-            {!joiningCode && <ArrowRight className="w-3.5 h-3.5" />}
-          </button>
-        </form>
-      </div>
-
-      {!hasOnlineSession && (
-        <div className="rounded-xl bg-amber-950/35 border border-amber-500/40 px-3 py-2 flex items-center gap-2 text-xs text-amber-100">
-          <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
-          <span className="font-semibold">
-            {isEn ? 'PvP needs server — Bot mode works offline.' : 'PvP требует сеть | игра с ботом доступна всегда.'}
-          </span>
-        </div>
-      )}
-
-      {/* Compact Open Rooms List */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-1.5">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-extrabold text-white">
-            {isEn ? 'Open Tables' : 'Открытые столы'}
-          </span>
-          <span className="text-[11px] font-mono-num text-slate-400 font-bold">{rooms.length}</span>
-        </div>
-
-        {rooms.length === 0 ? (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 py-4 px-3 text-center text-xs text-slate-400 font-semibold">
-            {isEn ? 'No open tables — create one or play vs Bot.' : 'Открытых столов нет — создайте стол или сыграйте с ботом.'}
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            {rooms.map((rm) => {
-              const isWaiting = rm.status === 'waiting';
-              const isPrompting = passwordPromptCode === rm.code;
-              return (
-                <div
-                  key={rm.code}
-                  className="rounded-xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 px-2.5 py-2 space-y-1.5 transition"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          title={isWaiting ? (isEn ? 'Open' : 'Ожидание') : isEn ? 'In battle' : 'В бою'}
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isWaiting ? 'bg-emerald-400' : 'bg-amber-400'
-                          }`}
-                        />
-                        <span className="text-xs font-extrabold text-white truncate">{rm.title}</span>
-                        {rm.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
-                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">#{rm.code}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num flex-wrap leading-tight">
-                        <span className="text-slate-300 font-sans font-semibold truncate max-w-[120px]">{rm.hostNick}</span>
-                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span>{rm.guestUserId ? '2/2' : '1/2'}</span>
-                        {(rm.entryFeeUsd || 0) > 0 && (
-                          <>
-                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                            <span className="text-amber-300 font-extrabold">${rm.entryFeeUsd}</span>
-                          </>
-                        )}
-                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span>{rm.turnSec}{secUnit}</span>
-                      </div>
-                    </div>
-
-                    {(isWaiting || rm.isJoined) ? (
-                      <button
-                        type="button"
-                        disabled={joiningCode !== null}
-                        onClick={() => {
-                          if (rm.hasPassword && !rm.isJoined) {
-                            setPasswordPromptCode(isPrompting ? null : rm.code);
-                            setPromptPasswordVal('');
-                          } else {
-                            void handleJoinRoom(rm.code);
-                          }
-                        }}
-                        className="h-8 px-2.5 rounded-lg bg-sky-500/18 hover:bg-sky-500/32 border border-sky-400/45 text-sky-100 text-[11px] font-extrabold flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
-                      >
-                        <span>{rm.isJoined ? (isEn ? 'Return' : 'Войти') : isEn ? 'Fight' : 'В бой'}</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    ) : (
-                      <span className="text-[10px] font-bold text-amber-300/90 px-1.5 shrink-0 whitespace-nowrap">
-                        {isEn ? 'In battle' : 'В бою'}
-                      </span>
-                    )}
-                  </div>
-
-                  {isPrompting && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleJoinRoom(rm.code, promptPasswordVal);
-                      }}
-                      className="pt-1.5 border-t border-slate-800/80 flex items-center gap-1.5"
-                    >
-                      <input
-                        type="text"
-                        maxLength={24}
-                        autoFocus
-                        value={promptPasswordVal}
-                        onChange={(e) => setPromptPasswordVal(e.target.value)}
-                        placeholder={isEn ? 'Table password...' : 'Пароль стола...'}
-                        className="flex-1 h-8 px-2.5 rounded-lg bg-[#0c101b] border border-amber-500/45 outline-none text-xs text-white"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!promptPasswordVal.trim() || joiningCode !== null}
-                        className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
-                      >
-                        {isEn ? 'OK' : 'ОК'}
-                      </button>
-                    </form>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {createTableModal}
-      {helpOverlay}
-    </div>
+    <BattleshipLobbyView
+      isEn={isEn}
+      secUnit={secUnit}
+      hasOnlineSession={hasOnlineSession}
+      loadingRooms={loadingRooms}
+      submittingCreate={submittingCreate}
+      joiningCode={joiningCode}
+      myRoomCode={myRoomCode}
+      joinCode={joinCode}
+      joinPassword={joinPassword}
+      rooms={rooms}
+      passwordPromptCode={passwordPromptCode}
+      promptPasswordVal={promptPasswordVal}
+      onSetJoinCode={setJoinCode}
+      onSetJoinPassword={setJoinPassword}
+      onSetPasswordPromptCode={setPasswordPromptCode}
+      onSetPromptPasswordVal={setPromptPasswordVal}
+      onOpenHelp={() => setHelpOpen(true)}
+      onRefreshRooms={() => void loadRoomsList(false)}
+      onQuickMatch={() => void handleQuickMatch()}
+      onOpenCreate={() => setCreateOpen(true)}
+      onStartBotMatch={handleStartBotMatch}
+      onJoinRoom={(code, password) => void handleJoinRoom(code, password)}
+      playSfx={playSfx}
+      createTableModal={createTableModal}
+      helpOverlay={helpOverlay}
+    />
   );
 };
 

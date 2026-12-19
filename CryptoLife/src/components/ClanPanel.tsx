@@ -6,16 +6,13 @@ import {
   Coins,
   Sparkles,
   MessageSquare,
-  Swords,
   Clock,
-  ArrowRight,
+  Swords,
   Check,
   LogOut,
-  EyeOff,
   Lock,
   ChevronRight,
   Pencil,
-  UserMinus,
   Mail,
   ChevronDown,
   ChevronUp,
@@ -48,6 +45,9 @@ import { AvatarDisplay } from './AvatarDisplay';
 import { InfoNotePopover } from './InfoNotePopover';
 import { SwipeSheet } from './SwipeSheet';
 import { ClanBrowseView } from './clan/ClanBrowseView';
+import { ClanResearchView } from './clan/ClanResearchView';
+import { ClanRosterView } from './clan/ClanRosterView';
+import { ClanWarView } from './clan/ClanWarView';
 import type {
   ClanResearchBranchId,
   ClanRoleIcons,
@@ -65,7 +65,6 @@ import type { ClanInviteRow, RemoteClan, RemoteClanMember } from '../utils/api/s
 import type { ClanCapacityInfo } from '../hooks/useSocialSync';
 import {
   formatDurationHhMmSs,
-  formatMmSs,
   formatUsd,
   getClanLevelProgress,
   getClanResearchTotalSummary,
@@ -84,7 +83,6 @@ import {
   hasUnreadClanAnnouncement,
   markClanAnnouncementRead,
 } from '../utils/gameEngine';
-import { getClanUpgradeChips, STAT_TEXT_CLASS } from '../utils/statChips';
 import { useClockMs } from '../utils/clockStore';
 
 interface ClanPanelProps {
@@ -208,10 +206,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   const [claimingContractId, setClaimingContractId] = useState<ClanWeeklyContractId | null>(null);
 
   // Roster & invites state
-  const [kickConfirmId, setKickConfirmId] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState<{ id: string; nick: string } | null>(null);
   const [transferring, setTransferring] = useState(false);
-  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -413,12 +409,6 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   const officerCount =
     clanCapacityInfo?.officerCount ??
     clanRoster.filter((m) => (m.roleId || (m.isFounder ? 'leader' : 'member')) === 'officer').length;
-
-  const activeBranchDef =
-    CLAN_RESEARCH_BRANCHES.find((b) => b.id === selectedBranch) || CLAN_RESEARCH_BRANCHES[0];
-  const activeBranchNodes = CLAN_UPGRADES.filter((u) => u.branch === activeBranchDef.id).sort(
-    (a, b) => a.tier - b.tier
-  );
 
   // Build key-value boost ledger with visual icons for Research view
   const activeBoostLedger: { icon: string; label: string; value: string; tone: 'emerald' | 'sky' | 'indigo' | 'amber' }[] = [
@@ -1583,702 +1573,62 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
           SUBVIEW 2: STRATEGIC CLAN RESEARCH TREE (NO PILL WALLS)
          ===================================================================== */}
       {clanView === 'research' && inClan && (
-        <div className="space-y-3.5 pt-0.5">
-          {/* Overview + Expandable Boosts Ledger */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
-                  <FlaskConical className="w-3.5 h-3.5" />
-                </span>
-                <span className="text-[13px] font-bold text-indigo-200 tracking-tight truncate">
-                  {isEn ? 'Clan Research Tree' : 'Древо науки клана'}
-                </span>
-                <span
-                  className={`text-[11px] font-mono-num font-semibold shrink-0 ${
-                    researchLimitReached ? 'text-amber-300' : 'text-indigo-300/85'
-                  }`}
-                >
-                  {boughtUpgradesCount}/{CLAN_MAX_RESEARCH_NODES}
-                </span>
-              </div>
-
-              {canManageResearch && boughtUpgradesCount > 0 && onResetClanResearch && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetResearchOpen(true)}
-                  className="h-7 px-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/35 text-rose-200 text-[11px] font-bold flex items-center gap-1 transition shrink-0"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>{isEn ? 'Reset' : 'Сброс'}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="px-3.5 py-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num text-slate-400">
-                <span>
-                  {t.clanTreasuryLabel}:{' '}
-                  <strong className="text-amber-300">{formatUsd(state.clanTreasury, 0)}</strong>
-                </span>
-                <span className="text-emerald-300 font-semibold">
-                  +{researchSummary.totalWarPnlPct}% War PnL
-                </span>
-              </div>
-
-              <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
-                <div
-                  className={`h-full transition-all ${
-                    researchLimitReached
-                      ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                      : 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                  }`}
-                  style={{
-                    width: `${Math.min(100, Math.round((boughtUpgradesCount / CLAN_MAX_RESEARCH_NODES) * 100))}%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Clean Expandable Active Boosts Summary */}
-            <div className="border-t border-slate-800/70">
-              <button
-                type="button"
-                onClick={() => setBoostsExpanded((v) => !v)}
-                className="w-full min-h-[42px] px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/[0.02] transition"
-              >
-                <div className="min-w-0 flex items-center gap-2">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-xs font-semibold text-slate-200 truncate">
-                    {isEn ? 'Active Clan Boosts' : 'Активные бонусы клана'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-slate-400 shrink-0">
-                  <span>{activeBoostLedger.length}</span>
-                  {boostsExpanded ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
-                </div>
-              </button>
-
-              {boostsExpanded && (
-                <div className="px-3.5 pb-3 pt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 border-t border-slate-800/60 bg-[#080c15]">
-                  {activeBoostLedger.map((item) => (
-                    <div
-                      key={item.label}
-                      className="flex items-center justify-between gap-2 py-1 border-b border-slate-800/40 last:border-b-0 text-[11px]"
-                    >
-                      <span className="text-slate-300 truncate">{item.label}</span>
-                      <span className="font-mono-num font-bold shrink-0 text-emerald-300">
-                        {item.value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* 5 Branch Switcher (Recessed Borderless Tray) */}
-          <div className="grid grid-cols-5 gap-0.5 p-0.5 rounded-xl bg-[#070a12] ring-1 ring-slate-800/80">
-            {CLAN_RESEARCH_BRANCHES.map((b) => {
-              const count = CLAN_UPGRADES.filter(
-                (u) => u.branch === b.id && Boolean(state.clanUpgrades[u.id])
-              ).length;
-              const isSelected = selectedBranch === b.id;
-              const isMaxed = count >= 5;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => setSelectedBranch(b.id)}
-                  className={`min-h-[48px] px-1 rounded-lg text-center transition flex flex-col items-center justify-center gap-0.5 ${
-                    isSelected
-                      ? 'bg-emerald-500/20 text-emerald-50 ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
-                  }`}
-                >
-                  <span className="text-sm leading-none">{b.icon}</span>
-                  <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
-                    {isEn ? b.enTab : b.ruTab}
-                  </span>
-                  <span
-                    className={`text-[9.5px] font-mono-num font-bold leading-none ${
-                      isMaxed ? 'text-emerald-300' : isSelected ? 'text-emerald-200' : 'text-slate-500'
-                    }`}
-                  >
-                    {count}/5
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Selected Branch Nodes (Clean Hierarchy, No Boxed Pill Walls) */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-sm shrink-0">
-                  {activeBranchDef.icon}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-emerald-200 tracking-tight truncate">
-                    {isEn ? activeBranchDef.enName : activeBranchDef.ruName}
-                  </div>
-                  <div className="text-[11px] text-slate-400 truncate">
-                    {isEn ? activeBranchDef.enSummary : activeBranchDef.ruSummary}
-                  </div>
-                </div>
-              </div>
-              <span className="text-xs font-mono-num font-bold text-emerald-300 shrink-0">
-                {activeBranchNodes.filter((n) => Boolean(state.clanUpgrades[n.id])).length}/5
-              </span>
-            </div>
-
-            {activeBranchNodes.map((upg) => {
-              const bought = Boolean(state.clanUpgrades[upg.id]);
-              const prevBought = !upg.requiresId || Boolean(state.clanUpgrades[upg.requiresId]);
-              const levelMet = clanLv.current.level >= upg.minLevel;
-              const treasuryMet = state.clanTreasury >= upg.costTreasury;
-              const canResearch =
-                !bought &&
-                canManageResearch &&
-                prevBought &&
-                !researchLimitReached &&
-                levelMet &&
-                treasuryMet;
-              const chips = getClanUpgradeChips(upg.id, state.lang);
-
-              const rawTitle = isEn ? upg.enName : upg.ruName;
-              const cleanTitle = rawTitle.replace(/\s+(I|II|III|IV|V)$/, '');
-
-              return (
-                <div
-                  key={upg.id}
-                  className={`flex items-stretch ${
-                    bought
-                      ? 'bg-emerald-500/[0.04]'
-                      : !prevBought
-                        ? 'opacity-70'
-                        : ''
-                  }`}
-                >
-                  <div
-                    className={`relative w-12 sm:w-14 shrink-0 flex items-center justify-center border-r ${
-                      bought
-                        ? 'bg-emerald-500/12 border-emerald-400/25'
-                        : prevBought
-                          ? 'bg-[#090d17]/75 border-slate-700/80'
-                          : 'bg-[#070a12] border-slate-800/80'
-                    }`}
-                  >
-                    <span className="text-xl leading-none">{upg.icon}</span>
-                    {bought && (
-                      <span className="absolute bottom-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500 border border-[#0c101b] text-slate-950 flex items-center justify-center">
-                        <Check className="w-2.5 h-2.5 stroke-[3]" />
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0 px-3 sm:px-3.5 py-3.5 flex items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[13px] font-semibold text-white leading-snug">
-                          {cleanTitle}
-                        </span>
-                        <span className="text-slate-400/90 font-semibold select-none text-[11px]" aria-hidden="true">
-                          |
-                        </span>
-                        <span
-                          className={`text-[10.5px] font-mono-num shrink-0 ${
-                            levelMet ? 'text-slate-400' : 'text-amber-300 font-semibold'
-                          }`}
-                        >
-                          Lv.{upg.minLevel}+
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-slate-400 mt-1">
-                        {chips.map((chip, chipIdx) => (
-                          <React.Fragment key={chip.text}>
-                            {chipIdx > 0 && (
-                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">
-                                |
-                              </span>
-                            )}
-                            <span className={`font-semibold ${STAT_TEXT_CLASS[chip.tone]}`}>
-                              {chip.text}
-                            </span>
-                          </React.Fragment>
-                        ))}
-                      </div>
-                    </div>
-
-                    {bought ? (
-                      <span className="text-[11px] font-bold text-emerald-400 shrink-0 whitespace-nowrap">
-                        {isEn ? 'Done' : 'Изучено'}
-                      </span>
-                    ) : !prevBought ? (
-                      <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 shrink-0 whitespace-nowrap">
-                        <Lock className="w-3 h-3" />
-                        <span>
-                          {isEn ? `Tier ${upg.tier - 1}` : `Ступ. ${upg.tier - 1}`}
-                        </span>
-                      </span>
-                    ) : researchLimitReached ? (
-                      <span className="text-[11px] font-mono-num font-bold text-amber-300 shrink-0 whitespace-nowrap">
-                        15/15 MAX
-                      </span>
-                    ) : !canManageResearch ? (
-                      <span
-                        title={
-                          isEn
-                            ? 'Only Clan Leader and Deputies can research'
-                            : 'Изучать могут глава и заместители'
-                        }
-                        className="text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap"
-                      >
-                        ${upg.costTreasury}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canResearch}
-                        onClick={() => onBuyClanUpgrade(upg.id)}
-                        className={`min-h-[36px] px-3 rounded-xl text-xs font-bold font-mono-num shrink-0 transition whitespace-nowrap ${
-                          canResearch
-                            ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 active:scale-95'
-                            : 'bg-slate-900 border border-slate-800 text-slate-500 cursor-not-allowed'
-                        }`}
-                      >
-                        {!levelMet ? `Lv.${upg.minLevel}` : `$${upg.costTreasury}`}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <ClanResearchView
+          state={state}
+          boughtUpgradesCount={boughtUpgradesCount}
+          researchLimitReached={researchLimitReached}
+          canManageResearch={canManageResearch}
+          selectedBranch={selectedBranch}
+          onSelectBranch={setSelectedBranch}
+          boostsExpanded={boostsExpanded}
+          onToggleBoostsExpanded={() => setBoostsExpanded((v) => !v)}
+          activeBoostLedger={activeBoostLedger}
+          researchSummary={researchSummary}
+          clanLv={clanLv}
+          onBuyClanUpgrade={onBuyClanUpgrade}
+          onOpenResetConfirm={
+            onResetClanResearch ? () => setConfirmResetResearchOpen(true) : undefined
+          }
+        />
       )}
 
       {/* =====================================================================
           SUBVIEW 3: CLAN ROSTER (CLEAN HAIRLINE DIRECTORY)
          ===================================================================== */}
       {clanView === 'roster' && (
-        inClan ? (
-          <div className="space-y-3.5 pt-0.5">
-            {/* Single-Surface 4-Metric Quota Bar */}
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800/70 text-center text-[11px] font-mono-num overflow-hidden">
-              <div className="px-2 py-2.5">
-                <div className="text-slate-400 text-[10px]">
-                  {getClanRoleLabel('leader', roleLabels, state.lang)}
-                </div>
-                <div className="font-bold text-amber-300 mt-0.5">1/1</div>
-              </div>
-              <div className="px-2 py-2.5">
-                <div className="text-slate-400 text-[10px]">
-                  {getClanRoleLabel('deputy', roleLabels, state.lang)}
-                </div>
-                <div className={`font-bold mt-0.5 ${deputyCount >= deputyLimit ? 'text-amber-300' : 'text-slate-200'}`}>
-                  {deputyCount}/{deputyLimit}
-                </div>
-              </div>
-              <div className="px-2 py-2.5">
-                <div className="text-slate-400 text-[10px]">
-                  {getClanRoleLabel('officer', roleLabels, state.lang)}
-                </div>
-                <div className={`font-bold mt-0.5 ${officerCount >= officerLimit ? 'text-amber-300' : 'text-slate-200'}`}>
-                  {officerCount}/{officerLimit}
-                </div>
-              </div>
-              <div className="px-2 py-2.5">
-                <div className="text-slate-400 text-[10px]">{isEn ? 'Members' : 'Состав'}</div>
-                <div className="font-bold text-emerald-400 mt-0.5">
-                  {clanRoster.length}/{maxMembers}
-                </div>
-              </div>
-            </div>
-
-            {/* Clean Hairline Member Rows with Emerald Header */}
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-              <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
-                    <Users className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="text-[13px] font-bold text-emerald-200 tracking-tight truncate">
-                    {isEn ? 'Clan Members' : 'Участники клана'}
-                  </span>
-                </div>
-                <span className="text-[11px] font-mono-num font-semibold text-emerald-300/80 shrink-0">
-                  {clanRoster.length}/{maxMembers}
-                </span>
-              </div>
-              {clanRoster.map((m) => {
-                const canInspect = Boolean(onInspectPlayer && (m.isPlayer || /^\d+$/.test(m.id)));
-                const targetRoleId: ClanRoleId = m.roleId || (m.isFounder ? 'leader' : 'member');
-                const targetRoleDef = getClanRoleDef(targetRoleId);
-                const targetRoleIcon = getClanRoleIcon(targetRoleId, roleLabels);
-                const targetRoleLabel = getClanRoleLabel(targetRoleId, roleLabels, state.lang);
-                const canManageTarget =
-                  !m.isPlayer &&
-                  !m.isFounder &&
-                  /^\d+$/.test(m.id) &&
-                  myRoleDef.rank > targetRoleDef.rank;
-                const assignableRoles = CLAN_ROLES.filter(
-                  (r) => r.id !== 'leader' && r.rank < myRoleDef.rank
-                );
-                const showRolePicker =
-                  canManageTarget &&
-                  myRoleDef.canAssignRolesBelow &&
-                  Boolean(onSetClanMemberRole) &&
-                  assignableRoles.length > 0;
-                const showKickBtn =
-                  canManageTarget && myRoleDef.canKickBelow && Boolean(onKickClanMember);
-                const showTransferBtn =
-                  myRoleId === 'leader' &&
-                  !m.isPlayer &&
-                  /^\d+$/.test(m.id) &&
-                  Boolean(onTransferClanLeader);
-                const isBusy = busyMemberId === m.id;
-                const confirmingKick = kickConfirmId === m.id;
-
-                return (
-                  <div key={m.id} className={m.isPlayer ? 'bg-emerald-500/[0.06]' : ''}>
-                    <button
-                      type="button"
-                      disabled={!canInspect}
-                      onClick={() =>
-                        onInspectPlayer?.({
-                          id: m.id,
-                          nick: m.nick,
-                          avatar: m.avatar,
-                          isPlayer: m.isPlayer,
-                          ...(state.customSyndicate?.tag ? { tag: state.customSyndicate.tag } : {}),
-                          ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
-                        })
-                      }
-                      className="w-full min-h-[60px] text-left flex items-center justify-between gap-2.5 px-3.5 py-3 transition hover:bg-white/[0.02] disabled:cursor-default"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="relative w-8 h-8 shrink-0">
-                          <span className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700/80 overflow-hidden flex items-center justify-center">
-                            <AvatarDisplay
-                              avatar={m.isPlayer && state.profileHidden ? '🕵️' : m.avatar}
-                              emojiClassName="text-base"
-                            />
-                          </span>
-                          {m.isOnline && !(m.isPlayer && state.profileHidden) && (
-                            <span
-                              title={isEn ? 'Online' : 'Онлайн'}
-                              className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0c101b]"
-                            />
-                          )}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-xs">
-                            <span
-                              className={`font-bold truncate ${getNameStyleClass(
-                                m.isPlayer && state.profileHidden
-                                  ? undefined
-                                  : m.isPlayer
-                                    ? state.equippedNameStyleId
-                                    : m.nameStyleId
-                              )}`}
-                            >
-                              {m.isPlayer && state.profileHidden
-                                ? isEn
-                                  ? 'Hidden Trader'
-                                  : 'Скрытый трейдер'
-                                : m.nick}
-                            </span>
-                            {m.isPlayer && state.profileHidden && (
-                              <EyeOff className="w-3 h-3 text-slate-400 shrink-0" />
-                            )}
-                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                            <span className="text-[11px] text-sky-300 font-medium shrink-0">
-                              {targetRoleIcon} {targetRoleLabel}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 font-mono-num">
-                            {isEn ? 'Contrib:' : 'Взнос:'} {formatUsd(m.contrib, 0)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right font-mono-num leading-tight">
-                          <div
-                            className={`text-xs font-bold ${
-                              m.dailyPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {m.dailyPnl >= 0 ? '+' : ''}
-                            {formatUsd(m.dailyPnl, 0)}
-                          </div>
-                          <div className="text-[10px] text-slate-500">PnL</div>
-                        </div>
-                        {canInspect && <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />}
-                      </div>
-                    </button>
-
-                    {(showRolePicker || showKickBtn || showTransferBtn) && (
-                      <div className="px-3.5 py-2 bg-[#080c15] border-t border-slate-800/50 flex flex-wrap items-center justify-between gap-2">
-                        {showRolePicker ? (
-                          <select
-                            disabled={isBusy}
-                            value={targetRoleId}
-                            aria-label={isEn ? 'Member role' : 'Роль участника'}
-                            onChange={async (e) => {
-                              const nextRole = e.target.value as ClanRoleId;
-                              if (!onSetClanMemberRole || nextRole === targetRoleId) return;
-                              setBusyMemberId(m.id);
-                              await onSetClanMemberRole(m.id, nextRole);
-                              setBusyMemberId(null);
-                            }}
-                            className="min-h-[36px] max-w-[185px] sm:max-w-[215px] truncate rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 text-[11px] font-semibold text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
-                          >
-                            {assignableRoles.map((r) => {
-                              const isDeputyFull =
-                                r.id === 'deputy' &&
-                                targetRoleId !== 'deputy' &&
-                                deputyCount >= deputyLimit;
-                              const isOfficerFull =
-                                r.id === 'officer' &&
-                                targetRoleId !== 'officer' &&
-                                officerCount >= officerLimit;
-                              const isBlocked = isDeputyFull || isOfficerFull;
-                              const quotaSuffix =
-                                r.id === 'deputy'
-                                  ? ` (${deputyCount}/${deputyLimit})`
-                                  : r.id === 'officer'
-                                    ? ` (${officerCount}/${officerLimit})`
-                                    : '';
-                              return (
-                                <option key={r.id} value={r.id} disabled={isBlocked}>
-                                  {getClanRoleIcon(r.id, roleLabels)}{' '}
-                                  {getClanRoleLabel(r.id, roleLabels, state.lang)}
-                                  {quotaSuffix}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        ) : (
-                          <span />
-                        )}
-
-                        <div className="flex items-center gap-1.5 ml-auto shrink-0">
-                          {showTransferBtn && !confirmingKick && (
-                            <button
-                              type="button"
-                              disabled={isBusy || transferring}
-                              onClick={() => setTransferTarget({ id: m.id, nick: m.nick })}
-                              className="min-h-[36px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
-                            >
-                              <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                              <span>{isEn ? 'Leader' : 'Лидерство'}</span>
-                            </button>
-                          )}
-
-                          {showKickBtn && (
-                            confirmingKick ? (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={async () => {
-                                    if (!onKickClanMember) return;
-                                    setBusyMemberId(m.id);
-                                    await onKickClanMember(m.id, m.nick);
-                                    setBusyMemberId(null);
-                                    setKickConfirmId(null);
-                                  }}
-                                  className="min-h-[36px] px-3 rounded-lg bg-rose-600/35 hover:bg-rose-600/50 border border-rose-400/60 text-rose-100 text-[11px] font-bold disabled:opacity-50"
-                                >
-                                  {isEn ? 'Kick!' : 'Кик!'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => setKickConfirmId(null)}
-                                  className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold"
-                                >
-                                  ✕
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setKickConfirmId(m.id)}
-                                className="min-h-[36px] px-2.5 rounded-lg bg-rose-950/45 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
-                              >
-                                <UserMinus className="w-3.5 h-3.5 shrink-0" />
-                                <span>{isEn ? 'Kick' : 'Кик'}</span>
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-6 text-center space-y-2">
-            <div className="text-sm font-bold text-white">
-              {isEn ? 'No clan roster' : 'Нет состава клана'}
-            </div>
-            <p className="text-xs text-slate-400">
-              {isEn
-                ? 'Join a player clan or found your own to see teammates and their daily tournament PnL.'
-                : 'Вступи в клан или создай свой, чтобы видеть соклановцев и их вклад в турнир дня.'}
-            </p>
-          </div>
-        )
+        <ClanRosterView
+          state={state}
+          inClan={inClan}
+          clanRoster={clanRoster}
+          maxMembers={maxMembers}
+          roleLabels={roleLabels}
+          myRoleId={myRoleId}
+          deputyCount={deputyCount}
+          deputyLimit={deputyLimit}
+          officerCount={officerCount}
+          officerLimit={officerLimit}
+          transferring={transferring}
+          onInspectPlayer={onInspectPlayer}
+          onSetClanMemberRole={onSetClanMemberRole}
+          onKickClanMember={onKickClanMember}
+          onTransferClanLeader={onTransferClanLeader}
+          onOpenTransferConfirm={setTransferTarget}
+        />
       )}
 
       {/* =====================================================================
           SUBVIEW 4: WAR & DAILY TOURNAMENT
          ===================================================================== */}
       {clanView === 'war' && (
-        <div className="space-y-3.5 pt-0.5">
-          {/* Whale Wave Card */}
-          <div
-            className={`rounded-2xl border overflow-hidden ${
-              whale.isActive
-                ? 'bg-[#0c101b] border-sky-400/45'
-                : 'bg-[#0c101b] border-slate-800/90'
-            }`}
-          >
-            <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sm shrink-0">
-                  🐋
-                </span>
-                <span className="text-[13px] font-bold text-sky-200 tracking-tight truncate">
-                  {t.whalePanelTitle}
-                </span>
-              </div>
-              <span className="text-xs font-extrabold text-amber-300 font-mono-num shrink-0">
-                {formatMmSs(whale.secLeft)}
-              </span>
-            </div>
-
-            <div className="p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-mono-num font-bold text-white">
-                  {whale.coinId}{' '}
-                  <span className="text-slate-400 font-normal">
-                    | {whale.isActive
-                      ? isEn ? 'Live | +10% PnL' : 'Активно | +10% PnL'
-                      : isEn ? '10 min wave' : 'Волна 10 мин'}
-                  </span>
-                </span>
-                <span className="text-[11px] text-slate-400 shrink-0">
-                  {whale.isActive
-                    ? isEn ? 'Ends in' : 'До конца'
-                    : isEn ? 'Starts in' : 'Старт через'}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onJumpToWhale(whale.coinId)}
-                className="w-full min-h-[42px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-              >
-                <span>{isEn ? `Trade ${whale.coinId} Now` : `Открыть ${whale.coinId} на бирже`}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Daily Standings Table */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/70 overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
-                  <Trophy className="w-3.5 h-3.5" />
-                </span>
-                <span className="text-[13px] font-bold text-amber-200 tracking-tight truncate">
-                  {t.dailyTournamentTitle}
-                </span>
-              </div>
-              <div className="text-[11px] font-mono-num font-bold text-amber-300 flex items-center gap-1 shrink-0">
-                <Clock className="w-3 h-3 text-amber-300/80" />
-                <span>{utcDaily.hhmmss}</span>
-              </div>
-            </div>
-
-            <div className="px-3.5 py-2 bg-[#080c15] text-[11px] text-slate-400 flex items-center justify-between gap-2">
-              {inClan ? (
-                <>
-                  <span className="truncate">
-                    <strong className="text-amber-300 font-mono-num">[{mySyndicate.tag}]</strong> |{' '}
-                    {isEn ? 'Your PnL:' : 'Твой PnL:'}{' '}
-                    <strong className={`font-mono-num ${state.dailyTournamentPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {state.dailyTournamentPnl >= 0 ? '+' : ''}
-                      {formatUsd(state.dailyTournamentPnl)}
-                    </strong>
-                  </span>
-                  <span className="text-[10.5px] text-slate-500 shrink-0">{t.tournamentResetLabel}</span>
-                </>
-              ) : (
-                <span>
-                  {isEn
-                    ? 'Join or found a clan for daily prizes'
-                    : 'Вступи в клан или создай свой для участия в призах'}
-                </span>
-              )}
-            </div>
-
-            {directoryClans.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-slate-400">
-                {isEn
-                  ? 'No player clans exist yet. Found the very first clan!'
-                  : 'Кланов пока нет — первый клан ещё никто не создал!'}
-              </div>
-            ) : (
-              directoryClans.map((syn, idx) => {
-                const isMine = inClan && state.customSyndicate?.tag === syn.tag;
-                return (
-                  <div
-                    key={syn.tag}
-                    className={`flex items-center justify-between px-3.5 py-3 ${
-                      isMine ? 'bg-sky-500/[0.08]' : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-xs font-bold text-slate-400 w-5 font-mono-num">#{idx + 1}</span>
-                      <span className="text-lg shrink-0">{syn.icon}</span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          [{syn.tag}] {syn.name}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-mono-num">
-                          {syn.members} {isEn ? 'm.' : 'уч.'}
-                          {syn.onlineCount > 0 ? ` | ${syn.onlineCount} ${isEn ? 'online' : 'онлайн'}` : ''}
-                          {idx < 3 ? ` | 🏆 $${idx === 0 ? 120 : idx === 1 ? 75 : 40}` : ''}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-bold font-mono-num shrink-0 ${
-                        syn.teamPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {syn.teamPnl >= 0 ? '+' : ''}
-                      {formatUsd(syn.teamPnl, 0)}
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        <ClanWarView
+          state={state}
+          inClan={inClan}
+          mySyndicate={mySyndicate}
+          whale={whale}
+          utcDaily={utcDaily}
+          directoryClans={directoryClans}
+          onJumpToWhale={onJumpToWhale}
+        />
       )}
 
       {/* =====================================================================

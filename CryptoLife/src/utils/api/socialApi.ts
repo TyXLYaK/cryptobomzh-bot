@@ -547,6 +547,7 @@ export interface RemoteDirectMessage {
   readAt: string | null;
   isSelf: boolean;
   messageFrameId?: string;
+  nameStyleId?: string;
 }
 
 export interface DmThreadsResponse {

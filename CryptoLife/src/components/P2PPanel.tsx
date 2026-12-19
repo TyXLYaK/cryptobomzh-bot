@@ -2,10 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Award,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
   Filter,
   Handshake,
   Lock,
@@ -16,11 +14,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Skull,
-  ThumbsUp,
   X,
 } from 'lucide-react';
 import {
@@ -28,7 +21,6 @@ import {
   getP2PTrustProfile,
   P2P_AUTO_SLEEP_PRESETS_MIN,
   P2P_RULES,
-  P2P_TRUST_TIERS,
   sanitizeP2PAutoSleepMin,
   type P2PTrustSummary,
 } from '../core/p2pTrust';
@@ -62,6 +54,9 @@ import { MentalIcon } from './HudIcons';
 import type { SoundKind } from '../utils/soundFx';
 import { InfoNotePopover } from './InfoNotePopover';
 import { P2PModals } from './p2p/P2PModals';
+import { formatAutoSleepPreset, formatTrustBadge } from './p2p/p2pHelpers';
+import { P2PActiveDealsView } from './p2p/P2PActiveDealsView';
+import { P2PTrustView } from './p2p/P2PTrustView';
 
 export type P2PSubtab = 'deals' | 'active' | 'trust';
 
@@ -84,80 +79,6 @@ interface P2PPanelProps {
   onUpdateTrust: (trust: P2PTrustSummary) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind) => void;
-}
-
-function formatAutoSleepPreset(min: number, en: boolean): string {
-  if (min <= 0) return en ? 'Off' : 'Выкл';
-  if (min < 60) return en ? `${min}m` : `${min} мин`;
-  const h = Math.round(min / 60);
-  return en ? `${h}h` : `${h} ч`;
-}
-
-function formatDealCountdown(secLeft: number): string {
-  const safe = Math.max(0, Math.floor(secLeft));
-  const hrs = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hrs > 0) {
-    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  return `${mins}:${String(secs).padStart(2, '0')}`;
-}
-
-function formatTrustBadge(
-  ratingPct: number | null,
-  ratedDeals: number,
-  scamStrikes: number,
-  lang: 'ru' | 'en',
-  prevSeasonRatingPct?: number | null
-): { text: string; cls: string } {
-  const profile = getP2PTrustProfile({
-    ratingPct,
-    ratedDeals,
-    scamStrikes,
-    dealsToday: 0,
-    prevSeasonRatingPct,
-  });
-  if (profile.tier === 'scammer') {
-    return {
-      text:
-        lang === 'en'
-          ? `🚨 Scammer ${ratingPct !== null ? `${ratingPct.toFixed(0)}%` : ''} (${scamStrikes})`
-          : `🚨 Кидала ${ratingPct !== null ? `${ratingPct.toFixed(0)}%` : ''} (${scamStrikes})`,
-      cls: 'bg-rose-500/15 border-rose-500/45 text-rose-300',
-    };
-  }
-  if (profile.isProbation) {
-    return {
-      text:
-        lang === 'en'
-          ? `🌱 Calibration (${ratedDeals}/${P2P_RULES.minDealsForRating})`
-          : `🌱 Калибровка (${ratedDeals}/${P2P_RULES.minDealsForRating})`,
-      cls: 'bg-slate-800/80 border-slate-700 text-slate-300',
-    };
-  }
-  if (profile.tier === 'elite') {
-    return {
-      text: `👑 ${ratingPct?.toFixed(1)}% (${ratedDeals})`,
-      cls: 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300',
-    };
-  }
-  if (profile.tier === 'trusted') {
-    return {
-      text: `🛡️ ${ratingPct?.toFixed(1)}% (${ratedDeals})`,
-      cls: 'bg-sky-500/15 border-sky-400/45 text-sky-300',
-    };
-  }
-  if (profile.tier === 'shaky') {
-    return {
-      text: `⚠️ ${ratingPct?.toFixed(1)}% (${ratedDeals})`,
-      cls: 'bg-amber-500/15 border-amber-400/45 text-amber-300',
-    };
-  }
-  return {
-    text: `⚖️ ${ratingPct?.toFixed(1)}% (${ratedDeals})`,
-    cls: 'bg-slate-800/80 border-slate-600 text-slate-200',
-  };
 }
 
 function mapP2PError(error: string | undefined, lang: 'ru' | 'en', extra?: P2PMutationResponse): string {
@@ -1509,656 +1430,49 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
 
       {/* SUBTAB 2: ACTIVE DEALS & LIVE DEAL CHAT ROOM */}
       {subtab === 'active' && (
-        <div className="space-y-2.5">
-          {activeDeal ? (
-            <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/35 overflow-hidden">
-              {/* Deal Room Top Bar */}
-              <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-indigo-100 flex items-center gap-1.5 flex-wrap">
-                    <span>
-                      {en ? `Deal #${activeDeal.id}` : `Сделка #${activeDeal.id}`} |{' '}
-                      {formatCoinQty(activeDeal.qty, activeDeal.coinId)} {activeDeal.coinId}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void openReviewsForUser(activeDeal.counterpartyUserId)}
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-200 font-bold"
-                    >
-                      👍{activeDeal.counterpartyLikes ?? 0} 👎{activeDeal.counterpartyDislikes ?? 0}
-                    </button>
-                  </div>
-                  <div className="text-[11px] text-slate-300 font-mono-num flex items-center flex-wrap gap-x-1.5 mt-0.5">
-                    <strong className="text-white">{formatUsd(activeDeal.usdTotal)}</strong>
-                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                    <span>{activeDeal.method}</span>
-                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                    <span className="text-amber-300 font-extrabold">
-                      {en ? 'Fee' : 'Комиссия'} {(activeDeal.feeRate * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveDealId(null)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#070a12] border border-slate-800 hover:border-slate-700 text-[11px] font-bold text-slate-300 shrink-0"
-                >
-                  {en ? 'All deals' : 'К списку'}
-                </button>
-              </div>
-              <div className="p-3 space-y-2.5">
-
-              {/* Buyer vs Seller + Escrow Status */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-[#070a12] border border-emerald-500/30 p-2">
-                  <div className="text-[10px] font-bold text-emerald-300 uppercase">
-                    {en ? 'Buyer (sends USD)' : 'Покупатель (USD)'}
-                  </div>
-                  <div className="text-xs font-bold text-white flex items-center gap-1.5 mt-0.5 truncate">
-                    <span>{activeDeal.buyerAvatar}</span>
-                    <span className="truncate">{activeDeal.buyerNick}</span>
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#070a12] border border-amber-500/30 p-2">
-                  <div className="text-[10px] font-bold text-amber-300 uppercase">
-                    {en ? `Seller (sends ${activeDeal.coinId})` : `Продавец (${activeDeal.coinId})`}
-                  </div>
-                  <div className="text-xs font-bold text-white flex items-center gap-1.5 mt-0.5 truncate">
-                    <span>{activeDeal.sellerAvatar}</span>
-                    <span className="truncate">{activeDeal.sellerNick}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Escrow Lock & 2-Hour Countdown Banner */}
-              {(() => {
-                const secLeft = Math.max(0, Math.floor((Date.parse(activeDeal.expiresAt) - nowMs) / 1000));
-                return (
-                  <div className="rounded-xl bg-indigo-500/10 border border-indigo-400/30 px-2.5 py-2 text-[11px] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-indigo-200 font-bold">
-                      <Lock className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                      <span>
-                        {activeDeal.status === 'active'
-                          ? en
-                            ? 'Stage 1 (2h): waiting for taker transfer'
-                            : 'Этап 1 (2 ч): ждём перевод контрагента'
-                          : activeDeal.status === 'paid'
-                            ? en
-                              ? 'Stage 2 (2h): creator must verify & release'
-                              : 'Этап 2 (2 ч): создатель должен подтвердить и отпустить'
-                            : activeDeal.status === 'completed'
-                              ? en
-                                ? 'Deal completed & settled'
-                                : 'Сделка успешно завершена'
-                              : activeDeal.status === 'disputed_scam_caught'
-                                ? en
-                                  ? 'Scam caught! Escrow refunded'
-                                  : 'Кидок раскрыт! Эскроу возвращён'
-                                : activeDeal.status === 'completed_scam'
-                                  ? en
-                                    ? 'Scam reported | seasonal strike issued'
-                                    : 'Кидок зафиксирован | сезонный страйк выдан'
-                                  : en
-                                    ? 'Deal expired | escrows refunded'
-                                    : 'Время (2 ч) истекло | эскроу возвращён'}
-                      </span>
-                    </div>
-                    {(activeDeal.status === 'active' || activeDeal.status === 'paid') && (
-                      <span className="font-mono-num text-amber-300 font-bold flex items-center gap-1 shrink-0">
-                        <Clock className="w-3 h-3" />
-                        {formatDealCountdown(secLeft)}
-                      </span>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Live Deal Chat */}
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 h-52 overflow-y-auto space-y-2">
-                {dealMessages.length === 0 ? (
-                  <div className="text-center text-[11px] text-slate-500 py-8">
-                    {en ? 'Start chatting with your counterparty...' : 'Напишите контрагенту по сделке...'}
-                  </div>
-                ) : (
-                  dealMessages.map((msg) =>
-                    msg.isSystem ? (
-                      <div
-                        key={msg.id}
-                        className="rounded-lg bg-slate-900/90 border border-slate-700/70 px-2.5 py-1.5 text-[11px] text-slate-300 text-center"
-                      >
-                        {msg.text}
-                      </div>
-                    ) : (
-                      <div
-                        key={msg.id}
-                        className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'}`}
-                      >
-                        <div className="text-[10px] text-slate-500 mb-0.5 px-1">
-                          {msg.senderAvatar} {msg.senderNick}
-                        </div>
-                        <div
-                          className={`max-w-[85%] rounded-xl px-2.5 py-1.5 text-xs break-words ${
-                            msg.isSelf
-                              ? 'bg-emerald-500/20 border border-emerald-400/35 text-emerald-100'
-                              : 'bg-slate-800/90 border border-slate-700 text-slate-100'
-                          }`}
-                        >
-                          {msg.text}
-                        </div>
-                      </div>
-                    )
-                  )
-                )}
-                <div ref={chatBottomRef} />
-              </div>
-
-              {(activeDeal.status === 'active' || activeDeal.status === 'paid') && (
-                <form onSubmit={(e) => void handleSendChat(e)} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={chatText}
-                    onChange={(e) => setChatText(e.target.value)}
-                    maxLength={240}
-                    placeholder={en ? 'Message counterparty...' : 'Написать в чат сделки...'}
-                    className="flex-1 h-10 rounded-xl bg-[#070a12] border border-slate-800 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400/60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sendingMsg || !chatText.trim()}
-                    className="w-10 h-10 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white flex items-center justify-center shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
-              )}
-
-              {/* Deal Action Controls */}
-              {activeDeal.status === 'active' && !activeDeal.amIMaker && (
-                <div className="space-y-2 pt-1 border-t border-slate-800/80">
-                  <button
-                    type="button"
-                    disabled={busyAction === `paid_${activeDeal.id}`}
-                    onClick={() => void handleMarkPaid(activeDeal, false)}
-                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>
-                      {activeDeal.myRole === 'buyer'
-                        ? en
-                          ? `Pay ${formatUsd(activeDeal.usdTotal)} honestly (freeze escrow)`
-                          : `Перевести ${formatUsd(activeDeal.usdTotal)} честно (в эскроу)`
-                        : en
-                          ? `Send ${formatCoinQty(activeDeal.qty, activeDeal.coinId)} ${activeDeal.coinId} honestly (escrow)`
-                          : `Передать ${formatCoinQty(activeDeal.qty, activeDeal.coinId)} ${activeDeal.coinId} честно (в эскроу)`}
-                    </span>
-                  </button>
-
-                  {confirmScamDealId === activeDeal.id ? (
-                    <div className="rounded-xl bg-rose-500/15 border border-rose-500/45 p-2.5 space-y-2">
-                      <div className="text-[11px] text-rose-200 font-bold">
-                        {en
-                          ? 'Warning: if creator verifies the transfer, you lose a 15% fine (min $15) + seasonal trust strike (-15%) & game-wide debuffs!'
-                          : 'Осторожно: если создатель проверит перевод, ты получишь штраф 15% (мин. $15), сезонный страйк (-15%) и жёсткие дебафы по всей игре!'}
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmScamDealId(null)}
-                          className="py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold"
-                        >
-                          {en ? 'Cancel' : 'Отмена'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyAction === `paid_${activeDeal.id}`}
-                          onClick={() => void handleMarkPaid(activeDeal, true)}
-                          className="py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black"
-                        >
-                          {en ? 'Send Fake Receipt' : 'Отправить фейк-чек'}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmScamDealId(activeDeal.id)}
-                      className="w-full py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <Skull className="w-3.5 h-3.5" />
-                      <span>{en ? 'Risky: Send fake receipt (scam)' : 'Рискнуть: отправить фейк-чек (кидок)'}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {activeDeal.status === 'active' && activeDeal.amIMaker && (
-                <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-[11px] text-slate-300 space-y-2">
-                  <div>
-                    {en
-                      ? 'Waiting for counterparty transfer (2h auto-cancel + full escrow refund)...'
-                      : 'Ждём перевод контрагента (через 2 ч автоотмена и возврат эскроу)...'}
-                  </div>
-                  {Date.parse(activeDeal.expiresAt) <= nowMs && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDisputeDeal(activeDeal)}
-                      className="w-full min-h-[36px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black transition"
-                    >
-                      {en ? 'Expire & Refund' : 'Вернуть эскроу'}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {activeDeal.status === 'paid' && activeDeal.amIMaker && (
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
-                  <button
-                    type="button"
-                    disabled={busyAction === `dispute_${activeDeal.id}`}
-                    onClick={() => void handleDisputeDeal(activeDeal)}
-                    className="py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-black text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <ShieldAlert className="w-4 h-4 shrink-0" />
-                    <span>{en ? 'Verify / Dispute' : 'Проверить / Спор'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction === `release_${activeDeal.id}`}
-                    onClick={() => void handleReleaseDeal(activeDeal)}
-                    className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>{en ? 'Confirm & Release' : 'Отпустить эскроу'}</span>
-                  </button>
-                </div>
-              )}
-
-              {activeDeal.status === 'paid' && !activeDeal.amIMaker && (
-                <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-[11px] text-slate-300 space-y-2">
-                  <div>
-                    {en
-                      ? 'Transfer frozen! Creator has 2h to release (auto-refunds both sides if expired).'
-                      : 'Перевод в эскроу! У создателя 2 часа на подтверждение — при просрочке средства вернутся обеим сторонам.'}
-                  </div>
-                  {Date.parse(activeDeal.expiresAt) <= nowMs && (
-                    <button
-                      type="button"
-                      disabled={busyAction === `dispute_${activeDeal.id}`}
-                      onClick={() => void handleDisputeDeal(activeDeal)}
-                      className="w-full min-h-[36px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black transition"
-                    >
-                      {en ? 'Refund Escrow' : 'Вернуть эскроу'}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {activeDeal.canReview && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReviewDeal(activeDeal);
-                    setReviewSentiment(
-                      activeDeal.allowScamFlag || activeDeal.status === 'expired' ? 'dislike' : 'like'
-                    );
-                    setReviewComment('');
-                  }}
-                  className="w-full py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
-                >
-                  <ThumbsUp className="w-4 h-4" />
-                  <span>{en ? 'Leave Written Review (👍/👎)' : 'Оставить отзыв (👍/👎)'}</span>
-                </button>
-              )}
-              </div>
-            </div>
-          ) : openDeals.length === 0 ? (
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-5 text-center space-y-1.5">
-              <MessageSquare className="w-7 h-7 text-slate-600 mx-auto" />
-              <div className="text-sm font-bold text-slate-200">
-                {en ? 'No active deals' : 'Активных сделок нет'}
-              </div>
-              <div className="text-[11px] text-slate-400">
-                {en ? 'Pick an order | 2h server escrow' : 'Возьми ордер | эскроу 2 часа'}
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/75 overflow-hidden">
-              {openDeals.map((deal) => {
-                const cpBadge = formatTrustBadge(
-                  deal.counterpartyRatingPct,
-                  deal.counterpartyRatedDeals,
-                  deal.counterpartyScamStrikes,
-                  state.lang
-                );
-                const secLeft = Math.max(0, Math.floor((Date.parse(deal.expiresAt) - nowMs) / 1000));
-                return (
-                  <button
-                    key={deal.id}
-                    type="button"
-                    onClick={() => setActiveDealId(deal.id)}
-                    className="w-full text-left hover:bg-slate-900/70 p-3 space-y-2 transition"
-                  >
-                    <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
-                          <span>{deal.counterpartyAvatar}</span>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-white truncate">
-                            #{deal.id}
-                            <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                            {deal.counterpartyNick}
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-mono-num text-slate-300 truncate">
-                            <span className="font-bold">{cpBadge.text}</span>
-                            <span className="mx-1.5 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                            <span className="text-slate-400">
-                              {formatCoinQty(deal.qty, deal.coinId)} {deal.coinId}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-sm font-black font-mono-num text-white">
-                          {formatUsd(deal.usdTotal)}
-                        </div>
-                        <div className="text-[11px] text-amber-300 font-mono-num font-semibold">
-                          ⏱ {formatDealCountdown(secLeft)}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="pt-1.5 border-t border-slate-800/60 flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-indigo-300 font-bold truncate min-w-0">
-                        {deal.status === 'paid'
-                          ? deal.amIMaker
-                            ? en
-                              ? '⚡ Action required: Verify & Release'
-                              : '⚡ Твой ход: Проверь и отпусти эскроу'
-                            : en
-                              ? 'Waiting for creator release'
-                              : 'Ждём отпуск от создателя'
-                          : !deal.amIMaker
-                            ? en
-                              ? '⚡ Action required: Transfer assets'
-                              : '⚡ Твой ход: Переведи активы'
-                            : en
-                              ? 'Waiting for taker transfer'
-                              : 'Ждём перевод контрагента'}
-                      </span>
-                      <span className="text-slate-300 font-semibold shrink-0 whitespace-nowrap">
-                        {en ? 'Open chat →' : 'Открыть чат →'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <P2PActiveDealsView
+          lang={state.lang}
+          en={en}
+          nowMs={nowMs}
+          activeDeal={activeDeal}
+          openDeals={openDeals}
+          dealMessages={dealMessages}
+          chatText={chatText}
+          setChatText={setChatText}
+          sendingMsg={sendingMsg}
+          busyAction={busyAction}
+          confirmScamDealId={confirmScamDealId}
+          setConfirmScamDealId={setConfirmScamDealId}
+          chatBottomRef={chatBottomRef}
+          onSelectDeal={setActiveDealId}
+          onOpenReviews={(uid) => void openReviewsForUser(uid)}
+          onSendChat={(e) => void handleSendChat(e)}
+          onMarkPaid={(deal, isFake) => void handleMarkPaid(deal, isFake)}
+          onDisputeDeal={(deal) => void handleDisputeDeal(deal)}
+          onReleaseDeal={(deal) => void handleReleaseDeal(deal)}
+          onOpenReviewDeal={(deal) => {
+            setReviewDeal(deal);
+            setReviewSentiment(deal.allowScamFlag || deal.status === 'expired' ? 'dislike' : 'like');
+            setReviewComment('');
+          }}
+        />
       )}
 
       {/* SUBTAB 3: SEASONAL TRUST FORMULA, TIERS & HISTORY */}
       {subtab === 'trust' && (
-        <div className="space-y-3">
-          {/* Visual Formula Card */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
-              <div className="text-[13px] font-bold text-sky-200 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                </span>
-                <span>{en ? 'Trust Formula' : 'Формула рейтинга'}</span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {board?.me?.userId && (
-                  <button
-                    type="button"
-                    onClick={() => void openReviewsForUser(board.me.userId)}
-                    className="px-2 py-0.5 rounded-lg bg-[#070a12] border border-slate-800 text-[10px] font-bold text-slate-200 hover:border-sky-400/50 transition"
-                  >
-                    👍 {currentTrust.likesCount ?? 0} / 👎 {currentTrust.dislikesCount ?? 0}
-                  </button>
-                )}
-                <InfoNotePopover
-                  title={en ? 'How Trust Is Calculated' : 'Как считается рейтинг доверия'}
-                  body={
-                    en
-                      ? '65% comes from completed deal share, 35% from fast response speed (≤5m gives 100%), and each scam/lost dispute deducts 15%. Calibration takes 5 rated deals.'
-                      : '65% — доля успешно закрытых сделок, 35% — скорость отклика (≤5 мин даёт максимум 100%), -15% за каждый скам или проигранный спор. Калибровка — 5 оценённых сделок.'
-                  }
-                  tip={
-                    en
-                      ? 'Resets every 21 days with the season; ≥75% unlocks a $1,200 carryover limit next season.'
-                      : 'Сбрасывается каждые 21 день с сезоном; рейтинг ≥75% повышает стартовый лимит до $1,200 в следующем сезоне.'
-                  }
-                  ariaLabel={en ? 'Trust formula info' : 'Подробнее о формуле рейтинга'}
-                  tone="emerald"
-                />
-              </div>
-            </div>
-
-            <div className="p-3.5 space-y-2.5">
-              <div className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] py-2 text-center font-mono-num">
-                <div className="px-2">
-                  <div className="text-sm font-black text-emerald-300">65%</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{en ? 'Deals' : 'Сделки'}</div>
-                </div>
-                <div className="px-2">
-                  <div className="text-sm font-black text-sky-300">+35%</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{en ? 'Speed' : 'Скорость'}</div>
-                </div>
-                <div className="px-2">
-                  <div className="text-sm font-black text-rose-400">-15%</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{en ? 'Scam' : 'Скам'}</div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono-num text-slate-400 px-0.5">
-                <span>{en ? 'Reply ≤5m: 100%' : 'Отклик ≤5м: 100%'}</span>
-                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                <span>{en ? '2h / step' : '2ч / шаг'}</span>
-                <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                <span>{en ? '21d | ≥75%→$1.2k' : '21д | ≥75%→$1.2k'}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Trust Tiers */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
-              <div className="text-[13px] font-bold text-emerald-200 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
-                  <Award className="w-3.5 h-3.5" />
-                </span>
-                <span>{en ? 'Trust Tiers' : 'Уровни доверия'}</span>
-              </div>
-              <InfoNotePopover
-                title={en ? 'Global P2P Buffs & Penalties' : 'Бафы и штрафы уровней'}
-                body={
-                  en
-                    ? 'Higher trust lowers Spot & P2P fees, reduces stress gain, and increases bank loan limits. Scammer status severely cuts deal limits, raises fees/slippage, and caps futures leverage.'
-                    : 'Высокий уровень снижает комиссии Спота и P2P, уменьшает стресс и расширяет лимит кредита. Низкий уровень (Скам) режет лимиты, повышает комиссии и ограничивает плечо фьючерсов.'
-                }
-                ariaLabel={en ? 'Trust tiers info' : 'Подробнее об уровнях доверия'}
-                tone="emerald"
-              />
-            </div>
-            <div className="divide-y divide-slate-800/70">
-              {(['elite', 'trusted', 'standard', 'newbie', 'shaky', 'scammer'] as const).map((tid) => {
-                const tier = P2P_TRUST_TIERS[tid];
-                const isMine = myProfile.tier === tid;
-                const spotPct = Math.round((tier.spotFeeMult - 1) * 100);
-                const stressPct = Math.round((tier.stressGainMult - 1) * 100);
-                const bankPct = Math.round((tier.bankLoanMult - 1) * 100);
-
-                return (
-                  <div
-                    key={tid}
-                    className={`px-3.5 py-2.5 text-[11px] space-y-1 ${
-                      isMine ? 'bg-emerald-500/[0.07]' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 font-bold">
-                      <span className="text-white truncate">
-                        {tier.icon} {en ? tier.enLabel : tier.ruLabel}
-                        {isMine && (
-                          <span className="ml-1.5 text-[10px] text-emerald-300">
-                            ({en ? 'You' : 'Вы'})
-                          </span>
-                        )}
-                      </span>
-                      <span className="font-mono-num text-slate-300 shrink-0">
-                        ≤${tier.maxDealUsd.toLocaleString('en-US')}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{tier.maxDealsPerDay}/{en ? 'd' : 'д'} |{' '}
-                        <span className="text-amber-300">{(tier.p2pFeeRate * 100).toFixed(1)}%</span>
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-mono-num">
-                      {tier.isBuffed ? (
-                        <>
-                          <span className="text-emerald-300 font-semibold">
-                            {en ? 'Spot' : 'Спот'} {spotPct}%
-                          </span>
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-sky-300 font-semibold">
-                            {en ? 'Stress' : 'Стресс'} {stressPct}%
-                          </span>
-                          {tier.optionPayoutDelta > 0 && (
-                            <>
-                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                              <span className="text-amber-300 font-semibold">
-                                {en ? 'Opt' : 'Опц'} +{tier.optionPayoutDelta}x
-                              </span>
-                            </>
-                          )}
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-emerald-300 font-semibold">
-                            {en ? 'Bank' : 'Банк'} +{bankPct}%
-                          </span>
-                        </>
-                      ) : tier.isDebuffed ? (
-                        <>
-                          <span className="text-rose-300 font-semibold">
-                            {en ? 'Spot' : 'Спот'} +{spotPct}%
-                          </span>
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-rose-300 font-semibold">
-                            {en ? 'Slip' : 'Проск'} +{(tier.spotSlipAdd * 100).toFixed(1)}%
-                          </span>
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-rose-300 font-semibold">
-                            {en ? 'Stress' : 'Стресс'} +{stressPct}%
-                          </span>
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-amber-300 font-semibold">≤{tier.maxLeverageCap}x</span>
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-rose-300 font-semibold">
-                            {en ? 'Bank' : 'Банк'} {bankPct}%
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-slate-400">
-                          {en ? '1.0x base | 5+ deals for buffs' : '1.0x база | 5+ сделок до бонусов'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Finished Deals History */}
-          {finishedDeals.length > 0 && (
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-              <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
-                <div className="text-[13px] font-bold text-indigo-200 flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
-                    <Clock className="w-3.5 h-3.5" />
-                  </span>
-                  <span>{en ? 'Recent Completed Deals' : 'История сделок'}</span>
-                </div>
-                <span className="text-xs font-mono-num text-indigo-300/80">{finishedDeals.length}</span>
-              </div>
-              <div className="divide-y divide-slate-800/70">
-                {finishedDeals.slice(0, 12).map((d) => (
-                  <div
-                    key={d.id}
-                    className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-[11px]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
-                        <span>{d.counterpartyAvatar}</span>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-100 truncate">
-                          #{d.id}
-                          <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          {d.counterpartyNick}
-                        </div>
-                        <div className="text-[10.5px] text-slate-400 font-mono-num mt-0.5 truncate">
-                          <span>
-                            {formatCoinQty(d.qty, d.coinId)} {d.coinId}
-                          </span>
-                          <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span
-                            className={
-                              d.status === 'completed'
-                                ? 'text-emerald-400 font-semibold'
-                                : d.status === 'disputed_scam_caught'
-                                  ? 'text-sky-300 font-semibold'
-                                  : d.status === 'completed_scam'
-                                    ? 'text-rose-400 font-semibold'
-                                    : 'text-slate-400'
-                            }
-                          >
-                            {d.status === 'completed'
-                              ? en
-                                ? 'Completed'
-                                : 'Завершена'
-                              : d.status === 'disputed_scam_caught'
-                                ? en
-                                  ? 'Scam caught'
-                                  : 'Кидок раскрыт'
-                                : d.status === 'completed_scam'
-                                  ? en
-                                    ? 'Scammed'
-                                    : 'Кидок'
-                                  : en
-                                    ? 'Expired (refunded)'
-                                    : 'Истекла (возврат)'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right font-mono-num">
-                        <div className="text-xs font-extrabold text-white">
-                          {formatUsd(d.usdTotal)}
-                        </div>
-                      </div>
-                      {d.canReview && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReviewDeal(d);
-                            setReviewSentiment(
-                              d.allowScamFlag || d.status === 'expired' ? 'dislike' : 'like'
-                            );
-                            setReviewComment('');
-                          }}
-                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[11px] shrink-0 transition"
-                        >
-                          {en ? 'Review' : 'Отзыв'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        <P2PTrustView
+          en={en}
+          myUserId={board?.me?.userId}
+          currentTrust={currentTrust}
+          myProfile={myProfile}
+          finishedDeals={finishedDeals}
+          onOpenReviews={(uid) => void openReviewsForUser(uid)}
+          onOpenReviewDeal={(deal) => {
+            setReviewDeal(deal);
+            setReviewSentiment(deal.allowScamFlag || deal.status === 'expired' ? 'dislike' : 'like');
+            setReviewComment('');
+          }}
+        />
       )}
 
       <P2PModals

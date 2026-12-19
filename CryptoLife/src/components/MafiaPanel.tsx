@@ -17,7 +17,6 @@ import {
   MessageSquare,
   Moon,
   Play,
-  Plus,
   RefreshCw,
   RotateCcw,
   Send,
@@ -29,7 +28,6 @@ import {
   UserPlus,
   Users,
   Vote,
-  WifiOff,
   X,
   Zap,
 } from 'lucide-react';
@@ -40,7 +38,6 @@ import {
   onWsStatusChange,
 } from '../utils/wsClient';
 import {
-  buildMafiaRolePool,
   isMafiaTeamRole,
   MAFIA_ALLOWED_DISCUSS_SEC,
   MAFIA_ALLOWED_ENTRY_FEE,
@@ -76,6 +73,14 @@ import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
+import {
+  formatMsgTime,
+  formatTimer,
+  mapMafiaError,
+  phaseLabel,
+} from './mafia/mafiaHelpers';
+import { MafiaLobbyView } from './mafia/MafiaLobbyView';
+import { MafiaHelpModal } from './mafia/MafiaHelpModal';
 
 export interface MafiaPanelProps {
   state: GameState;
@@ -92,112 +97,6 @@ export interface MafiaPanelProps {
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
-}
-
-const ROLE_ORDER: MafiaRoleId[] = ['citizen', 'scammer', 'don', 'sheriff', 'doctor', 'blocker'];
-
-function formatTimer(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function formatMsgTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function mapMafiaError(code: string | undefined, isEn: boolean): string {
-  switch (code) {
-    case 'offline':
-      return isEn ? 'Online connection required for multiplayer Mafia.' : 'Нужна связь с сервером для комнат Мафии.';
-    case 'room_not_found':
-    case 'not_found':
-      return isEn ? 'Room not found or already closed.' : 'Комната не найдена или уже закрыта.';
-    case 'wrong_password':
-      return isEn ? 'Wrong room password.' : 'Неверный пароль комнаты.';
-    case 'room_full':
-      return isEn ? 'Room is already full.' : 'В комнате нет свободных мест.';
-    case 'game_already_started':
-    case 'already_started':
-      return isEn ? 'Match already started in this room.' : 'Партия в этой комнате уже началась.';
-    case 'need_min_players':
-    case 'not_enough_players':
-      return isEn
-        ? `At least ${MAFIA_MIN_PLAYERS} players are needed to start.`
-        : `Для старта нужно минимум ${MAFIA_MIN_PLAYERS} игроков.`;
-    case 'host_only':
-      return isEn ? 'Only the room host can do this.' : 'Это может сделать только создатель комнаты.';
-    case 'not_in_room':
-      return isEn ? 'You are no longer in this room.' : 'Вы уже вышли из этой комнаты.';
-    case 'cannot_target_self':
-      return isEn ? 'You cannot target yourself.' : 'Нельзя выбрать самого себя.';
-    case 'cannot_target_teammate':
-      return isEn ? 'You cannot attack a fellow Scammer.' : 'Нельзя атаковать своего подельника.';
-    case 'same_target_twice':
-      return isEn
-        ? 'You cannot pick the same player two nights in a row.'
-        : 'Нельзя выбирать одного и того же игрока 2 ночи подряд.';
-    case 'invalid_target':
-      return isEn ? 'Target player is not eligible.' : 'Этого игрока нельзя выбрать.';
-    case 'night_silence':
-      return isEn ? 'City sleeps at night — public chat is quiet.' : 'Ночью город спит — общий чат закрыт.';
-    case 'ghosts_use_ghost_chat':
-      return isEn ? 'Eliminated players speak in Ghost Chat.' : 'Выбывшие игроки общаются в чате призраков.';
-    case 'mafia_chat_forbidden':
-      return isEn
-        ? 'Mafia chat is open to alive Mafia at night.'
-        : 'Чат Мафии открыт живым скамерам ночью.';
-    case 'ghost_chat_forbidden':
-      return isEn
-        ? 'Ghost chat is only for eliminated players during a match.'
-        : 'Чат призраков доступен только выбывшим во время партии.';
-    case 'insufficient_balance':
-      return isEn
-        ? 'Not enough cash for the table stake.'
-        : 'Недостаточно средств на балансе для ставки стола.';
-    case 'rate_limited':
-      return isEn ? 'Too fast — wait a moment.' : 'Слишком часто — подождите пару секунд.';
-    default:
-      return isEn ? 'Action failed — try again.' : 'Не удалось выполнить действие — попробуйте ещё раз.';
-  }
-}
-
-function phaseLabel(phase: MafiaPhase, roundNum: number, isEn: boolean): { text: string; tone: string } {
-  switch (phase) {
-    case 'lobby':
-      return {
-        text: isEn ? 'Lobby' : 'Лобби | Набор',
-        tone: 'bg-indigo-500/20 border-indigo-400/45 text-indigo-200',
-      };
-    case 'role_reveal':
-      return {
-        text: isEn ? 'Role Reveal' : 'Раздача ролей',
-        tone: 'bg-purple-500/20 border-purple-400/45 text-purple-200',
-      };
-    case 'night':
-      return {
-        text: isEn ? `Night ${roundNum}` : `Ночь ${roundNum}`,
-        tone: 'bg-slate-800/90 border-indigo-400/50 text-indigo-200',
-      };
-    case 'day_discuss':
-      return {
-        text: isEn ? `Day ${roundNum} | Debate` : `День ${roundNum} | Обсуждение`,
-        tone: 'bg-amber-500/20 border-amber-400/45 text-amber-200',
-      };
-    case 'day_vote':
-      return {
-        text: isEn ? `Day ${roundNum} | Vote` : `День ${roundNum} | Голосование`,
-        tone: 'bg-rose-500/20 border-rose-400/50 text-rose-200',
-      };
-    case 'finished':
-      return {
-        text: isEn ? 'Match Over' : 'Финал партии',
-        tone: 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200',
-      };
-  }
 }
 
 const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
@@ -796,141 +695,13 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
 
   // Shared Overlay Modal for Roles, Balance & Mechanics (opened via compact "?" button)
   const mafiaHelpOverlay = helpOpen && (
-    <div
-      onClick={(e) => e.target === e.currentTarget && setHelpOpen(false)}
-      className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="w-full sm:max-w-md max-h-[84vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-rose-500/45 flex flex-col overflow-hidden shadow-2xl">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-extrabold text-sm text-white">
-            <span>🎭</span>
-            <span>{isEn ? 'Crypto Mafia Guide' : 'Механика Крипто-Мафии'}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setHelpOpen(false)}
-            aria-label={isEn ? 'Close' : 'Закрыть'}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="px-3.5 pt-3 pb-2 bg-[#070a12] border-b border-slate-800/80 grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => setHelpTab('roles')}
-            className={`h-8 rounded-lg text-xs font-bold border transition ${
-              helpTab === 'roles'
-                ? 'bg-rose-500/20 border-rose-400/50 text-rose-100'
-                : 'bg-[#0c101b] border-slate-800 text-slate-400'
-            }`}
-          >
-            {isEn ? '6 Roles' : '6 ролей'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setHelpTab('rules')}
-            className={`h-8 rounded-lg text-xs font-bold border transition ${
-              helpTab === 'rules'
-                ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-100'
-                : 'bg-[#0c101b] border-slate-800 text-slate-400'
-            }`}
-          >
-            {isEn ? 'Phases & Balance' : 'Фазы и баланс'}
-          </button>
-        </div>
-
-        <div className="p-3.5 space-y-2.5 overflow-y-auto text-xs">
-          {helpTab === 'roles' ? (
-            <div className="space-y-2">
-              {ROLE_ORDER.map((rid) => {
-                const r = MAFIA_ROLES[rid];
-                const isMyRole = room?.me.role === rid;
-                return (
-                  <div
-                    key={rid}
-                    className={`rounded-xl border p-2.5 space-y-1 ${
-                      isMyRole
-                        ? 'bg-amber-500/12 border-amber-400/60'
-                        : r.team === 'mafia'
-                          ? 'bg-rose-950/20 border-rose-500/30'
-                          : 'bg-[#070a12] border-slate-800/90'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white">
-                        {r.icon} {isEn ? r.enTitle : r.ruTitle}
-                        {isMyRole ? (isEn ? ' | You' : ' | Вы') : ''}
-                      </span>
-                      <span
-                        className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
-                          r.team === 'mafia'
-                            ? 'bg-rose-500/20 text-rose-200'
-                            : 'bg-emerald-500/15 text-emerald-200'
-                        }`}
-                      >
-                        {r.team === 'mafia'
-                          ? isEn
-                            ? 'Mafia'
-                            : 'Мафия'
-                          : isEn
-                            ? 'Town'
-                            : 'Мирные'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-300 leading-snug">
-                      {isEn ? r.enDesc : r.ruDesc}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-                <div className="font-bold text-indigo-300">{isEn ? 'Night Phase' : 'Ночная фаза'}</div>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  {isEn
-                    ? 'Public chat sleeps. Scammers coordinate in secret Mafia Chat, Hacker inspects, Admin shields, and DDoSer blocks one player.'
-                    : 'Общий чат спит. Скамеры общаются в тайном чате Мафии, Белый Хакер проверяет, Админ защищает, а ДДоСер блокирует ночной ход цели.'}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-                <div className="font-bold text-amber-300">{isEn ? 'Day & Voting' : 'День и голосование'}</div>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  {isEn
-                    ? 'Debate in chat (majority "Vote now" skips timer), then vote to ban a suspect or skip. Eliminated players move to Ghost Chat.'
-                    : 'Обсуждайте подозреваемых (большинство «К голосу» ускоряет переход), затем голосуйте за изгнание или пропуск. Выбывшие переходят в Чат призраков.'}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
-                <div className="font-bold text-slate-200">
-                  {isEn ? 'Role balance (5–10 players)' : 'Баланс ролей (5–10 игроков)'}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-400">
-                  {[5, 6, 7, 8, 9, 10].map((n) => {
-                    const pool = buildMafiaRolePool(n);
-                    const icons = pool.map((id) => MAFIA_ROLES[id].icon).join('');
-                    return (
-                      <div
-                        key={n}
-                        className="px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-1"
-                      >
-                        <span className="font-mono-num font-bold text-slate-200">{n}:</span>
-                        <span className="truncate">{icons}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    <MafiaHelpModal
+      isEn={isEn}
+      helpTab={helpTab}
+      setHelpTab={setHelpTab}
+      myRole={room?.me.role}
+      onClose={() => setHelpOpen(false)}
+    />
   );
 
   // ============================================================================
@@ -2306,251 +2077,34 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   );
 
   return (
-    <div className="space-y-2.5" data-tour="mafia-lobby">
-      {/* Unified Compact Control + Code-Entry Card */}
-      <div className="rounded-2xl bg-[#0c101b] border border-rose-500/35 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-lg leading-none shrink-0">🎭</span>
-            <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
-              {isEn ? 'Crypto Mafia' : 'Крипто-Мафия'}
-            </h2>
-            <span className="text-[11px] font-mono-num text-rose-300/85 font-bold shrink-0">5–10</span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('nav');
-                setHelpTab('roles');
-                setHelpOpen(true);
-              }}
-              aria-label={isEn ? 'Roles & Rules' : 'Роли и правила'}
-              className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={loadingRooms || !hasOnlineSession}
-              onClick={() => void loadRoomsList(false)}
-              title={isEn ? 'Refresh rooms' : 'Обновить список'}
-              className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingRooms ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={!hasOnlineSession || submittingCreate || joiningCode !== null}
-            onClick={() => void handleQuickMatch()}
-            className="h-10 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] min-w-0"
-          >
-            <Zap className="w-4 h-4 shrink-0" />
-            <span className="truncate">{isEn ? 'Quick Match' : 'Быстрый подбор'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={!hasOnlineSession}
-            onClick={() => {
-              playSfx('nav');
-              setCreateOpen(true);
-            }}
-            className="h-10 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-rose-500 to-purple-600 hover:from-rose-400 hover:to-purple-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98] min-w-0"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span className="truncate">{isEn ? 'Create Table' : 'Создать стол'}</span>
-          </button>
-        </div>
-
-        {myRoomCode && (
-          <button
-            type="button"
-            onClick={() => void handleJoinRoom(myRoomCode)}
-            className="w-full h-9 px-3 rounded-xl bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
-          >
-            <span>
-              {isEn
-                ? `Return to table #${myRoomCode}`
-                : `Вернуться за стол #${myRoomCode}`}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        )}
-
-        {/* Inline Join by Code Bar */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleJoinRoom(joinCode, joinPassword);
-          }}
-          className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5"
-        >
-          <input
-            type="text"
-            maxLength={8}
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            placeholder={isEn ? 'CODE' : 'КОД'}
-            className="w-20 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-rose-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500 shrink-0"
-          />
-          <input
-            type="text"
-            maxLength={24}
-            value={joinPassword}
-            onChange={(e) => setJoinPassword(e.target.value)}
-            placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
-            className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500"
-          />
-          <button
-            type="submit"
-            disabled={!hasOnlineSession || !joinCode.trim() || joiningCode !== null}
-            className="h-9 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 disabled:bg-slate-800 border border-rose-400/45 disabled:border-slate-700 text-rose-100 disabled:text-slate-500 text-xs font-extrabold flex items-center gap-1 shrink-0 transition active:scale-95"
-          >
-            <span>{joiningCode ? '...' : isEn ? 'Join' : 'Войти'}</span>
-            {!joiningCode && <ArrowRight className="w-3.5 h-3.5" />}
-          </button>
-        </form>
-      </div>
-
-      {/* Offline Notice */}
-      {!hasOnlineSession && (
-        <div className="rounded-xl bg-amber-950/35 border border-amber-500/40 px-3 py-2 flex items-center gap-2 text-xs text-amber-100">
-          <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
-          <span className="font-semibold">
-            {isEn ? 'Online server required for Mafia.' : 'Для столов Мафии нужно подключение к серверу.'}
-          </span>
-        </div>
-      )}
-
-      {/* Compact Open Public Rooms List */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <span className="text-xs font-extrabold text-white">
-            {isEn ? 'Open Tables' : 'Открытые столы'}
-          </span>
-          <span className="text-[11px] font-mono-num text-slate-400 font-bold">{rooms.length}</span>
-        </div>
-
-        {rooms.length === 0 ? (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 py-4 px-3 text-center text-xs font-semibold text-slate-400">
-            {isEn ? 'No open tables yet.' : 'Открытых столов пока нет.'}
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            {rooms.map((rm) => {
-              const isLobby = rm.status === 'lobby';
-              const isPrompting = passwordPromptRoomCode === rm.code;
-              const secUnit = isEn ? 's' : 'с';
-              return (
-                <div
-                  key={rm.code}
-                  className="rounded-xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 px-2.5 py-2 space-y-1.5 transition"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          title={isLobby ? (isEn ? 'Open' : 'Набор') : isEn ? 'Playing' : 'В игре'}
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isLobby ? 'bg-emerald-400' : 'bg-amber-400'
-                          }`}
-                        />
-                        <span className="text-xs font-extrabold text-white truncate">
-                          {rm.title}
-                        </span>
-                        {rm.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
-                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">
-                          #{rm.code}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num flex-wrap leading-tight">
-                        <span className="text-slate-300 font-sans font-semibold truncate max-w-[115px]">
-                          {rm.hostNick}
-                        </span>
-                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span>{rm.playerCount}/{rm.maxPlayers}</span>
-                        {(rm.entryFeeUsd || 0) > 0 && (
-                          <>
-                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                            <span className="text-amber-300 font-extrabold">${rm.entryFeeUsd}</span>
-                          </>
-                        )}
-                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span>{rm.discussSec}{secUnit}/{rm.nightSec}{secUnit}</span>
-                      </div>
-                    </div>
-
-                    {(isLobby || rm.isJoined) ? (
-                      <button
-                        type="button"
-                        disabled={joiningCode !== null}
-                        onClick={() => {
-                          if (rm.hasPassword && !rm.isJoined) {
-                            setPasswordPromptRoomCode(isPrompting ? null : rm.code);
-                            setPromptPasswordValue('');
-                          } else {
-                            void handleJoinRoom(rm.code);
-                          }
-                        }}
-                        className="h-8 px-2.5 rounded-lg bg-rose-500/18 hover:bg-rose-500/32 border border-rose-400/45 text-rose-100 text-[11px] font-extrabold flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
-                      >
-                        <span>
-                          {rm.isJoined
-                            ? isEn
-                              ? 'Return'
-                              : 'Вернуться'
-                            : isEn
-                              ? 'Join'
-                              : 'Войти'}
-                        </span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    ) : (
-                      <span className="text-[10px] font-bold text-amber-300/90 px-1.5 shrink-0 whitespace-nowrap">
-                        {isEn ? 'Playing' : 'Идёт'}
-                      </span>
-                    )}
-                  </div>
-
-                  {isPrompting && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleJoinRoom(rm.code, promptPasswordValue);
-                      }}
-                      className="pt-1.5 border-t border-slate-800/80 flex items-center gap-1.5"
-                    >
-                      <input
-                        type="text"
-                        maxLength={24}
-                        autoFocus
-                        value={promptPasswordValue}
-                        onChange={(e) => setPromptPasswordValue(e.target.value)}
-                        placeholder={isEn ? 'Table password...' : 'Пароль стола...'}
-                        className="flex-1 h-8 px-2.5 rounded-lg bg-[#0c101b] border border-amber-500/45 outline-none text-xs text-white"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!promptPasswordValue.trim() || joiningCode !== null}
-                        className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
-                      >
-                        {isEn ? 'Enter' : 'ОК'}
-                      </button>
-                    </form>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      {createTableModal}
-      {mafiaHelpOverlay}
-    </div>
+    <MafiaLobbyView
+      isEn={isEn}
+      hasOnlineSession={hasOnlineSession}
+      loadingRooms={loadingRooms}
+      submittingCreate={submittingCreate}
+      joiningCode={joiningCode}
+      myRoomCode={myRoomCode}
+      joinCode={joinCode}
+      joinPassword={joinPassword}
+      rooms={rooms}
+      passwordPromptRoomCode={passwordPromptRoomCode}
+      promptPasswordValue={promptPasswordValue}
+      onSetJoinCode={setJoinCode}
+      onSetJoinPassword={setJoinPassword}
+      onSetPasswordPromptRoomCode={setPasswordPromptRoomCode}
+      onSetPromptPasswordValue={setPromptPasswordValue}
+      onOpenHelp={() => {
+        setHelpTab('roles');
+        setHelpOpen(true);
+      }}
+      onRefreshRooms={() => void loadRoomsList(false)}
+      onQuickMatch={() => void handleQuickMatch()}
+      onOpenCreate={() => setCreateOpen(true)}
+      onJoinRoom={(code, password) => void handleJoinRoom(code, password)}
+      playSfx={playSfx}
+      createTableModal={createTableModal}
+      mafiaHelpOverlay={mafiaHelpOverlay}
+    />
   );
 };
 

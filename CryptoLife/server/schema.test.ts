@@ -154,6 +154,9 @@ const readAllServerSources = () =>
     './routes/adminSupportRoutes.ts',
     './routes/mafiaRoutes.ts',
     './routes/battleshipRoutes.ts',
+    './routes/authRoutes.ts',
+    './routes/leaderboardRoutes.ts',
+    './routes/paymentRoutes.ts',
     './offlineLimits.ts',
   ]);
 
@@ -195,6 +198,10 @@ const readAllTasksRoadmapSources = () =>
 const readAllGameDataSources = () =>
   readCombinedFiles([
     '../src/data/gameData.ts',
+    '../src/data/catalogs/marketData.ts',
+    '../src/data/catalogs/progressionData.ts',
+    '../src/data/catalogs/cosmeticsAndClansData.ts',
+    '../src/data/catalogs/i18nData.ts',
     '../src/data/tourData.ts',
     '../src/data/glossaryData.ts',
   ]);
@@ -222,9 +229,20 @@ const readAllAppSources = () =>
     '../src/App.tsx',
     '../src/components/AppTabRouter.tsx',
     '../src/components/AppModalsLayer.tsx',
+    '../src/components/AppGateScreens.tsx',
+    '../src/components/AppFeedbackOverlays.tsx',
+    '../src/utils/tourHelpers.ts',
+    '../src/hooks/useServerAuthRouting.ts',
     '../src/hooks/useBillingActions.ts',
     '../src/hooks/useGameActionHandlers.ts',
     '../src/hooks/useModerationAndAccount.ts',
+  ]);
+
+const readAllSocialSyncSources = () =>
+  readCombinedFiles([
+    '../src/hooks/useSocialSync.ts',
+    '../src/hooks/social/useClanActions.ts',
+    '../src/hooks/social/useSocialActions.ts',
   ]);
 
 const readWorkflowFile = async (fileName: string): Promise<string | null> => {
@@ -796,7 +814,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
 
   test('leaderboard supports >25 players, all-seasons scope, and totalPlayers/myRank cleanly', async () => {
     const [syncHookSource, serverSource, apiSource] = await Promise.all([
-      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readAllSocialSyncSources(),
       readAllServerSources(),
       readAllApiSources(),
     ]);
@@ -882,11 +900,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   });
 
   test('Dual-VPS backend implements Telegram deep-link auth and Google OAuth token verification', async () => {
-    const [extraSrc, serverSrc] = await Promise.all([
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-    ]);
-    const combined = `${serverSrc}\n${extraSrc}`;
+    const combined = await readAllServerSources();
     expect(combined.includes('/api/auth/telegram-link/start')).toBe(true);
     expect(combined.includes('/api/auth/telegram-link/poll')).toBe(true);
     expect(combined.includes('/api/auth/google')).toBe(true);
@@ -1063,7 +1077,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readAllServerSources(),
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
       readAllApiSources(),
-      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readAllSocialSyncSources(),
       readFile(new URL('../src/components/ReferralPanel.tsx', import.meta.url), 'utf8'),
     ]);
 
@@ -1111,7 +1125,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     const [mainSrc, adsSrc, socialSyncSrc, appSrc, serverSrc] = await Promise.all([
       readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/utils/ads.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readAllSocialSyncSources(),
       readAllAppSources(),
       readAllServerSources(),
     ]);
@@ -1177,7 +1191,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       await Promise.all([
         readAllApiSources(),
         readAllAppSources(),
-        readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+        readAllSocialSyncSources(),
         readAllExtraSources(),
         readAllServerSources(),
         readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
@@ -1233,7 +1247,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
       readAllAppSources(),
-      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readAllSocialSyncSources(),
     ]);
 
     // 1. 500-error Telegram alerts wired on dual-VPS server + INITIAL_COINS imported for /api/market/candles
@@ -1481,7 +1495,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readAllServerSources(),
       readFile(new URL('./db.ts', import.meta.url), 'utf8'),
       readAllApiSources(),
-      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readAllSocialSyncSources(),
       readFile(new URL('../src/components/ClanPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
       readAllMarketSources(),

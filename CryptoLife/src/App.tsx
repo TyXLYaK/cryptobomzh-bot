@@ -14,15 +14,12 @@ import {
   getClaimableReferralCount,
 } from './core/referral';
 import { useClockMs } from './utils/clockStore';
-import { extractIncomingTrafficSource } from './core/attribution';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
 import { BOOST_VAULT_CAPS, normalizeBoostVault } from './core/boostVault';
 import {
   buildBundle,
-  hydrateState,
   isSavingFrozen,
   loadGame,
-  parseSave,
   type LoadedGame,
   type OfflineRecoveryReport,
 } from './core/save';
@@ -43,7 +40,6 @@ import {
 import type { TourContextId } from './data/tourData';
 import type {
   ChartStyle,
-  CitySubtab,
   Coin,
   CoinId,
   DonateTab,
@@ -96,16 +92,9 @@ import {
   isRuServerConfigured,
   probeServerHealth,
   queueSync,
-  SERVER_REGION_KEY,
   setLocalSaveOwnerUserId,
-  setSelectedServerRegion,
   type ServerRegion,
 } from './utils/api/transport';
-import {
-  auth as apiAuth,
-  loginWithGoogleAccessToken,
-  transferProgressFromPeerServer,
-} from './utils/api/authApi';
 import { notifyGameEvent } from './utils/api/socialApi';
 import type { MinigamesSummaryResponse } from './utils/api/minigamesSummaryApi';
 import {
@@ -113,7 +102,6 @@ import {
   extractOAuthAccessTokenFromUrl,
   isNativeAndroidApk,
   openExternalUrl,
-  subscribeNativeOAuthCallback,
   subscribeNativePaymentReturn,
   type ApkUpdateInfo,
 } from './utils/appUpdate';
@@ -131,8 +119,11 @@ import { useBillingActions } from './hooks/useBillingActions';
 import { useGameActionHandlers } from './hooks/useGameActionHandlers';
 import { useModerationAndAccount } from './hooks/useModerationAndAccount';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
+import { useServerAuthRouting } from './hooks/useServerAuthRouting';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
+import { AppFeedbackOverlays } from './components/AppFeedbackOverlays';
+import { StartupAuthGateView, TelegramServerGateView } from './components/AppGateScreens';
 import { HeaderBar } from './components/HeaderBar';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
@@ -142,80 +133,15 @@ import { getNextUnseenStoryChapterId } from './data/storyTriggers';
 import type { StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
+import { readSeenAutoTours, resolveTourContext, writeSeenAutoTours } from './utils/tourHelpers';
 
 // Startup-gate & desktop-sidebar lazy panels + single lazy chunk for all 22 modals/overlays
 const PortfolioSidebar = lazyRetry(() =>
   import('./components/PortfolioSidebar').then((m) => ({ default: m.PortfolioSidebar }))
 );
-const WebAuthModal = lazyRetry(() =>
-  import('./components/WebAuthModal').then((m) => ({ default: m.WebAuthModal }))
-);
-const PrivacyPolicyModal = lazyRetry(() =>
-  import('./components/modals/PrivacyPolicyModal').then((m) => ({ default: m.PrivacyPolicyModal }))
-);
-const TelegramServerSelectScreen = lazyRetry(() =>
-  import('./components/TelegramServerSelectScreen').then((m) => ({ default: m.TelegramServerSelectScreen }))
-);
 const AppModalsLayer = lazyRetry(() =>
   import('./components/AppModalsLayer').then((m) => ({ default: m.AppModalsLayer }))
 );
-
-
-function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'): TourContextId {
-  if (s.activeTab === 'home') return 'home';
-  if (s.activeTab === 'market') {
-    if (s.marketTradeTab === 'futures') return 'market:futures';
-    if (s.marketTradeTab === 'options') return 'market:options';
-    if (s.marketTradeTab === 'listing') return 'market:listing';
-    if (s.marketTradeTab === 'copy') return 'market:copy';
-    if (s.marketTradeTab === 'p2p') return 'market:p2p';
-    return 'market:spot';
-  }
-  if (s.activeTab === 'city') {
-    if (s.citySubtab === 'money') return 'city:bank';
-    if (s.citySubtab === 'jobs') return 'city:jobs';
-    return 'city:shop';
-  }
-  if (s.activeTab === 'social') {
-    if (s.socialSubtab === 'season') return 'social:season';
-    if (s.socialSubtab === 'medals') return 'social:medals';
-    return 'social:top';
-  }
-  if (s.activeTab === 'friends') return 'social:top';
-  if (s.activeTab === 'pass') return 'social:season';
-  if (s.activeTab === 'clans') return 'clans';
-  if (s.activeTab === 'minigames') return activeMinigame === 'battleship' ? 'battleship' : activeMinigame === 'race' ? 'race' : 'mafia';
-  if (s.activeTab === 'donate') return 'donate';
-  if (s.activeTab === 'referral') return 'referral';
-  return 'market:spot';
-}
-
-const SEEN_AUTO_TOURS_STORAGE_PREFIX = 'cryptobum_seen_tab_tours_v1:';
-
-function readSeenAutoTours(saveKey: string): Set<TourContextId> {
-  try {
-    const raw = localStorage.getItem(`${SEEN_AUTO_TOURS_STORAGE_PREFIX}${saveKey}`);
-    if (!raw) return new Set<TourContextId>();
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return new Set<TourContextId>(parsed.filter((x): x is TourContextId => typeof x === 'string'));
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return new Set<TourContextId>();
-}
-
-function writeSeenAutoTours(saveKey: string, set: Set<TourContextId>) {
-  try {
-    localStorage.setItem(
-      `${SEEN_AUTO_TOURS_STORAGE_PREFIX}${saveKey}`,
-      JSON.stringify(Array.from(set))
-    );
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 export default function App() {
   const initialData = useRef<LoadedGame | null>(null);
@@ -1037,237 +963,35 @@ export default function App() {
     playSfx,
   });
 
-  useEffect(() => {
-    if (!needsTgServerPickerRef.current) return;
-    let cancelled = false;
-    void telegram.getCloudValue(SERVER_REGION_KEY).then((saved) => {
-      if (cancelled) return;
-      if (
-        (saved === 'ru' && isRuServerConfigured()) ||
-        (saved === 'eu' && isEuServerConfigured())
-      ) {
-        const applied = setSelectedServerRegion(saved);
-        setServerRegionState(applied);
-        const reloaded = loadGame(getActiveSaveStorageKey(applied));
-        stateRef.current = reloaded.state;
-        coinsRef.current = reloaded.coins;
-        setState(reloaded.state);
-        setCoins(reloaded.coins);
-        setTgServerPromptState('done');
-        void social.authenticateTelegramNow('auto');
-      } else {
-        setTgServerPromptState('choose');
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleSelectTelegramInitialServer = useCallback(
-    async (nextRegion: ServerRegion) => {
-      playSfx('nav');
-      social.resetSessionState(false);
-      const applied = setSelectedServerRegion(nextRegion);
-      setServerRegionState(applied);
-      const reloaded = loadGame(getActiveSaveStorageKey(applied));
-      saveSeqRef.current = Math.max(0, Math.floor(Number(reloaded.state.saveSeq) || 0));
-      stateRef.current = reloaded.state;
-      coinsRef.current = reloaded.coins;
-      setState(reloaded.state);
-      setCoins(reloaded.coins);
-      const ok = await social.authenticateTelegramNow('login');
-      if (!ok) {
-        throw new Error('tg_server_auth_failed');
-      }
-      telegram.setCloudValue(SERVER_REGION_KEY, applied);
-      setTgServerPromptState('done');
-      setAuthProfileTick((v) => v + 1);
-      playSfx('reward');
-    },
-    [playSfx, social]
-  );
-
-  const handleSwitchServerRegion = useCallback(
-    (nextRegion: ServerRegion) => {
-      if (nextRegion === getSelectedServerRegion()) return;
-      if (hasSession() && !authGateBlockedRef.current && !isSavingFrozen() && hasPendingSync()) {
-        void flushPendingSync({ keepalive: true });
-      }
-      social.resetSessionState(false);
-      const applied = setSelectedServerRegion(nextRegion);
-      setServerRegionState(applied);
-      if (telegram.isActive()) {
-        telegram.setCloudValue(SERVER_REGION_KEY, applied);
-      }
-      const reloaded = loadGame(getActiveSaveStorageKey(applied));
-      saveSeqRef.current = Math.max(0, Math.floor(Number(reloaded.state.saveSeq) || 0));
-      stateRef.current = reloaded.state;
-      coinsRef.current = reloaded.coins;
-      setState(reloaded.state);
-      setCoins(reloaded.coins);
-      setAuthProfileTick((v) => v + 1);
-      if (telegram.isActive()) {
-        void social.authenticateTelegramNow('login').then((ok) => {
-          if (ok) {
-            setAuthProfileTick((v) => v + 1);
-            notify(
-              stateRef.current.lang === 'en'
-                ? 'Server switched & profile synced!'
-                : 'Сервер переключён, профиль загружен!'
-            );
-          }
-        });
-      } else if (hasSession()) {
-        setAuthGatePassed(true);
-        void social.hydrateAfterAuth('login');
-      }
-    },
-    [notify, social]
-  );
-
-  const handleTransferFromPeerServer = useCallback(
-    async (sourceRegion: ServerRegion): Promise<{ ok: boolean; error?: string }> => {
-      const targetRegion: ServerRegion = sourceRegion === 'eu' ? 'ru' : 'eu';
-      const initData = telegram.isActive() ? telegram.getInitData() : '';
-      // If user triggers transfer while still on the source region inside Telegram, switch to target first & auth there
-      if (getSelectedServerRegion() === sourceRegion) {
-        if (!initData) {
-          return { ok: false, error: 'source_login_required' };
-        }
-        const applied = setSelectedServerRegion(targetRegion);
-        setServerRegionState(applied);
-        telegram.setCloudValue(SERVER_REGION_KEY, applied);
-        const authedOnTarget = await apiAuth(initData, telegram.getUserInfo()?.displayName);
-        if (!authedOnTarget) {
-          return { ok: false, error: 'transfer_failed' };
-        }
-      }
-      const res = await transferProgressFromPeerServer(
-        sourceRegion,
-        initData || undefined
-      );
-      if (!res.ok || !res.save) {
-        return { ok: false, error: res.error || 'transfer_failed' };
-      }
-      const parsed = parseSave(
-        JSON.stringify({
-          savedAtMs: Date.parse(res.save.updated_at) || Date.now(),
-          state: res.save.state,
-          coins: res.save.coins,
-        })
-      );
-      if (!parsed.bundle) {
-        return { ok: false, error: 'transfer_failed' };
-      }
-      const hydrated = hydrateState(parsed.bundle, undefined, { resetToStartScreen: false });
-      const nextState: GameState = {
-        ...hydrated.state,
-        lang: stateRef.current.lang,
-        activeTab: stateRef.current.activeTab,
-        marketTradeTab: stateRef.current.marketTradeTab,
-        citySubtab: stateRef.current.citySubtab,
-        socialSubtab: stateRef.current.socialSubtab,
-      };
-      saveSeqRef.current = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0));
-      stateRef.current = nextState;
-      coinsRef.current = hydrated.coins;
-      setState(nextState);
-      setCoins(hydrated.coins);
-      try {
-        const serialized = JSON.stringify(buildBundle(nextState, hydrated.coins));
-        localStorage.setItem(getActiveSaveStorageKey(), serialized);
-        const uid = getAuthUserId();
-        if (uid) setLocalSaveOwnerUserId(uid);
-        const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-        telegram.saveCloud(regionCloudKey, serialized, true);
-      } catch {
-        // ignore storage errors
-      }
-      setAuthProfileTick((v) => v + 1);
-      void refreshStarsWallet();
-      playSfx('reward');
-      const targetLabelRu = targetRegion === 'ru' ? 'СНГ/Россия' : 'Европа / США';
-      const targetLabelEn = targetRegion === 'ru' ? 'CIS/Russia' : 'Europe / USA';
-      notify(
-        stateRef.current.lang === 'en'
-          ? `Progress transferred to ${targetLabelEn} server!`
-          : `Прогресс перенесён на сервер ${targetLabelRu}!`
-      );
-      return { ok: true };
-    },
-    [notify, playSfx, refreshStarsWallet]
-  );
+  const {
+    handleSelectTelegramInitialServer,
+    handleSwitchServerRegion,
+    handleTransferFromPeerServer,
+  } = useServerAuthRouting({
+    stateRef,
+    coinsRef,
+    saveSeqRef,
+    authGateBlockedRef,
+    needsTgServerPickerRef,
+    setState,
+    setCoins,
+    setServerRegionState,
+    setTgServerPromptState,
+    setAuthProfileTick,
+    setAuthGatePassed,
+    setGoogleAuthBusy,
+    setWebAuthOpen,
+    social,
+    refreshStarsWallet,
+    maybeShowWelcomePlaque,
+    notify,
+    playSfx,
+  });
 
   const tgServerGateActive = telegram.isActive() && tgServerPromptState !== 'done';
   const showStartupAuthGate =
     !telegram.isActive() && !authGatePassed && (!social.sessionReady || social.hydratingAuth);
   authGateBlockedRef.current = showStartupAuthGate || tgServerGateActive || social.hydratingAuth;
-
-  useEffect(() => {
-    if (telegram.isActive()) return;
-    let cancelled = false;
-
-    const handleGoogleAccessToken = async (accessToken: string) => {
-      setGoogleAuthBusy(true);
-      try {
-        const startParam =
-          extractIncomingTrafficSource(telegram.getStartParam()) ||
-          stateRef.current.referral.referredByCode ||
-          undefined;
-        const res = await loginWithGoogleAccessToken(accessToken, startParam);
-        if (cancelled) return;
-        if (res.ok) {
-          try {
-            sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
-          } catch {
-            // ignore
-          }
-          await social.hydrateAfterAuth('login');
-          if (cancelled) return;
-          setAuthProfileTick((v) => v + 1);
-          setAuthGatePassed(true);
-          setWebAuthOpen(false);
-          playSfx('reward');
-          notify(
-            stateRef.current.lang === 'en'
-              ? 'Signed in with Google!'
-              : 'Вход через Google выполнен!'
-          );
-          maybeShowWelcomePlaque();
-        } else {
-          notify(
-            stateRef.current.lang === 'en'
-              ? 'Google sign in failed. Try again.'
-              : 'Не удалось войти через Google. Попробуй снова.'
-          );
-        }
-      } finally {
-        if (!cancelled) setGoogleAuthBusy(false);
-      }
-    };
-
-    const urlToken = extractOAuthAccessTokenFromUrl(window.location.href);
-    if (urlToken) {
-      try {
-        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-      } catch {
-        // ignore
-      }
-      void handleGoogleAccessToken(urlToken);
-    }
-
-    const unsubscribeNativeOAuth = subscribeNativeOAuthCallback((tokenFromAppUrl) => {
-      void handleGoogleAccessToken(tokenFromAppUrl);
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribeNativeOAuth();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   backButtonStateRef.current = {
     portfolioOpen,
@@ -2307,338 +2031,73 @@ export default function App() {
   );
 
   if (tgServerGateActive) {
-    if (tgServerPromptState === 'checking') {
-      return (
-        <LoadingScreen
-          lang={state.lang}
-          progressPct={bootProgressPct}
-          statusText={state.lang === 'en' ? 'Connecting to Telegram...' : 'Подключаем Telegram...'}
-        />
-      );
-    }
     return (
-      <>
-        {loadingSplashNode}
-        {toasts.length > 0 && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none">
-            {toasts.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => dismissToast(item.id)}
-                className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border flex items-center gap-2 ${
-                  item.tone === 'rose'
-                    ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
-                      : item.tone === 'emerald'
-                        ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-50'
-                        : 'bg-slate-900/95 border-sky-400/45 text-white'
-                }`}
-              >
-                <span>{item.text}</span>
-                {item.actionLabel && item.onAction && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      item.onAction?.();
-                      dismissToast(item.id);
-                    }}
-                    className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
-                  >
-                    {item.actionLabel}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        <LazyErrorBoundary lang={state.lang}>
-          <Suspense fallback={null}>
-            <TelegramServerSelectScreen
-              lang={state.lang}
-              initData={telegram.getInitData()}
-              onToggleLang={() => {
-                playSfx('toggle');
-                updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
-              }}
-              onSelectRegion={handleSelectTelegramInitialServer}
-            />
-          </Suspense>
-        </LazyErrorBoundary>
-      </>
+      <TelegramServerGateView
+        tgServerPromptState={tgServerPromptState}
+        bootProgressPct={bootProgressPct}
+        loadingSplashNode={loadingSplashNode}
+        toasts={toasts}
+        state={state}
+        onDismissToast={dismissToast}
+        onToggleLang={() => {
+          playSfx('toggle');
+          updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+        }}
+        onSelectRegion={handleSelectTelegramInitialServer}
+      />
     );
   }
 
   if (showStartupAuthGate) {
     return (
-      <>
-        {loadingSplashNode}
-        {toasts.length > 0 && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none">
-            {toasts.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => dismissToast(item.id)}
-                className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border flex items-center gap-2 ${
-                  item.tone === 'rose'
-                    ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
-                      : item.tone === 'emerald'
-                        ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-50'
-                        : 'bg-slate-900/95 border-sky-400/45 text-white'
-                }`}
-              >
-                <span>{item.text}</span>
-                {item.actionLabel && item.onAction && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      item.onAction?.();
-                      dismissToast(item.id);
-                    }}
-                    className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
-                  >
-                    {item.actionLabel}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        <LazyErrorBoundary lang={state.lang}>
-          <Suspense fallback={null}>
-            <WebAuthModal
-            open
-            variant="screen"
-            lang={state.lang}
-            defaultMode={webAuthMode}
-            serverRegion={serverRegion}
-            onChangeServerRegion={handleSwitchServerRegion}
-            externalBusyMessage={
-              googleAuthBusy
-                ? state.lang === 'en'
-                  ? 'Completing Google sign-in...'
-                  : 'Завершаем вход через Google...'
-                : social.hydratingAuth
-                  ? state.lang === 'en'
-                    ? 'Loading your cloud profile...'
-                    : 'Загружаем твой профиль из облака...'
-                  : null
-            }
-            startParam={
-              extractIncomingTrafficSource(telegram.getStartParam()) ||
-              state.referral.referredByCode ||
-              undefined
-            }
-            onToggleLang={() => {
-              playSfx('toggle');
-              updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
-            }}
-            onOpenPrivacy={() => {
-              playSfx('nav');
-              setPrivacyOpen(true);
-            }}
-          onSuccess={async (mode) => {
-            try {
-              sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
-            } catch {
-              // ignore
-            }
-            const hydrated = await social.hydrateAfterAuth(mode);
-            setAuthProfileTick((v) => v + 1);
-            setAuthGatePassed(true);
-            playSfx('reward');
-            if (hydrated.loadedRemote && hydrated.day && hydrated.day > 1) {
-              notify(
-                stateRef.current.lang === 'en'
-                  ? `Cloud profile loaded (Day ${hydrated.day})`
-                  : `Профиль загружен из облака (День ${hydrated.day})`
-              );
-            }
-            maybeShowWelcomePlaque();
-          }}
-          onClose={() => {
-            try {
-              sessionStorage.setItem('cryptobomzh_skip_auth_prompt', '1');
-            } catch {
-              // ignore
-            }
-            setAuthGatePassed(true);
-            maybeShowWelcomePlaque();
-          }}
-        />
-          {privacyOpen && (
-            <PrivacyPolicyModal
-              open={privacyOpen}
-              lang={state.lang}
-              storeChannel={storeChannel}
-              onClose={() => setPrivacyOpen(false)}
-            />
-          )}
-          </Suspense>
-        </LazyErrorBoundary>
-      </>
+      <StartupAuthGateView
+        loadingSplashNode={loadingSplashNode}
+        toasts={toasts}
+        state={state}
+        stateRef={stateRef}
+        webAuthMode={webAuthMode}
+        serverRegion={serverRegion}
+        googleAuthBusy={googleAuthBusy}
+        hydratingAuth={social.hydratingAuth}
+        privacyOpen={privacyOpen}
+        storeChannel={storeChannel}
+        onDismissToast={dismissToast}
+        onChangeServerRegion={handleSwitchServerRegion}
+        onToggleLang={() => {
+          playSfx('toggle');
+          updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+        }}
+        onOpenPrivacy={() => {
+          playSfx('nav');
+          setPrivacyOpen(true);
+        }}
+        onClosePrivacy={() => setPrivacyOpen(false)}
+        hydrateAfterAuth={social.hydrateAfterAuth}
+        setAuthProfileTick={setAuthProfileTick}
+        setAuthGatePassed={setAuthGatePassed}
+        maybeShowWelcomePlaque={maybeShowWelcomePlaque}
+        notify={notify}
+        playSfx={playSfx}
+      />
     );
   }
-
-  const CELEBRATION_SPARKS: Array<{ x: string; y: string; rot: string; color: string }> = [
-    { x: '-78px', y: '-54px', rot: '-140deg', color: 'bg-amber-300' },
-    { x: '-46px', y: '-74px', rot: '110deg', color: 'bg-emerald-400' },
-    { x: '-16px', y: '-84px', rot: '-90deg', color: 'bg-yellow-200' },
-    { x: '18px', y: '-82px', rot: '130deg', color: 'bg-sky-300' },
-    { x: '50px', y: '-70px', rot: '-120deg', color: 'bg-emerald-300' },
-    { x: '82px', y: '-50px', rot: '150deg', color: 'bg-amber-400' },
-    { x: '-62px', y: '-18px', rot: '95deg', color: 'bg-fuchsia-300' },
-    { x: '66px', y: '-20px', rot: '-115deg', color: 'bg-cyan-300' },
-    { x: '-28px', y: '-34px', rot: '165deg', color: 'bg-amber-200' },
-    { x: '30px', y: '-32px', rot: '-155deg', color: 'bg-emerald-400' },
-  ];
 
   return (
     <div className={`min-h-screen bg-[#070910] text-slate-100 ${stressShaking ? 'screen-shake' : ''}`}>
       {loadingSplashNode}
-      {toasts.length > 0 && (
-        <div
-          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)' }}
-          className="fixed left-1/2 -translate-x-1/2 z-[110] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none"
-        >
-          {toasts.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => dismissToast(item.id)}
-              className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xl backdrop-blur-md text-center border transition flex items-center gap-2 ${
-                item.tone === 'rose'
-                  ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
-                  : item.tone === 'amber'
-                    ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
-                    : item.tone === 'emerald'
-                      ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-50'
-                      : 'bg-slate-900/95 border-sky-400/45 text-white'
-              }`}
-            >
-              <span>{item.text}</span>
-              {item.actionLabel && item.onAction && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    item.onAction?.();
-                    dismissToast(item.id);
-                  }}
-                  className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
-                >
-                  {item.actionLabel}
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Lightweight CSS celebration spark burst for joyful milestones */}
-      {celebrationBursts.length > 0 && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[112] pointer-events-none">
-          {celebrationBursts.map((burstId) => (
-            <div key={burstId} className="relative">
-              {CELEBRATION_SPARKS.map((sp, idx) => (
-                <span
-                  key={idx}
-                  style={
-                    {
-                      '--spark-x': sp.x,
-                      '--spark-y': sp.y,
-                      '--spark-rot': sp.rot,
-                    } as React.CSSProperties
-                  }
-                  className={`celebration-spark absolute left-0 top-0 w-2 h-2 rounded-[3px] shadow-sm ${sp.color}`}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {stressBannerVisible && (() => {
-        const vault = normalizeBoostVault(state.boostVault);
-        const vaultStressCapLeft = Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed);
-        const vaultStressStep = Math.min(
-          BOOST_VAULT_CAPS.antistressUseStep,
-          vault.antistressPool,
-          vaultStressCapLeft
-        );
-        const canSleepCheap = !state.sleptToday && !state.activeSideJob && state.balance < 15;
-        const btnLabel =
-          vaultStressStep > 0
-            ? state.lang === 'en'
-              ? `🧠 +${vaultStressStep} Vault`
-              : `🧠 +${vaultStressStep} Склад`
-            : canSleepCheap
-              ? state.lang === 'en'
-                ? '😴 Sleep'
-                : '😴 Поспать'
-              : state.lang === 'en'
-                ? '🍵 Recover'
-                : '🍵 Восстановиться';
-        return (
-          <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[115] pointer-events-auto max-w-[94vw] w-max">
-            <div
-              key={stressShakeSeq}
-              className="stress-fade-banner px-3.5 py-2 rounded-xl bg-rose-950/95 border border-rose-400/70 text-xs sm:text-sm font-extrabold text-rose-100 shadow-2xl backdrop-blur-md flex items-center gap-2.5"
-            >
-              <span className="shrink-0">🫨</span>
-              <span className="truncate">
-                {state.lang === 'en'
-                  ? 'Hands shaking | calm reserve at 0'
-                  : 'Руки трясутся | спокойствие на нуле'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setStressBannerVisible(false);
-                  if (vaultStressStep > 0) {
-                    handleUseVaultAntistress();
-                  } else if (canSleepCheap) {
-                    handleSleep();
-                  } else {
-                    setShopJumpRequest((prev) => ({
-                      category: 'consumables',
-                      seq: (prev?.seq ?? 0) + 1,
-                    }));
-                    handleSwitchTab('city', 'shop');
-                  }
-                }}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
-              >
-                {btnLabel}
-              </button>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Floating numeric feedback popups */}
-      <div className="fixed top-20 inset-x-0 z-[105] pointer-events-none">
-        {floaters.map((f) => (
-          <div
-            key={f.id}
-            style={{ left: `${f.xPct}%` }}
-            className={`absolute top-0 float-delta font-mono-num text-sm font-extrabold drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] whitespace-nowrap ${
-              f.tone === 'emerald'
-                ? 'text-emerald-300'
-                : f.tone === 'rose'
-                  ? 'text-rose-400'
-                  : f.tone === 'amber'
-                    ? 'text-amber-300'
-                    : 'text-sky-300'
-            }`}
-          >
-            {f.text}
-          </div>
-        ))}
-      </div>
+      <AppFeedbackOverlays
+        state={state}
+        toasts={toasts}
+        celebrationBursts={celebrationBursts}
+        stressBannerVisible={stressBannerVisible}
+        stressShakeSeq={stressShakeSeq}
+        floaters={floaters}
+        onDismissToast={dismissToast}
+        onDismissStressBanner={() => setStressBannerVisible(false)}
+        onUseVaultAntistress={handleUseVaultAntistress}
+        onSleep={handleSleep}
+        onOpenConsumablesShop={handleOpenConsumablesShop}
+      />
 
       <HeaderBar
         state={state}
