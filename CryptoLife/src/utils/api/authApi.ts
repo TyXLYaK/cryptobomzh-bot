@@ -13,10 +13,52 @@ import {
   setActiveEuUrlIndex,
   withDefaultSignal,
   writePersistedSession,
+  type OfflineFuturesCloseNotice,
+  type OfflineLimitFillNotice,
   type PersistedSessionData,
   type RemoteSave,
   type ServerRegion,
 } from './transport';
+
+function parseOfflineLimitFills(raw: unknown): OfflineLimitFillNotice[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OfflineLimitFillNotice[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as Record<string, unknown>;
+    const side = o.side === 'buy' || o.side === 'sell' ? o.side : null;
+    if (!side || typeof o.coinId !== 'string') continue;
+    out.push({
+      orderId: typeof o.orderId === 'string' ? o.orderId : '',
+      coinId: o.coinId as OfflineLimitFillNotice['coinId'],
+      side,
+      qty: Number(o.qty) || 0,
+      effectivePrice: Number(o.effectivePrice ?? o.fillPrice) || 0,
+      pnlUsd: typeof o.pnlUsd === 'number' && Number.isFinite(o.pnlUsd) ? o.pnlUsd : null,
+    });
+  }
+  return out;
+}
+
+function parseOfflineFuturesClose(raw: unknown): OfflineFuturesCloseNotice | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const side = o.side === 'long' || o.side === 'short' ? o.side : null;
+  const reasonCode =
+    o.reasonCode === 'liq' || o.reasonCode === 'tp' || o.reasonCode === 'sl'
+      ? o.reasonCode
+      : null;
+  if (!side || !reasonCode || typeof o.coinId !== 'string') return null;
+  return {
+    coinId: o.coinId as OfflineFuturesCloseNotice['coinId'],
+    side,
+    leverage: Number(o.leverage) || 2,
+    closePrice: Number(o.closePrice) || 0,
+    reasonCode,
+    closeReason: typeof o.closeReason === 'string' ? o.closeReason : reasonCode.toUpperCase(),
+    pnlUsd: Number(o.pnlUsd) || 0,
+  };
+}
 
 /** Обмен initData на сессию. Без initData (обычный браузер) сервер выдаёт dev-сессию. */
 export async function auth(initData: string, displayName?: string, startParam?: string): Promise<boolean> {
@@ -64,6 +106,8 @@ export async function auth(initData: string, displayName?: string, startParam?: 
     sessionState.authIsNewAccount = Boolean(res.isNewAccount);
     sessionState.authIsAdmin = Boolean(res.isAdmin);
     sessionState.initialAuthSave = normalizeRemoteSave(res.save);
+    sessionState.initialOfflineLimitFills = parseOfflineLimitFills(res.offlineLimitFills);
+    sessionState.initialOfflineFuturesClose = parseOfflineFuturesClose(res.offlineFuturesClose);
     if (typeof res.referralCode === 'string' && res.referralCode) {
       sessionState.serverReferralCode = res.referralCode;
     }
@@ -102,6 +146,8 @@ function applyWebAuthResponse(
   sessionState.authIsNewAccount = Boolean(res.isNewAccount);
   sessionState.authIsAdmin = Boolean(res.isAdmin);
   sessionState.initialAuthSave = normalizeRemoteSave(res.save);
+  sessionState.initialOfflineLimitFills = parseOfflineLimitFills(res.offlineLimitFills);
+  sessionState.initialOfflineFuturesClose = parseOfflineFuturesClose(res.offlineFuturesClose);
   if (typeof res.referralCode === 'string' && res.referralCode) {
     sessionState.serverReferralCode = res.referralCode;
   }
@@ -484,6 +530,8 @@ export interface FetchSavedStateResult {
   ok: boolean;
   save: RemoteSave | null;
   authExpired?: boolean;
+  offlineLimitFills?: OfflineLimitFillNotice[];
+  offlineFuturesClose?: OfflineFuturesCloseNotice | null;
 }
 
 /** Reads the authenticated player's latest cloud save while distinguishing network errors from empty saves. */
@@ -511,9 +559,20 @@ export async function fetchSavedStateWithStatus(): Promise<FetchSavedStateResult
         if (attempt < retryDelaysMs.length - 1 && rawRes.status >= 500) continue;
         return { ok: false, save: null };
       }
-      const res = (await rawRes.json().catch(() => null)) as { save?: unknown } | null;
+      const res = (await rawRes.json().catch(() => null)) as {
+        save?: unknown;
+        offlineLimitFills?: unknown;
+        offlineFuturesClose?: unknown;
+      } | null;
       if (!res || typeof res !== 'object') return { ok: false, save: null };
-      return { ok: true, save: normalizeRemoteSave(res.save) };
+      const parsedFills = parseOfflineLimitFills(res.offlineLimitFills);
+      const parsedFutures = parseOfflineFuturesClose(res.offlineFuturesClose);
+      return {
+        ok: true,
+        save: normalizeRemoteSave(res.save),
+        ...(parsedFills.length > 0 ? { offlineLimitFills: parsedFills } : {}),
+        ...(parsedFutures ? { offlineFuturesClose: parsedFutures } : {}),
+      };
     } catch {
       if (attempt < retryDelaysMs.length - 1) continue;
       return { ok: false, save: null };

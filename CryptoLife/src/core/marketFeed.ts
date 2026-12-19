@@ -5,7 +5,11 @@ import {
   WHALE_DURATION_SEC,
   WHALE_FAIR_PRICES,
 } from '../data/gameData';
-import type { Coin, CoinId } from '../types/game';
+import type { Coin, CoinId, FuturesPosition } from '../types/game';
+import {
+  evaluateFuturesTriggerAtPrice,
+  type FuturesCloseReasonCode,
+} from './futuresSettlement';
 import {
   getCoinInternalDecimals,
   getCoinPriceBounds,
@@ -632,6 +636,182 @@ export class ServerMarketEngine {
     }
 
     return { tickSeq, coins, corridors };
+  }
+
+  /**
+   * Scans the authoritative server price curve for `coinId` between `fromMs` and `toMs`
+   * (capped to the last 24h) to detect whether a spot limit order crossed `targetPrice`
+   * while the player was offline.
+   *
+   * Uses adaptive sampling stride for multi-hour offline windows so even 24h catch-up
+   * runs in a couple milliseconds with zero database queries.
+   */
+  public findLimitOrderTriggerPrice(
+    coinId: CoinId,
+    side: 'buy' | 'sell',
+    targetPrice: number,
+    fromMs: number,
+    toMs: number,
+    secret: string
+  ): { fillPrice: number; triggeredAtMs: number } | null {
+    if (!Number.isFinite(targetPrice) || targetPrice <= 0) return null;
+    const cIdx = COIN_INDEX_BY_ID[coinId];
+    if (cIdx === undefined) return null;
+
+    const endMs = Math.max(0, Math.floor(toMs));
+    const maxLookbackMs = 24 * 60 * 60 * 1000;
+    const startMs = Math.max(endMs - maxLookbackMs, Math.min(endMs, Math.floor(fromMs)));
+
+    const startTick = Math.floor(startMs / PRICE_TICK_MS);
+    const endTick = Math.floor(endMs / PRICE_TICK_MS);
+    if (endTick < startTick) return null;
+
+    const totalTicks = endTick - startTick + 1;
+    // Exact 1-tick resolution up to 30m; 4s stride up to 4h; 12s stride up to 24h
+    const stride = totalTicks <= 2250 ? 1 : totalTicks <= 18_000 ? 5 : 15;
+
+    let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+
+    const readTickPrice = (t: number): number => {
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      return win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+    };
+
+    const matches = (p: number): boolean => (side === 'buy' ? p <= targetPrice : p >= targetPrice);
+
+    for (let t = startTick; t <= endTick; t += stride) {
+      const p = readTickPrice(t);
+      if (matches(p)) {
+        // Refine back to the exact first crossing tick inside this stride bucket
+        let exactTick = t;
+        let exactPrice = p;
+        if (stride > 1 && t > startTick) {
+          const refineFrom = Math.max(startTick, t - stride + 1);
+          for (let rt = refineFrom; rt <= t; rt++) {
+            const rp = readTickPrice(rt);
+            if (matches(rp)) {
+              exactTick = rt;
+              exactPrice = rp;
+              break;
+            }
+          }
+        }
+        // If already crossed on the very first tick, fill at market price; otherwise fill at the limit/crossed price
+        const fillPrice =
+          exactTick === startTick
+            ? exactPrice
+            : side === 'buy'
+              ? Math.min(targetPrice, exactPrice)
+              : Math.max(targetPrice, exactPrice);
+        return {
+          fillPrice,
+          triggeredAtMs: Math.min(endMs, exactTick * PRICE_TICK_MS),
+        };
+      }
+    }
+
+    // Always inspect the final live tick if stride stepped past it
+    if ((endTick - startTick) % stride !== 0) {
+      const finalPrice = readTickPrice(endTick);
+      if (matches(finalPrice)) {
+        return {
+          fillPrice:
+            side === 'buy' ? Math.min(targetPrice, finalPrice) : Math.max(targetPrice, finalPrice),
+          triggeredAtMs: endMs,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Scans the authoritative server price curve for an open futures position between `fromMs` and `toMs`
+   * (capped to 24h) to detect the chronologically FIRST Take-Profit, Stop-Loss, or Liquidation trigger
+   * while the player was offline.
+   */
+  public findFuturesTriggerPrice(
+    pos: FuturesPosition,
+    fromMs: number,
+    toMs: number,
+    secret: string
+  ): { reasonCode: FuturesCloseReasonCode; fillPrice: number; triggeredAtMs: number } | null {
+    if (!pos || !Number.isFinite(pos.entryPrice) || pos.entryPrice <= 0 || pos.margin <= 0) {
+      return null;
+    }
+    const cIdx = COIN_INDEX_BY_ID[pos.coinId];
+    if (cIdx === undefined) return null;
+
+    const endMs = Math.max(0, Math.floor(toMs));
+    const maxLookbackMs = 24 * 60 * 60 * 1000;
+    const startMs = Math.max(endMs - maxLookbackMs, Math.min(endMs, Math.floor(fromMs)));
+
+    const startTick = Math.floor(startMs / PRICE_TICK_MS);
+    const endTick = Math.floor(endMs / PRICE_TICK_MS);
+    if (endTick < startTick) return null;
+
+    const totalTicks = endTick - startTick + 1;
+    // Exact 1-tick resolution up to 30m; 4s stride up to 4h; 12s stride up to 24h
+    const stride = totalTicks <= 2250 ? 1 : totalTicks <= 18_000 ? 5 : 15;
+
+    let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+
+    const readTickPrice = (t: number): number => {
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      return win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+    };
+
+    for (let t = startTick; t <= endTick; t += stride) {
+      const p = readTickPrice(t);
+      const hit = evaluateFuturesTriggerAtPrice(pos, p, 'ru');
+      if (hit) {
+        let exactTick = t;
+        let exactPrice = p;
+        let exactReason = hit.reasonCode;
+        if (stride > 1 && t > startTick) {
+          const refineFrom = Math.max(startTick, t - stride + 1);
+          for (let rt = refineFrom; rt <= t; rt++) {
+            const rp = readTickPrice(rt);
+            const rHit = evaluateFuturesTriggerAtPrice(pos, rp, 'ru');
+            if (rHit) {
+              exactTick = rt;
+              exactPrice = rp;
+              exactReason = rHit.reasonCode;
+              break;
+            }
+          }
+        }
+        return {
+          reasonCode: exactReason,
+          fillPrice: exactPrice,
+          triggeredAtMs: Math.min(endMs, exactTick * PRICE_TICK_MS),
+        };
+      }
+    }
+
+    if ((endTick - startTick) % stride !== 0) {
+      const finalPrice = readTickPrice(endTick);
+      const finalHit = evaluateFuturesTriggerAtPrice(pos, finalPrice, 'ru');
+      if (finalHit) {
+        return {
+          reasonCode: finalHit.reasonCode,
+          fillPrice: finalPrice,
+          triggeredAtMs: endMs,
+        };
+      }
+    }
+
+    return null;
   }
 }
 

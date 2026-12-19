@@ -8,6 +8,10 @@ import {
   handleExtraRoutes,
   notifyPlayerViaTelegramBot,
 } from './extraRoutes';
+import {
+  runOfflineLimitOrderSweep,
+  settleOfflineSpotLimitOrdersForUser,
+} from './offlineLimits';
 import { handleRaceRoutes } from './raceRoutes';
 import {
   extractClientIp,
@@ -771,19 +775,33 @@ const server = Bun.serve<WsSocketData>({
         const finalNicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(finalRow?.nickname_changes) || 0)));
         const finalDisplayName = finalRow?.display_name || effectiveDisplayName;
 
-        const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
-          `select state, coins, updated_at from saves where user_id = $1`,
-          [identity.id]
-        );
-        const saveRow = saveRes.rows[0] ?? null;
-        const playerSave =
-          saveRow && saveRow.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
-            ? {
-                state: saveRow.state,
-                coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
-                updated_at: saveRow.updated_at,
-              }
-            : null;
+        const settledAuth = await settleOfflineSpotLimitOrdersForUser(
+          withTransaction,
+          identity.id,
+          sharedServerMarket,
+          MARKET_SECRET,
+          Date.now()
+        ).catch(() => null);
+        const playerSave = settledAuth?.save
+          ? settledAuth.save
+          : await db
+              .query<{ state: unknown; coins: unknown; updated_at: string }>(
+                `select state, coins, updated_at from saves where user_id = $1`,
+                [identity.id]
+              )
+              .then((saveRes) => {
+                const saveRow = saveRes.rows[0] ?? null;
+                return saveRow &&
+                  saveRow.state &&
+                  typeof saveRow.state === 'object' &&
+                  !Array.isArray(saveRow.state)
+                  ? {
+                      state: saveRow.state,
+                      coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
+                      updated_at: saveRow.updated_at,
+                    }
+                  : null;
+              });
 
         return sendJson({
           token: signToken(identity.id),
@@ -795,6 +813,10 @@ const server = Bun.serve<WsSocketData>({
           isAdmin: isAdminUser(identity.id),
           mode: DEV_MODE ? 'dev' : 'prod',
           save: playerSave,
+          ...(settledAuth && settledAuth.filledCount > 0
+            ? { offlineLimitFills: settledAuth.filledOrders }
+            : {}),
+          ...(settledAuth?.futuresClose ? { offlineFuturesClose: settledAuth.futuresClose } : {}),
         });
       }
 
@@ -1064,19 +1086,33 @@ const server = Bun.serve<WsSocketData>({
         ]);
         const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(row.nickname_changes) || 0)));
 
-        const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
-          `select state, coins, updated_at from saves where user_id = $1`,
-          [uid]
-        );
-        const saveRow = saveRes.rows[0] ?? null;
-        const playerSave =
-          saveRow && saveRow.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
-            ? {
-                state: saveRow.state,
-                coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
-                updated_at: saveRow.updated_at,
-              }
-            : null;
+        const settledLogin = await settleOfflineSpotLimitOrdersForUser(
+          withTransaction,
+          uid,
+          sharedServerMarket,
+          MARKET_SECRET,
+          Date.now()
+        ).catch(() => null);
+        const playerSave = settledLogin?.save
+          ? settledLogin.save
+          : await db
+              .query<{ state: unknown; coins: unknown; updated_at: string }>(
+                `select state, coins, updated_at from saves where user_id = $1`,
+                [uid]
+              )
+              .then((saveRes) => {
+                const saveRow = saveRes.rows[0] ?? null;
+                return saveRow &&
+                  saveRow.state &&
+                  typeof saveRow.state === 'object' &&
+                  !Array.isArray(saveRow.state)
+                  ? {
+                      state: saveRow.state,
+                      coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
+                      updated_at: saveRow.updated_at,
+                    }
+                  : null;
+              });
 
         return sendJson({
           ok: true,
@@ -1089,6 +1125,10 @@ const server = Bun.serve<WsSocketData>({
           isAdmin: isAdminUser(uid),
           mode: DEV_MODE ? 'dev' : 'prod',
           save: playerSave,
+          ...(settledLogin && settledLogin.filledCount > 0
+            ? { offlineLimitFills: settledLogin.filledOrders }
+            : {}),
+          ...(settledLogin?.futuresClose ? { offlineFuturesClose: settledLogin.futuresClose } : {}),
         });
       }
 
@@ -1621,15 +1661,26 @@ const server = Bun.serve<WsSocketData>({
       if (path === '/api/state' && req.method === 'GET') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-        const [result] = await Promise.all([
-          db.query<{ state: unknown; coins: unknown; updated_at: string }>(
-            `select state, coins, updated_at from saves where user_id = $1`,
-            [uid]
-          ),
+        const nowMs = Date.now();
+        const [settled] = await Promise.all([
+          settleOfflineSpotLimitOrdersForUser(
+            withTransaction,
+            uid,
+            sharedServerMarket,
+            MARKET_SECRET,
+            nowMs
+          ).catch(() => null),
           touchPlayerPresence(uid),
         ]);
-        const save = result.rows[0] ?? null;
-        const market = sharedServerMarket.getSnapshot(Date.now(), MARKET_SECRET, null);
+        const save = settled?.save
+          ? settled.save
+          : await db
+              .query<{ state: unknown; coins: unknown; updated_at: string }>(
+                `select state, coins, updated_at from saves where user_id = $1`,
+                [uid]
+              )
+              .then((res) => res.rows[0] ?? null);
+        const market = sharedServerMarket.getSnapshot(nowMs, MARKET_SECRET, null);
         return sendJson({
           save: save
             ? {
@@ -1639,6 +1690,8 @@ const server = Bun.serve<WsSocketData>({
               }
             : null,
           market,
+          ...(settled && settled.filledCount > 0 ? { offlineLimitFills: settled.filledOrders } : {}),
+          ...(settled?.futuresClose ? { offlineFuturesClose: settled.futuresClose } : {}),
         });
       }
 
@@ -2445,6 +2498,8 @@ if (typeof maintenanceTimer.unref === 'function') {
 
 let retentionTimer: ReturnType<typeof setInterval> | null = null;
 let retentionBootTimer: ReturnType<typeof setTimeout> | null = null;
+let offlineLimitBootTimer: ReturnType<typeof setTimeout> | null = null;
+let offlineLimitTimer: ReturnType<typeof setInterval> | null = null;
 if (!DEV_MODE) {
   retentionBootTimer = setTimeout(() => {
     void runOfflineRetentionSweep(Date.now()).catch((e) =>
@@ -2462,6 +2517,33 @@ if (!DEV_MODE) {
   if (typeof retentionTimer.unref === 'function') {
     retentionTimer.unref();
   }
+
+  offlineLimitBootTimer = setTimeout(() => {
+    void runOfflineLimitOrderSweep(
+      db,
+      withTransaction,
+      sharedServerMarket,
+      MARKET_SECRET,
+      BOT_TOKEN,
+      Date.now()
+    ).catch((e) => console.error('[offline-limits] boot sweep error', e));
+  }, 45_000);
+  if (typeof offlineLimitBootTimer.unref === 'function') {
+    offlineLimitBootTimer.unref();
+  }
+  offlineLimitTimer = setInterval(() => {
+    void runOfflineLimitOrderSweep(
+      db,
+      withTransaction,
+      sharedServerMarket,
+      MARKET_SECRET,
+      BOT_TOKEN,
+      Date.now()
+    ).catch((e) => console.error('[offline-limits] sweep error', e));
+  }, 3 * 60_000);
+  if (typeof offlineLimitTimer.unref === 'function') {
+    offlineLimitTimer.unref();
+  }
 }
 
 let shuttingDown = false;
@@ -2472,6 +2554,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   clearInterval(maintenanceTimer);
   if (retentionBootTimer) clearTimeout(retentionBootTimer);
   if (retentionTimer) clearInterval(retentionTimer);
+  if (offlineLimitBootTimer) clearTimeout(offlineLimitBootTimer);
+  if (offlineLimitTimer) clearInterval(offlineLimitTimer);
   attachRealtimeServer(null);
   try {
     server.stop(false);

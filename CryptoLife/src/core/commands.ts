@@ -1634,6 +1634,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         leverage: lev,
         tpPct: cmd.tpPct,
         slPct: cmd.slPct,
+        openedAtMs: Date.now(),
       };
       const nextNwFut = getNetWorth({ ...state, balance: nextFutBalance, futuresPos: nextFutPos }, ctx.coins);
       return {

@@ -237,6 +237,11 @@ export function hydrateState(
             (Number(rawFutures.slPct) >= 5 || Number(rawFutures.slPct) <= -0.5)
               ? Number(rawFutures.slPct)
               : null,
+          ...(typeof rawFutures.openedAtMs === 'number' &&
+          Number.isFinite(rawFutures.openedAtMs) &&
+          rawFutures.openedAtMs > 0
+            ? { openedAtMs: Math.trunc(rawFutures.openedAtMs) }
+            : {}),
         }
       : null;
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Lock } from 'lucide-react';
 
 export interface MarketModeItem {
   key: string;
@@ -123,7 +123,7 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 {!m.unlocked ? (
-                  <span className="text-[10px] opacity-80">🔒</span>
+                  <Lock className="w-3 h-3 text-slate-500 shrink-0" />
                 ) : (
                   <>
                     {m.dot && (

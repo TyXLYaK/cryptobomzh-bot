@@ -43,6 +43,7 @@ import type {
   ShopBonus,
   WhaleWaveState,
 } from '../types/game';
+import { getPrestigeGameplayBonuses } from '../core/prestige';
 
 import { BALANCE } from '../core/balance';
 import { createInitialBoostVault } from '../core/boostVault';
@@ -473,11 +474,11 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
 }
 
 export function getMaxFocus(state: GameState, nowMs = Date.now()): number {
-  return 100 + getShopBonuses(state, nowMs).maxFocusBonus;
+  return 100 + getShopBonuses(state, nowMs).maxFocusBonus + getPrestigeGameplayBonuses(state).maxFocusBonus;
 }
 
 export function getMaxStress(state: GameState, nowMs = Date.now()): number {
-  return 100 + getShopBonuses(state, nowMs).maxStressBonus;
+  return 100 + getShopBonuses(state, nowMs).maxStressBonus + getPrestigeGameplayBonuses(state).maxStressBonus;
 }
 
 export interface PassiveRecoveryConfig {
@@ -793,13 +794,14 @@ export function getWeeklyUpkeep(state: GameState): number {
 
 export function getMaxLimitOrders(state: GameState): number {
   const home = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
-  return home?.maxLimitOrders ?? 1;
+  return (home?.maxLimitOrders ?? 1) + getPrestigeGameplayBonuses(state).extraLimitSlots;
 }
 
 export function getSpotFeeRate(state: GameState): number {
   const sb = getShopBonuses(state);
   const m = getStatusModifiers(state);
-  let discounted = BALANCE.spot.baseFeeRate * m.spotFeeMult * (1 - sb.tradeEdge * 5);
+  const pb = getPrestigeGameplayBonuses(state);
+  let discounted = BALANCE.spot.baseFeeRate * m.spotFeeMult * (1 - sb.tradeEdge * 5) * pb.spotFeeMult;
   if (hasClan(state)) {
     const cu = state.clanUpgrades || {};
     if (cu.clan_fee_cut) discounted *= 0.94;

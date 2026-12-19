@@ -560,6 +560,7 @@ export interface FuturesPosition {
   leverage: number;
   tpPct: number | null;
   slPct: number | null;
+  openedAtMs?: number;
 }
 
 export interface ReferralInvitee {

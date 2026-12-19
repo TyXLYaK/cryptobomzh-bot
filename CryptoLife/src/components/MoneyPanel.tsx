@@ -4,6 +4,7 @@ import { I18N } from '../data/gameData';
 import {
   getHighestPrestigeTier,
   getOwnedPrestigeTiers,
+  getPrestigeGameplayBonuses,
   PRESTIGE_TIERS,
 } from '../core/prestige';
 import type { GameState } from '../types/game';
@@ -261,6 +262,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
       {(() => {
         const ownedList = getOwnedPrestigeTiers(state);
         const highest = getHighestPrestigeTier(state);
+        const perks = getPrestigeGameplayBonuses(state);
         const en = state.lang === 'en';
         return (
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
@@ -280,16 +282,35 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
             <div className="p-3.5 space-y-2.5">
               <p className="text-[11px] text-slate-400">
                 {en
-                  ? 'Invest excess capital into permanent honor titles & Season Points.'
-                  : 'Инвестируй лишний капитал в вечные титулы и очки сезона.'}
+                  ? 'Invest excess capital into permanent trading perks, higher stat caps & Season Points.'
+                  : 'Инвестируй лишний капитал в постоянные перки биржи, лимиты статов и очки сезона.'}
               </p>
 
               {highest && (
-                <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-400">{en ? 'Active status' : 'Текущий статус'}</span>
-                  <span className={`font-extrabold ${highest.accentClass}`}>
-                    {highest.icon} {en ? highest.enTitle : highest.ruTitle}
-                  </span>
+                <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-3 py-2 space-y-1 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">{en ? 'Active status' : 'Текущий статус'}</span>
+                    <span className={`font-extrabold ${highest.accentClass}`}>
+                      {highest.icon} {en ? highest.enTitle : highest.ruTitle}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] font-mono-num text-emerald-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>{en ? `Spot fee -${perks.spotFeeDiscountPct}%` : `Ком. спота -${perks.spotFeeDiscountPct}%`}</span>
+                    <span className="text-slate-600">|</span>
+                    <span>{en ? `+${perks.extraLimitSlots} limit slots` : `+${perks.extraLimitSlots} слот. лимиток`}</span>
+                    {perks.maxFocusBonus > 0 && (
+                      <>
+                        <span className="text-slate-600">|</span>
+                        <span>+{perks.maxFocusBonus} {en ? 'max EN' : 'макс. ЭН'}</span>
+                      </>
+                    )}
+                    {perks.maxStressBonus > 0 && (
+                      <>
+                        <span className="text-slate-600">|</span>
+                        <span>+{perks.maxStressBonus} {en ? 'calm' : 'спок.'}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               )}
 

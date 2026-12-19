@@ -22,6 +22,8 @@ import type {
   MarketNewsSnapshot,
 } from '../core/marketFeed';
 import { getListingRoundState } from '../core/listing';
+import { matchSpotLimitOrders } from '../core/limitOrders';
+import { settleFuturesPositionAtPrice } from '../core/futuresSettlement';
 import { computeCopySessionState } from '../core/copytrade';
 import { evaluateAchievements } from '../core/achievements';
 import {
@@ -241,135 +243,24 @@ export function useSimulationLoop({
         }
       }
 
-      // Spot Limit Orders matching (responds live to 800ms price ticks)
+      // Spot Limit Orders matching (responds live to 800ms price ticks via shared core matcher)
       if (s.spotLimitOrders.length > 0) {
-        const remainingLimits: typeof s.spotLimitOrders = [];
-        let limitCashDelta = 0;
-        const nextHoldings = { ...s.holdings };
-        const nextAvg = { ...s.avgEntryPrices };
-        const newTradeLogs = [...s.tradeHistory];
-        let limitFilled = 0;
-        let countedLimitTrades = 0;
-        const feeRate = getSpotFeeRate(s);
-        const statusMods = getStatusModifiers(s);
-
-        for (const ord of s.spotLimitOrders) {
-          const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
-          const triggered =
-            ord.side === 'buy' ? coin.price <= ord.targetPrice : coin.price >= ord.targetPrice;
-          if (triggered) {
-            limitFilled += 1;
-            const fillPrice = coin.price;
-            // Instant marketable limit orders (< 2.5s old) act as taker fills and incur normal slippage/impact
-            const isInstantMarketable = tickNowMs - (Number(ord.createdAtMs) || 0) < 2500;
-            if (ord.side === 'buy') {
-              const orderUsdEst = ord.lockedUsd > 0 ? ord.lockedUsd : ord.qty * fillPrice;
-              const effectiveBuyPrice = isInstantMarketable
-                ? getSpotExecutionPrices(
-                    fillPrice,
-                    statusMods.spotSlipRate + getSpotOrderImpactSlip(s, orderUsdEst),
-                    feeRate
-                  ).buyPrice
-                : fillPrice * (1 + feeRate);
-              const maxAffordableQty = effectiveBuyPrice > 0 ? ord.lockedUsd / effectiveBuyPrice : 0;
-              const filledQty = Number(Math.min(ord.qty, maxAffordableQty).toFixed(6));
-              const actualSpend = Number(Math.min(ord.lockedUsd, filledQty * effectiveBuyPrice).toFixed(2));
-              const refund = Math.max(0, Number((ord.lockedUsd - actualSpend).toFixed(2)));
-              limitCashDelta += refund;
-              if (actualSpend >= 10) countedLimitTrades += 1;
-              const prevQty = Number(nextHoldings[ord.coinId] || 0);
-              nextAvg[ord.coinId] = getUpdatedAvgEntry(prevQty, nextAvg[ord.coinId], filledQty, effectiveBuyPrice);
-              nextHoldings[ord.coinId] = Number((prevQty + filledQty).toFixed(6));
-              newTradeLogs.unshift({
-                id: `tr_${Date.now()}_${limitFilled}`,
-                kind: 'limit',
-                side: 'buy',
-                coinId: ord.coinId,
-                qty: filledQty,
-                price: Number(effectiveBuyPrice.toFixed(fillPrice < 0.01 ? 6 : 4)),
-                pnlUsd: null,
-                day: s.day,
-                time: formatShortTime(),
-              });
-            } else {
-              const orderUsdEst = ord.qty * fillPrice;
-              const effectiveSellPrice = isInstantMarketable
-                ? getSpotExecutionPrices(
-                    fillPrice,
-                    statusMods.spotSlipRate + getSpotOrderImpactSlip(s, orderUsdEst),
-                    feeRate
-                  ).sellPrice
-                : fillPrice * (1 - feeRate);
-              const proceeds = Number((ord.qty * effectiveSellPrice).toFixed(2));
-              limitCashDelta += proceeds;
-              if (proceeds >= 10) countedLimitTrades += 1;
-              const avgCost = nextAvg[ord.coinId] ?? fillPrice;
-              const realizedPnl = Number((proceeds - ord.qty * avgCost).toFixed(2));
-              newTradeLogs.unshift({
-                id: `tr_${Date.now()}_${limitFilled}`,
-                kind: 'limit',
-                side: 'sell',
-                coinId: ord.coinId,
-                qty: ord.qty,
-                price: Number(effectiveSellPrice.toFixed(fillPrice < 0.01 ? 6 : 4)),
-                pnlUsd: realizedPnl,
-                day: s.day,
-                time: formatShortTime(),
-              });
-            }
-          } else {
-            remainingLimits.push(ord);
-          }
-        }
-
-        if (limitFilled > 0) {
-          (Object.keys(nextAvg) as CoinId[]).forEach((cid) => {
-            const held = Number(nextHoldings[cid] || 0);
-            const lockedSell = remainingLimits.some((o) => o.side === 'sell' && o.coinId === cid);
-            if (held <= 0 && !lockedSell) delete nextAvg[cid];
-          });
-          let extraTourneyPnl = 0;
-          let extraSeasonPts = 0;
-          const nextUnlocked = [...s.unlockedCosmetics];
-          for (let i = 0; i < limitFilled; i++) {
-            const entry = newTradeLogs[i];
-            if (entry) {
-              const tInfo = getTournamentBonusMult(s, 'limit', entry.coinId, tickNowMs);
-              if (countedLimitTrades > 0 && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) {
-                nextUnlocked.push('cos_whale');
-              }
-              if (typeof entry.pnlUsd === 'number') {
-                extraTourneyPnl += entry.pnlUsd * tInfo.mult;
-                const ev = getActiveDailyEvent(undefined, tickNowMs);
-                const weekend = getWeekendSprintInfo(tickNowMs);
-                const ptsMult = (ev.seasonPtsMult ?? 1) * weekend.seasonPtsMult;
-                extraSeasonPts += Math.round(entry.pnlUsd * 0.25 * (entry.pnlUsd > 0 ? ptsMult : 1));
-              }
-            }
-          }
-          s = {
-            ...s,
-            balance: Number((s.balance + limitCashDelta).toFixed(2)),
-            holdings: nextHoldings,
-            avgEntryPrices: nextAvg,
-            spotLimitOrders: remainingLimits,
-            tradeHistory: newTradeLogs.slice(0, 30),
-            unlockedCosmetics: nextUnlocked,
-            dailyTournamentPnl: Number((s.dailyTournamentPnl + extraTourneyPnl).toFixed(2)),
-            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + extraSeasonPts),
-            dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + countedLimitTrades },
-            weeklyStats: {
-              tradesWeek: (s.weeklyStats?.tradesWeek ?? 0) + countedLimitTrades,
-              jobsWeek: s.weeklyStats?.jobsWeek ?? 0,
-              p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
-              minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
-            },
-            stats: { ...s.stats, tradesCount: s.stats.tradesCount + countedLimitTrades },
-          };
+        const limitMatch = matchSpotLimitOrders(
+          s,
+          (ord) => {
+            const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
+            const triggered =
+              ord.side === 'buy' ? coin.price <= ord.targetPrice : coin.price >= ord.targetPrice;
+            return triggered ? { fillPrice: coin.price, triggeredAtMs: tickNowMs } : null;
+          },
+          tickNowMs
+        );
+        if (limitMatch.filledCount > 0) {
+          s = limitMatch.state;
           shouldPersistNow = true;
           playSfx('trade');
           notify(s.lang === 'en' ? 'Limit order filled!' : 'Лимитный ордер исполнен!');
-          const firstFilled = newTradeLogs[0];
+          const firstFilled = limitMatch.filledOrders[0];
           if (firstFilled) {
             onBotPushEventRef.current?.({
               eventType: 'limit_filled',
@@ -518,108 +409,25 @@ export function useSimulationLoop({
         }
       }
 
-      // Futures TP / SL / Liquidation check (responds live to 800ms price ticks)
+      // Futures TP / SL / Liquidation check (responds live to 800ms price ticks via shared engine)
       if (s.futuresPos) {
-        const pnl = getFuturesPnl(s.futuresPos, nextCoins);
-        const rawPricePnl = getFuturesRawPnl(s.futuresPos, nextCoins);
-        const roePct = (pnl / s.futuresPos.margin) * 100;
-        let closeReason: string | null = null;
-        let closeReasonCode: 'tp' | 'sl' | 'liq' | null = null;
-        if (roePct <= -95) {
-          closeReason = s.lang === 'en' ? 'Position liquidated!' : 'Позиция ликвидирована!';
-          closeReasonCode = 'liq';
-        } else if (s.futuresPos.tpPct !== null && roePct >= s.futuresPos.tpPct) {
-          closeReason = `TP (+${s.futuresPos.tpPct}%)`;
-          closeReasonCode = 'tp';
-        } else if (s.futuresPos.slPct !== null && roePct <= -s.futuresPos.slPct) {
-          closeReason =
-            s.futuresPos.slPct <= 0
-              ? `SL B/E (+${Math.abs(s.futuresPos.slPct)}%)`
-              : `SL (-${s.futuresPos.slPct}%)`;
-          closeReasonCode = 'sl';
-        }
-        if (closeReason) {
-          const closedPos = s.futuresPos;
-          const coin = nextCoins.find((c) => c.id === closedPos.coinId) || nextCoins[0];
-          let returned = Math.max(0, closedPos.margin + pnl);
-          let nextBoostVault = s.boostVault;
-          let calmDelta = closeReasonCode === 'liq' ? -10 : pnl > 0 ? 2 : pnl < 0 ? -5 : 0;
-
-          if (closeReasonCode === 'liq') {
-            const shieldRes = consumeLiquidationShield(s.boostVault, tickNowMs);
-            if (shieldRes.used) {
-              returned = Math.max(returned, Number((closedPos.margin * 0.5).toFixed(2)));
-              calmDelta = -5;
-              nextBoostVault = shieldRes.vault;
-              closeReason =
-                s.lang === 'en'
-                  ? `🛡️ Liquidation Shield saved 50% margin (+${formatUsd(returned, 0)})!`
-                  : `🛡️ Щит ликвидации спас 50% маржи (+${formatUsd(returned, 0)})!`;
-            }
-          }
-
-          const effectivePnl = Number((returned - closedPos.margin).toFixed(2));
-          const meaningfulMove = Math.abs(rawPricePnl) >= 0.5;
-          const tInfo = getTournamentBonusMult(s, 'futures', closedPos.coinId, tickNowMs);
-          const nextUnlocked = [...s.unlockedCosmetics];
-          if (meaningfulMove && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
-          s = {
-            ...s,
-            balance: Number((s.balance + returned).toFixed(2)),
-            futuresPos: null,
-            boostVault: nextBoostVault,
-            stress: Math.max(0, Math.min(curMaxStress, Math.round(s.stress + calmDelta))),
-            unlockedCosmetics: nextUnlocked,
-            dailyTournamentPnl: Number((s.dailyTournamentPnl + effectivePnl * tInfo.mult).toFixed(2)),
-            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + Math.round(effectivePnl * 0.25)),
-            clanXp:
-              hasClan(s) && meaningfulMove
-                ? s.clanXp + (effectivePnl > 0 ? Math.max(5, Math.min(35, Math.round(effectivePnl * 0.45))) : 3)
-                : s.clanXp,
-            dailyStats: {
-              ...s.dailyStats,
-              tradesToday: s.dailyStats.tradesToday + (meaningfulMove ? 1 : 0),
-            },
-            weeklyStats: {
-              tradesWeek: (s.weeklyStats?.tradesWeek ?? 0) + (meaningfulMove ? 1 : 0),
-              jobsWeek: s.weeklyStats?.jobsWeek ?? 0,
-              p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
-              minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
-            },
-            stats: {
-              ...s.stats,
-              tradesCount: s.stats.tradesCount + (meaningfulMove ? 1 : 0),
-            },
-            tradeHistory: [
-              {
-                id: `tf_${Date.now()}`,
-                kind: 'futures' as const,
-                side: closedPos.side,
-                coinId: closedPos.coinId,
-                qty: closedPos.margin,
-                price: coin.price,
-                leverage: closedPos.leverage,
-                pnlUsd: effectivePnl,
-                day: s.day,
-                time: formatShortTime(),
-              },
-              ...s.tradeHistory,
-            ].slice(0, 30),
-          };
+        const coin = nextCoins.find((c) => c.id === s.futuresPos!.coinId) || nextCoins[0];
+        const settledFut = settleFuturesPositionAtPrice(s, coin.price, tickNowMs);
+        if (settledFut.closed && settledFut.summary) {
+          const sum = settledFut.summary;
+          s = settledFut.state;
           shouldPersistNow = true;
           passiveTimersRef.current.futuresDrainSec = 0;
           passiveSecLeftRef.current.futuresDrainSecLeft = 0;
-          if (closeReasonCode) {
-            onBotPushEventRef.current?.({
-              eventType: 'futures_closed',
-              coinId: closedPos.coinId,
-              side: closedPos.side,
-              pnlUsd: effectivePnl,
-              reason: closeReasonCode,
-            });
-          }
-          playSfx(effectivePnl >= 0 ? 'win' : 'loss');
-          notify(closeReason);
+          onBotPushEventRef.current?.({
+            eventType: 'futures_closed',
+            coinId: sum.coinId,
+            side: sum.side,
+            pnlUsd: sum.pnlUsd,
+            reason: sum.reasonCode,
+          });
+          playSfx(sum.pnlUsd >= 0 ? 'win' : 'loss');
+          notify(sum.closeReason);
         }
       }
 

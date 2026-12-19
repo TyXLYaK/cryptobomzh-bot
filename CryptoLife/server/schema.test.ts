@@ -154,6 +154,7 @@ const readAllServerSources = () =>
     './routes/adminSupportRoutes.ts',
     './routes/mafiaRoutes.ts',
     './routes/battleshipRoutes.ts',
+    './offlineLimits.ts',
   ]);
 
 const readAllExtraSources = () =>
@@ -162,16 +163,20 @@ const readAllExtraSources = () =>
 const readAllMarketSources = () =>
   readCombinedFiles([
     '../src/components/MarketPanel.tsx',
+    '../src/components/market/MarketSpotPanel.tsx',
+    '../src/components/market/MarketNewsBar.tsx',
     '../src/components/market/MarketTradeJournal.tsx',
     '../src/components/market/MarketGuideModal.tsx',
     '../src/components/market/MarketFuturesTab.tsx',
     '../src/components/market/MarketOptionsTab.tsx',
     '../src/components/market/CoinPickerSheet.tsx',
+    '../src/components/market/RookieMissionStrip.tsx',
   ]);
 
 const readAllModalsSources = () =>
   readCombinedFiles([
     '../src/components/Modals.tsx',
+    '../src/components/modals/TourAndStatusModals.tsx',
     '../src/components/modals/TourHubModal.tsx',
     '../src/components/modals/HelpModal.tsx',
     '../src/components/modals/ProfileCardModal.tsx',

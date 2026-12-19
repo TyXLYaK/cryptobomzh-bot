@@ -192,11 +192,11 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
           <span>{showTpSl ? '▾' : '▸'}</span>
         </button>
         <InfoNotePopover
-          title={state.lang === 'en' ? '⚡ Futures & Liquidation' : '⚡ Фьючерсы и ликвидация'}
+          title={state.lang === 'en' ? 'Futures & Liquidation (24/7)' : 'Фьючерсы и ликвидация (24/7)'}
           body={
             state.lang === 'en'
-              ? 'Leverage multiplies both profits and losses. Liquidation triggers at -95% margin (after fees). Keep TP/SL set and watch your ⚡ energy drain while a position is open.'
-              : 'Плечо умножает и прибыль, и убыток. Ликвидация срабатывает при -95% маржи (с учётом комиссии). Открытая позиция постепенно тратит ⚡ энергию — ставь TP/SL для автозакрытия.'
+              ? 'Leverage multiplies both profits and losses. Liquidation triggers at -95% margin (after fees). TP, SL and Liquidation work 24/7 on the server — even when you are offline.'
+              : 'Плечо умножает и прибыль, и убыток. Ликвидация срабатывает при -95% маржи (с учётом комиссии). TP, SL и ликвидация работают 24/7 на сервере — даже в оффлайне.'
           }
           tip={
             state.lang === 'en'

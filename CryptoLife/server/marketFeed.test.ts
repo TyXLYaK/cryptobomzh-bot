@@ -1,13 +1,29 @@
 import { describe, expect, test } from 'bun:test';
+import { PGlite } from '@electric-sql/pglite';
 import {
   MARKET_WINDOW_TICKS,
   ServerMarketEngine,
   getGlobalMarketNews,
 } from '../src/core/marketFeed';
+import { matchSpotLimitOrders } from '../src/core/limitOrders';
+import { settleFuturesPositionAtPrice } from '../src/core/futuresSettlement';
+import { getPrestigeGameplayBonuses } from '../src/core/prestige';
 import { buildCandleBuckets, CANDLE_TICKS, PRICE_TICK_MS } from '../src/core/world';
 import { sanitizeAndVerifySync } from '../src/core/antiCheat';
-import { createInitialState, getFuturesPnl } from '../src/utils/gameEngine';
-import { createInitialCoins } from '../src/utils/gameEngine';
+import {
+  createInitialState,
+  createInitialCoins,
+  getFuturesPnl,
+  getMaxFocus,
+  getMaxLimitOrders,
+  getMaxStress,
+  getSpotFeeRate,
+} from '../src/utils/gameEngine';
+import type { DbAdapter } from './db';
+import {
+  runOfflineLimitOrderSweep,
+  settleOfflineSpotLimitOrdersForUser,
+} from './offlineLimits';
 import {
   buildClientCoinStats,
   buildClientTimeframeCandles,
@@ -317,4 +333,473 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
     expect(marketPanelSrc.includes('isMeaningfulSpotPos')).toBe(true);
     expect((marketPanelSrc + '\n' + marketChartDrawSrc).includes('emaPeriod')).toBe(true);
   });
+
+  test('ServerMarketEngine.findLimitOrderTriggerPrice detects historical buy/sell crossings and ignores untouched targets', () => {
+    const engine = new ServerMarketEngine();
+    const fromMs = Date.UTC(2026, 11, 14, 10, 0, 0);
+    const toMs = fromMs + 45 * 60_000; // 45-minute offline window
+
+    const startSnap = engine.getSnapshot(fromMs, TEST_SECRET, null);
+    expect(startSnap.mode).toBe('full');
+    if (startSnap.mode !== 'full') return;
+    const startBtc = startSnap.coins.find((c) => c.id === 'BTC')!.price;
+
+    // Impossible deep buy / sky-high sell targets should never trigger
+    expect(
+      engine.findLimitOrderTriggerPrice('BTC', 'buy', startBtc * 0.25, fromMs, toMs, TEST_SECRET)
+    ).toBeNull();
+    expect(
+      engine.findLimitOrderTriggerPrice('BTC', 'sell', startBtc * 3.5, fromMs, toMs, TEST_SECRET)
+    ).toBeNull();
+
+    // Targets crossed right at/above or at/below market must resolve to a valid historical tick price
+    const buyHit = engine.findLimitOrderTriggerPrice(
+      'BTC',
+      'buy',
+      startBtc * 1.15,
+      fromMs,
+      toMs,
+      TEST_SECRET
+    );
+    expect(buyHit).not.toBeNull();
+    expect(buyHit!.fillPrice).toBeLessThanOrEqual(startBtc * 1.15);
+    expect(buyHit!.triggeredAtMs).toBeGreaterThanOrEqual(fromMs);
+    expect(buyHit!.triggeredAtMs).toBeLessThanOrEqual(toMs);
+
+    const sellHit = engine.findLimitOrderTriggerPrice(
+      'BTC',
+      'sell',
+      startBtc * 0.85,
+      fromMs,
+      toMs,
+      TEST_SECRET
+    );
+    expect(sellHit).not.toBeNull();
+    expect(sellHit!.fillPrice).toBeGreaterThanOrEqual(startBtc * 0.85);
+    expect(sellHit!.triggeredAtMs).toBeGreaterThanOrEqual(fromMs);
+    expect(sellHit!.triggeredAtMs).toBeLessThanOrEqual(toMs);
+  });
+
+  test('matchSpotLimitOrders executes buy and sell limit orders cleanly with refunds, avgEntry, and PnL', () => {
+    const nowMs = Date.UTC(2026, 11, 14, 12, 0, 0);
+    const base = createInitialState();
+    base.balance = 500;
+    base.holdings.ETH = 2;
+    base.avgEntryPrices.ETH = 2500;
+    base.spotLimitOrders = [
+      {
+        id: 'lim_buy_1',
+        coinId: 'BTC',
+        side: 'buy',
+        targetPrice: 80000,
+        qty: 0.01,
+        lockedUsd: 820, // Reserved above actual execution cost -> triggers partial refund
+        lockedCoinQty: 0,
+        createdAtMs: nowMs - 120_000,
+      },
+      {
+        id: 'lim_sell_1',
+        coinId: 'ETH',
+        side: 'sell',
+        targetPrice: 3000,
+        qty: 1,
+        lockedUsd: 0,
+        lockedCoinQty: 1,
+        createdAtMs: nowMs - 120_000,
+      },
+      {
+        id: 'lim_open_1',
+        coinId: 'SOL',
+        side: 'buy',
+        targetPrice: 10,
+        qty: 5,
+        lockedUsd: 55,
+        lockedCoinQty: 0,
+        createdAtMs: nowMs - 120_000,
+      },
+    ];
+
+    const res = matchSpotLimitOrders(
+      base,
+      (ord) => {
+        if (ord.id === 'lim_buy_1') return { fillPrice: 79000, triggeredAtMs: nowMs - 60_000 };
+        if (ord.id === 'lim_sell_1') return { fillPrice: 3100, triggeredAtMs: nowMs - 30_000 };
+        return null;
+      },
+      nowMs
+    );
+
+    expect(res.filledCount).toBe(2);
+    expect(res.filledOrders.length).toBe(2);
+    expect(res.state.spotLimitOrders.map((o) => o.id)).toEqual(['lim_open_1']);
+    expect(res.state.holdings.BTC).toBeCloseTo(0.01, 6);
+    expect(res.state.avgEntryPrices.BTC).toBeGreaterThan(78000);
+    expect(res.state.holdings.ETH).toBeCloseTo(2, 6); // Sell order already reserved qty from holdings when placed
+    expect(res.state.balance).toBeGreaterThan(3500); // Initial $500 + buy refund + ~$3100 ETH proceeds
+    expect(res.state.tradeHistory.length).toBe(2);
+    const sellSummary = res.filledOrders.find((f) => f.orderId === 'lim_sell_1');
+    expect(sellSummary?.pnlUsd).not.toBeNull();
+    expect(sellSummary!.pnlUsd!).toBeGreaterThan(400);
+  });
+
+  test('settleOfflineSpotLimitOrdersForUser & runOfflineLimitOrderSweep settle offline orders atomically and idempotently', async () => {
+    const pg = new PGlite();
+    await pg.exec(`
+      create table players (
+        user_id bigint primary key,
+        balance double precision not null default 0,
+        net_worth double precision not null default 0,
+        season_points double precision not null default 0,
+        is_banned boolean not null default false,
+        tg_notifications_enabled boolean not null default true,
+        updated_at timestamptz not null default now()
+      );
+      create table saves (
+        user_id bigint primary key,
+        state jsonb not null,
+        coins jsonb not null,
+        updated_at timestamptz not null default now()
+      );
+    `);
+
+    const adapter: DbAdapter = {
+      async query<T = Record<string, any>>(text: string, params?: unknown[]) {
+        const res = await pg.query<T>(text, params);
+        return { rows: res.rows, rowCount: res.affectedRows ?? res.rows.length };
+      },
+      async exec(sql: string) {
+        await pg.exec(sql);
+      },
+    };
+    const runInTx = async <T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> => {
+      await adapter.exec('BEGIN');
+      try {
+        const out = await fn(adapter);
+        await adapter.exec('COMMIT');
+        return out;
+      } catch (e) {
+        await adapter.exec('ROLLBACK');
+        throw e;
+      }
+    };
+
+    const engine = new ServerMarketEngine();
+    const placedAtMs = Date.UTC(2026, 11, 14, 14, 0, 0);
+    const sweepAtMs = placedAtMs + 20 * 60_000;
+    const snap = engine.getSnapshot(placedAtMs, TEST_SECRET, null);
+    expect(snap.mode).toBe('full');
+    if (snap.mode !== 'full') return;
+    const btcPrice = snap.coins.find((c) => c.id === 'BTC')!.price;
+
+    const initialState = createInitialState();
+    initialState.balance = 1000;
+    initialState.saveSeq = 7;
+    initialState.adminRevision = 2;
+    initialState.spotLimitOrders = [
+      {
+        id: 'offline_buy_btc',
+        coinId: 'BTC',
+        side: 'buy',
+        targetPrice: btcPrice * 1.1,
+        qty: 0.01,
+        lockedUsd: btcPrice * 0.0115,
+        lockedCoinQty: 0,
+        createdAtMs: placedAtMs,
+      },
+    ];
+
+    const offlineUpdatedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    await adapter.query(
+      `insert into players (user_id, balance, net_worth, season_points, updated_at)
+       values ($1, $2, $3, $4, $5::timestamptz)`,
+      [42, initialState.balance, initialState.balance, 0, offlineUpdatedAt]
+    );
+    await adapter.query(
+      `insert into saves (user_id, state, coins, updated_at)
+       values ($1, $2::jsonb, $3::jsonb, $4::timestamptz)`,
+      [42, JSON.stringify(initialState), JSON.stringify(createInitialCoins()), new Date(placedAtMs).toISOString()]
+    );
+
+    const beforePlayer = await adapter.query<{ updated_at: string }>(
+      `select updated_at::text as updated_at from players where user_id = 42`
+    );
+
+    // Background sweep picks up offline player and settles their limit order
+    const sweepRes = await runOfflineLimitOrderSweep(
+      adapter,
+      runInTx,
+      engine,
+      TEST_SECRET,
+      '',
+      sweepAtMs
+    );
+    expect(sweepRes.checked).toBe(1);
+    expect(sweepRes.playersSettled).toBe(1);
+    expect(sweepRes.ordersFilled).toBe(1);
+
+    // Save now has BTC holding, empty spotLimitOrders, and bumped saveSeq + adminRevision
+    const afterSave = await adapter.query<{ state: Record<string, any> }>(
+      `select state from saves where user_id = 42`
+    );
+    expect(afterSave.rows[0].state.spotLimitOrders.length).toBe(0);
+    expect(afterSave.rows[0].state.holdings.BTC).toBeCloseTo(0.01, 6);
+    expect(afterSave.rows[0].state.saveSeq).toBe(8);
+    expect(afterSave.rows[0].state.adminRevision).toBe(3);
+
+    // players.updated_at is preserved so online/offline presence is not falsified
+    const afterPlayer = await adapter.query<{ updated_at: string; net_worth: number }>(
+      `select updated_at::text as updated_at, net_worth from players where user_id = 42`
+    );
+    expect(afterPlayer.rows[0].updated_at).toBe(beforePlayer.rows[0].updated_at);
+    expect(afterPlayer.rows[0].net_worth).toBeGreaterThan(1000);
+
+    // Second call (e.g. player returning right after sweep) is cleanly idempotent (zero double-fills)
+    const secondCall = await settleOfflineSpotLimitOrdersForUser(
+      runInTx,
+      42,
+      engine,
+      TEST_SECRET,
+      sweepAtMs + 5_000
+    );
+    expect(secondCall.settled).toBe(false);
+    expect(secondCall.filledCount).toBe(0);
+
+    await pg.close();
+  });
+
+  test('ServerMarketEngine.findFuturesTriggerPrice & settleFuturesPositionAtPrice handle TP, SL, and Liquidation Shield deterministically', () => {
+    const engine = new ServerMarketEngine();
+    const fromMs = Date.UTC(2026, 11, 15, 9, 0, 0);
+    const toMs = fromMs + 45 * 60_000;
+    const snap = engine.getSnapshot(fromMs, TEST_SECRET, null);
+    expect(snap.mode).toBe('full');
+    if (snap.mode !== 'full') return;
+    const startBtc = snap.coins.find((c) => c.id === 'BTC')!.price;
+
+    // 1. Long opened artificially well below real market triggers TP immediately on scan
+    const tpPos = {
+      coinId: 'BTC' as const,
+      side: 'long' as const,
+      entryPrice: startBtc * 0.9,
+      margin: 200,
+      leverage: 10,
+      tpPct: 50,
+      slPct: 40,
+      openedAtMs: fromMs,
+    };
+    const tpHit = engine.findFuturesTriggerPrice(tpPos, fromMs, toMs, TEST_SECRET);
+    expect(tpHit).not.toBeNull();
+    expect(tpHit!.reasonCode).toBe('tp');
+    expect(tpHit!.triggeredAtMs).toBeGreaterThanOrEqual(fromMs);
+
+    const tpBase = createInitialState();
+    tpBase.balance = 500;
+    tpBase.futuresPos = tpPos;
+    const tpSettled = settleFuturesPositionAtPrice(
+      tpBase,
+      tpHit!.fillPrice,
+      tpHit!.triggeredAtMs,
+      tpHit!.reasonCode
+    );
+    expect(tpSettled.closed).toBe(true);
+    expect(tpSettled.state.futuresPos).toBeNull();
+    expect(tpSettled.summary?.reasonCode).toBe('tp');
+    expect(tpSettled.summary!.pnlUsd).toBeGreaterThan(0);
+    expect(tpSettled.state.balance).toBeGreaterThan(500 + 200);
+    expect(tpSettled.state.stats.tradesCount).toBe(1);
+
+    // 2. Long opened artificially far above market triggers Liquidation + consumes Liquidation Shield (saves 50% margin)
+    const liqPos = {
+      coinId: 'BTC' as const,
+      side: 'long' as const,
+      entryPrice: startBtc * 1.25,
+      margin: 400,
+      leverage: 10,
+      tpPct: null,
+      slPct: null,
+      openedAtMs: fromMs,
+    };
+    const liqHit = engine.findFuturesTriggerPrice(liqPos, fromMs, toMs, TEST_SECRET);
+    expect(liqHit).not.toBeNull();
+    expect(liqHit!.reasonCode).toBe('liq');
+
+    const shieldBase = createInitialState();
+    shieldBase.balance = 100;
+    shieldBase.futuresPos = liqPos;
+    shieldBase.boostVault = {
+      ...shieldBase.boostVault,
+      liquidationShields: 1,
+    };
+    const liqSettled = settleFuturesPositionAtPrice(
+      shieldBase,
+      liqHit!.fillPrice,
+      liqHit!.triggeredAtMs,
+      'liq'
+    );
+    expect(liqSettled.closed).toBe(true);
+    expect(liqSettled.state.futuresPos).toBeNull();
+    expect(liqSettled.summary?.reasonCode).toBe('liq');
+    expect(liqSettled.summary?.shieldSaved).toBe(true);
+    expect(liqSettled.state.balance).toBeCloseTo(300, 2); // $100 + 50% of $400 saved
+    expect(liqSettled.state.boostVault.liquidationShields).toBe(0);
+  });
+
+  test('runOfflineLimitOrderSweep settles open offline futures positions atomically, preserves updated_at, and stays idempotent', async () => {
+    const pg = new PGlite();
+    await pg.exec(`
+      create table players (
+        user_id bigint primary key,
+        balance double precision not null default 0,
+        net_worth double precision not null default 0,
+        season_points double precision not null default 0,
+        is_banned boolean not null default false,
+        tg_notifications_enabled boolean not null default true,
+        updated_at timestamptz not null default now()
+      );
+      create table saves (
+        user_id bigint primary key,
+        state jsonb not null,
+        coins jsonb not null,
+        updated_at timestamptz not null default now()
+      );
+    `);
+
+    const adapter: DbAdapter = {
+      async query<T = Record<string, any>>(text: string, params?: unknown[]) {
+        const res = await pg.query<T>(text, params);
+        return { rows: res.rows, rowCount: res.affectedRows ?? res.rows.length };
+      },
+      async exec(sql: string) {
+        await pg.exec(sql);
+      },
+    };
+    const runInTx = async <T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> => {
+      await adapter.exec('BEGIN');
+      try {
+        const out = await fn(adapter);
+        await adapter.exec('COMMIT');
+        return out;
+      } catch (e) {
+        await adapter.exec('ROLLBACK');
+        throw e;
+      }
+    };
+
+    const engine = new ServerMarketEngine();
+    const openedAtMs = Date.UTC(2026, 11, 15, 13, 0, 0);
+    const sweepAtMs = openedAtMs + 25 * 60_000;
+    const snap = engine.getSnapshot(openedAtMs, TEST_SECRET, null);
+    expect(snap.mode).toBe('full');
+    if (snap.mode !== 'full') return;
+    const btcPrice = snap.coins.find((c) => c.id === 'BTC')!.price;
+
+    const initialState = createInitialState();
+    initialState.balance = 500;
+    initialState.saveSeq = 12;
+    initialState.adminRevision = 4;
+    initialState.futuresPos = {
+      coinId: 'BTC',
+      side: 'long',
+      entryPrice: btcPrice * 0.9,
+      margin: 250,
+      leverage: 10,
+      tpPct: 40,
+      slPct: 30,
+      openedAtMs,
+    };
+
+    const offlineUpdatedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+    await adapter.query(
+      `insert into players (user_id, balance, net_worth, season_points, updated_at)
+       values ($1, $2, $3, $4, $5::timestamptz)`,
+      [77, initialState.balance, initialState.balance + 250, 0, offlineUpdatedAt]
+    );
+    await adapter.query(
+      `insert into saves (user_id, state, coins, updated_at)
+       values ($1, $2::jsonb, $3::jsonb, $4::timestamptz)`,
+      [77, JSON.stringify(initialState), JSON.stringify(createInitialCoins()), new Date(openedAtMs).toISOString()]
+    );
+
+    const beforePlayer = await adapter.query<{ updated_at: string }>(
+      `select updated_at::text as updated_at from players where user_id = 77`
+    );
+
+    const sweepRes = await runOfflineLimitOrderSweep(
+      adapter,
+      runInTx,
+      engine,
+      TEST_SECRET,
+      '',
+      sweepAtMs
+    );
+    expect(sweepRes.checked).toBe(1);
+    expect(sweepRes.playersSettled).toBe(1);
+    expect(sweepRes.futuresClosed).toBe(1);
+
+    const afterSave = await adapter.query<{ state: Record<string, any> }>(
+      `select state from saves where user_id = 77`
+    );
+    expect(afterSave.rows[0].state.futuresPos).toBeNull();
+    expect(afterSave.rows[0].state.balance).toBeGreaterThan(750);
+    expect(afterSave.rows[0].state.saveSeq).toBe(13);
+    expect(afterSave.rows[0].state.adminRevision).toBe(5);
+
+    const afterPlayer = await adapter.query<{ updated_at: string; balance: number }>(
+      `select updated_at::text as updated_at, balance from players where user_id = 77`
+    );
+    expect(afterPlayer.rows[0].updated_at).toBe(beforePlayer.rows[0].updated_at);
+    expect(afterPlayer.rows[0].balance).toBeGreaterThan(750);
+
+    // Second settle call is cleanly idempotent
+    const secondCall = await settleOfflineSpotLimitOrdersForUser(
+      runInTx,
+      77,
+      engine,
+      TEST_SECRET,
+      sweepAtMs + 5_000
+    );
+    expect(secondCall.settled).toBe(false);
+    expect(secondCall.futuresClose).toBeNull();
+
+    await pg.close();
+  });
+
+  test('permanent prestige tiers grant real spot fee discounts, extra limit slots, and max energy/calm bonuses', () => {
+    const base = createInitialState();
+    const baseBonuses = getPrestigeGameplayBonuses(base);
+    expect(baseBonuses).toEqual({
+      spotFeeMult: 1,
+      spotFeeDiscountPct: 0,
+      extraLimitSlots: 0,
+      maxFocusBonus: 0,
+      maxStressBonus: 0,
+    });
+    const baseFee = getSpotFeeRate(base);
+    const baseLimits = getMaxLimitOrders(base);
+    const baseFocus = getMaxFocus(base);
+    const baseStress = getMaxStress(base);
+
+    const whale = createInitialState();
+    whale.upgrades = {
+      ...whale.upgrades,
+      prestige_insider: true,
+      prestige_whale_club: true,
+      prestige_hedge_fund: true,
+    };
+    const whaleBonuses = getPrestigeGameplayBonuses(whale);
+    const expectedMult = (1 - 0.05) * (1 - 0.05) * (1 - 0.08);
+    expect(whaleBonuses.spotFeeMult).toBeCloseTo(expectedMult, 6);
+    expect(whaleBonuses.spotFeeDiscountPct).toBe(Math.round((1 - expectedMult) * 100));
+    expect(whaleBonuses.extraLimitSlots).toBe(3);
+    expect(whaleBonuses.maxFocusBonus).toBe(10);
+    expect(whaleBonuses.maxStressBonus).toBe(10);
+
+    expect(getSpotFeeRate(whale)).toBeLessThan(baseFee);
+    expect(getSpotFeeRate(whale)).toBeCloseTo(baseFee * expectedMult, 4);
+    expect(getMaxLimitOrders(whale)).toBe(baseLimits + 3);
+    expect(getMaxFocus(whale)).toBe(baseFocus + 10);
+    expect(getMaxStress(whale)).toBe(baseStress + 10);
+  });
 });
+
+

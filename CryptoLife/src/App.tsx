@@ -773,6 +773,10 @@ export default function App() {
           }
         }
         const immediateSync =
+          cmd.type === 'openFutures' ||
+          cmd.type === 'closeFutures' ||
+          cmd.type === 'updateFuturesTpSl' ||
+          cmd.type === 'openOption' ||
           cmd.type === 'claimSeasonPassTier' ||
           cmd.type === 'claimAllSeasonPass' ||
           cmd.type === 'claimTask' ||

@@ -20,6 +20,7 @@ import type { Coin, FeatureUnlockId, GameState } from '../../types/game';
 import { formatUsd, getShopBonuses, hasClan } from '../../utils/gameEngine';
 import { tr } from '../../utils/i18n';
 import { EnergyIcon, MentalIcon } from '../HudIcons';
+import { SwipeSheet } from '../SwipeSheet';
 
 interface TutorialModalProps {
   state: GameState;
@@ -283,7 +284,10 @@ export const TabTour: React.FC<TabTourProps> = ({ state, contextId, onClose, onO
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-sky-500/40 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-sky-500/40 flex flex-col overflow-hidden shadow-2xl"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-lg shrink-0">
@@ -347,7 +351,7 @@ export const TabTour: React.FC<TabTourProps> = ({ state, contextId, onClose, onO
             </button>
           </div>
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   Check,
   ChevronRight,
   Cloud,
   Compass,
+  Crown,
   Lock,
   Play,
   Rocket,
@@ -12,6 +14,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { getNextPrestigeTier } from '../core/prestige';
 import { BANKRUPTCY_DEBT_LIMIT, CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import { getUnlockedStoryChapterIds } from '../data/storyTriggers';
@@ -59,6 +62,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
   onOpenShopCategory,
   onOpenDaily,
   onOpenRoadmap,
+  onNavigateRoadmap,
   onOpenStoryDiary,
   showRewardedAdCta = false,
   adsRemaining = 0,
@@ -226,7 +230,9 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
     {
       id: 'first_upgrade',
       done: hasAnyShopBuy,
-      label: en ? 'Buy your 1st outfit, food or upgrade' : 'Купи первую вещь или улучшение',
+      label: en
+        ? `Buy your 1st gear (${formatUsd(state.balance, 0)}/$75)`
+        : `Купи первую вещь (${formatUsd(state.balance, 0)}/$75)`,
       cta: en ? 'Shop' : 'В магазин',
       onClick: () => onOpenShopCategory('clothes'),
     },
@@ -242,7 +248,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
     <div className="screen-enter space-y-2.5 sm:space-y-3">
       {/* Compact First-60-Seconds Starter Guide (auto-hides once complete) */}
       {showStarterChecklist && (
-        <div className="rounded-2xl bg-gradient-to-br from-emerald-950/55 via-[#0c101b] to-sky-950/35 border border-emerald-400/40 p-3 space-y-2">
+        <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/35 p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
@@ -541,7 +547,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
         {/* Header Bar */}
         <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between gap-2">
           <div className="text-xs font-extrabold text-white flex items-center gap-1.5 min-w-0">
-            <span className="shrink-0">{career.current.icon}</span>
+            <Award className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">
               {en ? 'Status:' : 'Статус:'}{' '}
               <span className="text-emerald-300">
@@ -584,10 +590,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
                 ) : (
                   <span className="text-2xl">{activeGoal.item.icon}</span>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-                <span className="absolute bottom-1 left-1.5 text-sm leading-none drop-shadow">
-                  {activeGoal.item.icon}
-                </span>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
               </div>
             ) : activeGoal.pillar.id === 'cars' ? (
               <div className="relative w-24 h-16 rounded-xl border border-cyan-400/40 bg-gradient-to-b from-cyan-500/15 via-slate-900/80 to-[#050811] shrink-0 flex items-center justify-center px-1.5 overflow-hidden">
@@ -640,6 +643,62 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
             </div>
           </button>
         )}
+
+        {/* Endgame Visual Goal Card once Housing, Transport & Outfits are maxed out */}
+        {!activeGoal && (() => {
+          const nextPrestige = getNextPrestigeTier(state);
+          if (!nextPrestige) return null;
+          const pPct = Math.min(100, Math.max(0, Math.round((state.balance / Math.max(1, nextPrestige.cost)) * 100)));
+          const canBuyPrestige = state.balance >= nextPrestige.cost;
+          return (
+            <button
+              type="button"
+              onClick={() => onNavigateRoadmap('city', 'money')}
+              className="w-full p-3 border-b border-slate-800/80 bg-[#0a101d] hover:brightness-110 transition flex items-center gap-3 text-left"
+            >
+              <div className="w-16 h-14 rounded-xl border border-amber-400/45 bg-amber-500/12 shrink-0 flex items-center justify-center">
+                <Crown className="w-7 h-7 text-amber-300" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold text-amber-300 truncate">
+                    {en ? 'Endgame Goal | Hall of Prestige' : 'Эндгейм-цель | Зал престижа'}
+                  </span>
+                  <span className="text-[11px] font-mono-num font-extrabold text-amber-200 shrink-0 tabular-nums">
+                    {pPct}%
+                  </span>
+                </div>
+                <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
+                  {en ? nextPrestige.enTitle : nextPrestige.ruTitle}
+                </div>
+                <div className="text-[10px] font-mono-num text-slate-400 truncate">
+                  {en ? nextPrestige.enPerk : nextPrestige.ruPerk}
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-2 rounded-full bg-slate-800/90 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        canBuyPrestige ? 'bg-amber-400' : 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                      }`}
+                      style={{ width: `${pPct}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono-num font-black shrink-0 whitespace-nowrap ${
+                      canBuyPrestige
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800/90 text-slate-200'
+                    }`}
+                  >
+                    {canBuyPrestige
+                      ? `${en ? 'Unlock' : 'Открыть'} ${formatUsd(nextPrestige.cost, 0)}`
+                      : `${formatUsd(Math.min(state.balance, nextPrestige.cost), 0)} / ${formatUsd(nextPrestige.cost, 0)}`}
+                  </span>
+                </div>
+              </div>
+            </button>
+          );
+        })()}
 
         {/* Compact 3-Row Progress List */}
         <div className="divide-y divide-slate-800/75">

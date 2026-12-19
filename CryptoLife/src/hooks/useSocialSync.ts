@@ -21,6 +21,8 @@ import type { PlayerActionTarget } from '../components/modals/PlayerActionModal'
 import {
   clearSession,
   consumeInitialAuthSave,
+  consumeInitialOfflineFuturesClose,
+  consumeInitialOfflineLimitFills,
   discardPendingSync,
   flushPendingSync,
   getActiveSaveStorageKey,
@@ -261,8 +263,16 @@ export function useSocialSync({
         });
 
         const preloadedSave = consumeInitialAuthSave();
+        const preloadedOfflineFills = consumeInitialOfflineLimitFills();
+        const preloadedOfflineFutures = consumeInitialOfflineFuturesClose();
         const remotePromise = preloadedSave
-          ? Promise.resolve({ ok: true as const, save: preloadedSave, authExpired: false })
+          ? Promise.resolve({
+              ok: true as const,
+              save: preloadedSave,
+              authExpired: false,
+              offlineLimitFills: preloadedOfflineFills,
+              offlineFuturesClose: preloadedOfflineFutures,
+            })
           : fetchSavedStateWithStatus();
         const [remoteRes] = await Promise.all([remotePromise, cloudPromise]);
         if (isCancelled()) return { ok: false, loadedRemote: false };
@@ -460,6 +470,53 @@ export function useSocialSync({
           }
           if (needsRefPatch) {
             queueSync(buildSyncPayload(syncedState, hydrated.coins));
+          }
+          const offlineFills = remoteRes.offlineLimitFills;
+          if (Array.isArray(offlineFills) && offlineFills.length > 0) {
+            const isEn = syncedState.lang === 'en';
+            if (offlineFills.length === 1) {
+              const f = offlineFills[0];
+              const action =
+                f.side === 'buy'
+                  ? isEn
+                    ? 'bought'
+                    : 'куплена'
+                  : isEn
+                    ? 'sold'
+                    : 'продана';
+              const priceLabel =
+                f.effectivePrice > 0 && f.effectivePrice < 1
+                  ? f.effectivePrice.toPrecision(4)
+                  : f.effectivePrice.toLocaleString('en-US', { maximumFractionDigits: 2 });
+              const pnlSuffix =
+                f.side === 'sell' && f.pnlUsd != null
+                  ? ` (${f.pnlUsd >= 0 ? '+' : '-'}$${Math.abs(f.pnlUsd).toFixed(2)})`
+                  : '';
+              notify(
+                isEn
+                  ? `Offline limit filled: ${f.coinId} ${action} at $${priceLabel}${pnlSuffix}`
+                  : `Лимитка сработала в оффлайне: ${f.coinId} ${action} по $${priceLabel}${pnlSuffix}`
+              );
+            } else {
+              const tickers = Array.from(new Set(offlineFills.map((f) => f.coinId))).slice(0, 3).join(', ');
+              notify(
+                isEn
+                  ? `Offline limit orders filled (${offlineFills.length}): ${tickers}`
+                  : `В оффлайне сработали лимитные ордера (${offlineFills.length}): ${tickers}`
+              );
+            }
+          }
+          const offlineFut = remoteRes.offlineFuturesClose;
+          if (offlineFut) {
+            const isEn = syncedState.lang === 'en';
+            const sideTag = offlineFut.side === 'long' ? 'LONG' : 'SHORT';
+            const pnlSign = offlineFut.pnlUsd >= 0 ? '+' : '-';
+            const pnlStr = `${pnlSign}$${Math.abs(offlineFut.pnlUsd).toFixed(2)}`;
+            notify(
+              isEn
+                ? `Offline futures closed (${offlineFut.closeReason}): ${sideTag} ${offlineFut.coinId} x${offlineFut.leverage} (${pnlStr})`
+                : `Фьючерс закрылся в оффлайне (${offlineFut.closeReason}): ${sideTag} ${offlineFut.coinId} x${offlineFut.leverage} (${pnlStr})`
+            );
           }
         } else {
           let stateToSync = stateRef.current;

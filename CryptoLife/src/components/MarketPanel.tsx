@@ -1,8 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Newspaper,
-  Search,
-  Archive,
+  Clock,
   Zap,
   Briefcase,
   Lock,
@@ -11,7 +9,6 @@ import {
   TrendingDown,
   Minus,
   ChevronDown,
-  X,
   Timer,
   ArrowUp,
   ArrowDown,
@@ -28,17 +25,18 @@ import { getGlossaryBody } from '../data/glossaryData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CoinIcon } from './CoinIcon';
 import { EnergyIcon, MentalIcon } from './HudIcons';
-import { InfoNotePopover } from './InfoNotePopover';
 import { PriceAlertPopover } from './market/PriceAlertPopover';
 import { MarketTradeJournal } from './market/MarketTradeJournal';
 import { TradingChallengeBar } from './market/TradingChallengeBar';
-import { SpotProtectionBox } from './market/SpotProtectionBox';
+import { MarketSpotPanel } from './market/MarketSpotPanel';
+import { MarketNewsBar } from './market/MarketNewsBar';
+import { RookieMissionStrip } from './market/RookieMissionStrip';
 import { BALANCE, getNewsAnalysisCost } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
 import { getOptionMaxStake } from '../core/options';
 import { fetchMarketCandles } from '../utils/api/billingMarketApi';
-import { useClockMs, useNewsSecLeft } from '../utils/clockStore';
+import { useClockMs } from '../utils/clockStore';
 import { lazyRetry } from '../utils/lazyRetry';
 
 const MarketFuturesTab = lazyRetry(() =>
@@ -72,7 +70,6 @@ import type {
   CoinId,
   FeatureUnlockId,
   GameState,
-  Lang,
   MarketTradeTab,
   OptionDirection,
   OptionDurationSec,
@@ -82,7 +79,6 @@ import type {
 } from '../types/game';
 import {
   formatCoinQty,
-  formatMmSs,
   formatUsd,
   formatUsdUnit,
   getActionFocusCost,
@@ -149,46 +145,6 @@ interface MarketPanelProps {
   playSfx?: (kind: SoundKind) => void;
 }
 
-const NewsStatusBadge: React.FC<{ fallbackSecLeft: number; lang: Lang }> = React.memo(
-  ({ fallbackSecLeft, lang }) => {
-    const secLeft = useNewsSecLeft(fallbackSecLeft);
-    return (
-      <>
-        <span
-          className={`text-[10px] font-bold shrink-0 whitespace-nowrap ${
-            secLeft >= 29
-              ? 'text-sky-300'
-              : secLeft >= 6
-                ? 'text-emerald-300'
-                : 'text-slate-500'
-          }`}
-        >
-          {secLeft >= 29
-            ? lang === 'en'
-              ? 'Signal'
-              : 'Сигнал'
-            : secLeft >= 6
-              ? lang === 'en'
-                ? '⚡ Wave'
-                : '⚡ Волна'
-              : lang === 'en'
-                ? 'Settling'
-                : 'Отыграно'}
-        </span>
-        <span className="text-[10px] text-slate-500 font-mono-num shrink-0">
-          {Math.max(0, secLeft)}s
-        </span>
-      </>
-    );
-  }
-);
-
-const WhaleCountdownBadge: React.FC<{ propNowMs?: number }> = React.memo(({ propNowMs }) => {
-  const clockNowMs = useClockMs(1000, propNowMs === undefined);
-  const whale = getWhaleWaveState(propNowMs ?? clockNowMs);
-  return <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>;
-});
-
 const ActiveOptionCountdownBadge: React.FC<{ expiresAtMs: number; propNowMs?: number }> = React.memo(
   ({ expiresAtMs, propNowMs }) => {
     const clockNowMs = useClockMs(1000, propNowMs === undefined);
@@ -252,8 +208,6 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
     Record<string, { rsiZone: RsiZone; trendKind: MarketTrendSignalKind }>
   >({});
   const [inspectNormX, setInspectNormX] = useState<number | null>(null);
-  const [showArchive, setShowArchive] = useState(false);
-  const [isNewsExpanded, setIsNewsExpanded] = useState(false);
   const [marketGuideOpen, setMarketGuideOpen] = useState(false);
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
   const [alertTargetInput, setAlertTargetInput] = useState('');
@@ -777,6 +731,33 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
         </button>
         {sectionSwitcher}
       </div>
+
+      {/* Compact First-60-Seconds Rookie Guide on the Exchange (auto-hides after 3 starter hits) */}
+      {isRookieMarket && !tourSandboxActive && (
+        <RookieMissionStrip
+          state={state}
+          coins={coins}
+          activeCoin={activeCoin}
+          onQuickPreset50={() => {
+            playSfx?.('click');
+            setSpotPresetFrac(0.5);
+            setSpotQtyDraft(null);
+            if (spotInputUnit === 'usd') {
+              const targetUsd = Math.max(10, Number((state.balance * 0.5).toFixed(2)));
+              setSpotQty(effectiveBuyPrice > 0 ? Number((targetUsd / effectiveBuyPrice).toFixed(6)) : 0);
+            } else {
+              const qty =
+                heldQty > 0
+                  ? Number((heldQty * 0.5).toFixed(6))
+                  : effectiveBuyPrice > 0
+                    ? Number(((state.balance * 0.5) / effectiveBuyPrice).toFixed(6))
+                    : 0;
+              setSpotQty(qty);
+            }
+          }}
+          onOpenShopUpgrades={onOpenShopUpgrades}
+        />
+      )}
 
       {/* Active 15-Minute Trading ROI Sprint Ribbon stays on top ONLY while running; idle starter moves below terminal */}
       {!isRookieMarket &&
@@ -1866,617 +1847,64 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
             />
           </Suspense>
         ) : (
-          <div className="space-y-1.5 pt-0.5" data-tour="market-spot-panel">
-            {/* Market / Limit Mode Row (Buy & Sell live directly on the dual action buttons below) */}
-            {limitOrdersUnlocked && (
-              <div className="flex items-center gap-1.5">
-                <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx?.('click');
-                      setSpotOrderMode('market');
-                      onSpotOrderModeChange?.('market');
-                    }}
-                    className={`h-7 px-2 rounded-md text-[11px] transition whitespace-nowrap ${
-                      effectiveSpotMode === 'market'
-                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
-                    }`}
-                  >
-                    {t.spotModeMarket}
-                  </button>
-                  <button
-                    type="button"
-                    data-tour="market-mode"
-                    onClick={() => {
-                      playSfx?.('click');
-                      setSpotOrderMode('limit');
-                      onSpotOrderModeChange?.('limit');
-                    }}
-                    className={`h-7 px-2 rounded-md text-[11px] font-mono-num transition whitespace-nowrap ${
-                      effectiveSpotMode === 'limit'
-                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
-                    }`}
-                  >
-                    {state.lang === 'en' ? 'Limit' : 'Лимит'} {state.spotLimitOrders.length}/{maxLimitOrders}
-                  </button>
-                </div>
-
-                <InfoNotePopover
-                  title={
-                    effectiveSpotMode === 'limit'
-                      ? state.lang === 'en'
-                        ? '📋 Limit Orders'
-                        : '📋 Лимитные ордера'
-                      : state.lang === 'en'
-                        ? '💱 Spot & Orderbook Depth'
-                        : '💱 Спот и глубина стакана'
-                  }
-                  body={
-                    effectiveSpotMode === 'limit'
-                      ? state.lang === 'en'
-                        ? 'Auto-executes at your target price with zero slippage. Upgrade housing to hold more simultaneous limit orders.'
-                        : 'Срабатывает автоматически, когда курс доходит до вашей цели — без проскальзывания. Новое жильё увеличивает лимит ордеров.'
-                      : state.lang === 'en'
-                        ? `Direct coin buy/sell with no liquidation. Current liquid depth is ${formatUsd(spotLiquidDepthUsd, 0)} — bigger orders add slippage.`
-                        : `Покупка и продажа монет без риска ликвидации. Глубина стакана сейчас ${formatUsd(spotLiquidDepthUsd, 0)} — ордера крупнее дают проскальзывание.`
-                  }
-                  tip={
-                    state.lang === 'en'
-                      ? `Current spot fee: ${(spotFeeRate * 100).toFixed(2)}% (lowered by upgrades, P2P trust, and clan buffs).`
-                      : `Комиссия спота сейчас: ${(spotFeeRate * 100).toFixed(2)}% (снижается апгрейдами, доверием P2P и бафами клана).`
-                  }
-                  ariaLabel={state.lang === 'en' ? 'Spot trading details' : 'Подробнее о споте и лимитах'}
-                  tone="emerald"
-                  buttonClassName="w-8 h-8 rounded-lg bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
-                />
-              </div>
-            )}
-
-            {/* Clean Custom Amount Input with Proportional $ / Coin Unit Switcher */}
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-2 h-10 flex-1 min-w-0 rounded-xl bg-[#070a12] border border-slate-700/90 pl-3 pr-1 focus-within:border-sky-300/75 transition-colors">
-                {spotInputUnit === 'usd' && (
-                  <span className="text-xs font-extrabold text-slate-300 shrink-0 pointer-events-none">$</span>
-                )}
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={
-                    spotQtyDraft !== null
-                      ? spotQtyDraft
-                      : spotPresetFrac !== null
-                        ? ''
-                        : spotQty > 0
-                          ? String(spotQty)
-                          : ''
-                  }
-                  placeholder={
-                    spotPresetFrac !== null
-                      ? state.lang === 'en'
-                        ? `${Math.round(spotPresetFrac * 100)}% preset | or type ${spotInputUnit === 'usd' ? '$' : activeCoin.name}`
-                        : `Пресет ${Math.round(spotPresetFrac * 100)}% | или введи ${spotInputUnit === 'usd' ? '$' : activeCoin.name}`
-                      : '0'
-                  }
-                  onFocus={() => {
-                    if (spotPresetFrac !== null) {
-                      setSpotQtyDraft('');
-                    } else {
-                      setSpotQtyDraft(spotQty > 0 ? String(spotQty) : '');
-                    }
-                  }}
-                  onChange={(e) => {
-                    const raw = e.target.value.replace(',', '.');
-                    if (raw === '' || /^\d*\.?\d*$/.test(raw)) {
-                      setSpotPresetFrac(null);
-                      setSpotQtyDraft(raw);
-                      setSpotQty(Math.max(0, Number(raw) || 0));
-                    }
-                  }}
-                  onBlur={() => {
-                    if (spotQtyDraft === '' && spotPresetFrac === null && spotQty <= 0) {
-                      setSpotPresetFrac(0.25);
-                    }
-                    setSpotQtyDraft(null);
-                  }}
-                  aria-label={t.spotBuyTab}
-                  className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm font-bold text-white placeholder:text-slate-500 placeholder:font-medium focus:outline-none font-mono-num"
-                />
-                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-900/95 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx?.('click');
-                      if (spotInputUnit !== 'usd') {
-                        if (spotPresetFrac === null && spotQty > 0 && activeCoin.price > 0) {
-                          setSpotQty(Number((spotQty * activeCoin.price).toFixed(2)));
-                        }
-                        setSpotInputUnit('usd');
-                        setSpotQtyDraft(null);
-                      }
-                    }}
-                    className={`h-7 min-w-[34px] px-2.5 rounded-md text-[11px] font-extrabold font-mono-num flex items-center justify-center transition active:scale-95 ${
-                      spotInputUnit === 'usd'
-                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_8px_rgba(125,211,252,0.14)]'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    $
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx?.('click');
-                      if (spotInputUnit !== 'coin') {
-                        if (spotPresetFrac === null && spotQty > 0 && activeCoin.price > 0) {
-                          setSpotQty(Number((spotQty / activeCoin.price).toFixed(6)));
-                        }
-                        setSpotInputUnit('coin');
-                        setSpotQtyDraft(null);
-                      }
-                    }}
-                    className={`h-7 min-w-[46px] px-2.5 rounded-md text-[11px] font-extrabold font-mono-num flex items-center justify-center transition active:scale-95 ${
-                      spotInputUnit === 'coin'
-                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_8px_rgba(125,211,252,0.14)]'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    {activeCoin.name}
-                  </button>
-                </div>
-              </div>
-              {!limitOrdersUnlocked && (
-                <InfoNotePopover
-                  title={state.lang === 'en' ? '💱 Spot Trading' : '💱 Спот-торговля'}
-                  body={
-                    state.lang === 'en'
-                      ? `Direct coin buy/sell with no liquidation. Current liquid depth is ${formatUsd(spotLiquidDepthUsd, 0)} — bigger orders add slippage.`
-                      : `Покупка и продажа монет без риска ликвидации. Глубина стакана сейчас ${formatUsd(spotLiquidDepthUsd, 0)} — ордера крупнее дают проскальзывание.`
-                  }
-                  tip={
-                    state.lang === 'en'
-                      ? `Current spot fee: ${(spotFeeRate * 100).toFixed(2)}% (lowered by upgrades, P2P trust, and clan buffs).`
-                      : `Комиссия спота сейчас: ${(spotFeeRate * 100).toFixed(2)}% (снижается апгрейдами, доверием P2P и бафами клана).`
-                  }
-                  ariaLabel={state.lang === 'en' ? 'Spot trading details' : 'Подробнее о споте'}
-                  tone="emerald"
-                  buttonClassName="w-9 h-10 rounded-lg bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
-                />
-              )}
-            </div>
-
-            {effectiveSpotMode === 'limit' && (
-              <div
-                data-tour="market-limit-price"
-                className="flex items-center gap-1 rounded-xl bg-[#070a12] border border-sky-500/30 px-2 py-1"
-              >
-                <span className="text-[10px] font-bold text-sky-300 shrink-0">
-                  {state.lang === 'en' ? 'Target' : 'Цена'}
-                </span>
-                <input
-                  type="number"
-                  min={0.000001}
-                  step="any"
-                  value={limitPriceInput}
-                  onChange={(e) => setLimitPriceInput(e.target.value)}
-                  className="flex-1 min-w-0 h-7 bg-transparent px-1 text-xs font-bold text-sky-100 focus:outline-none font-mono-num"
-                />
-                {[-0.05, -0.02, 0.02, 0.05].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => {
-                      const val = Number(
-                        (activeCoin.price * (1 + pct)).toFixed(activeCoin.price < 0.01 ? 6 : 4)
-                      );
-                      setLimitPriceInput(String(val));
-                    }}
-                    className="h-7 px-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 font-mono-num shrink-0"
-                  >
-                    {pct > 0 ? `+${pct * 100}%` : `${pct * 100}%`}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Quick 25/50/75/100% Presets (single recessed borderless tray) */}
-            <div
-              className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80"
-              data-tour="market-pct"
-            >
-              {[0.25, 0.5, 0.75, 1].map((frac) => {
-                const isSelected = spotPresetFrac === frac;
-                return (
-                  <button
-                    key={frac}
-                    type="button"
-                    onClick={() => {
-                      playSfx?.('click');
-                      setSpotPresetFrac(frac);
-                      setSpotQtyDraft(null);
-                    }}
-                    className={`h-7 rounded-md text-[11px] font-mono-num transition active:scale-95 ${
-                      isSelected
-                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
-                    }`}
-                  >
-                    {frac === 1 ? '100%' : `${frac * 100}%`}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* High-Contrast Execution Summary Bar: Entry, Exchange Fee, Spread & Energy */}
-            <div className="space-y-1 pt-0.5">
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 text-[11px] font-mono-num">
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0 truncate">
-                    {effectiveSpotMode === 'market' && buySpotQty > 0 ? (
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span className="text-slate-400 font-semibold">
-                          {state.lang === 'en' ? 'Entry' : 'Вход'}
-                        </span>
-                        <strong className="text-white font-extrabold">
-                          ~{formatUsdUnit(effectiveBuyPrice)}
-                        </strong>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span className="text-slate-400 font-semibold">
-                          {state.lang === 'en' ? 'Fee' : 'Комиссия'}
-                        </span>
-                        <strong className="text-amber-200 font-extrabold">
-                          {(spotFeeRate * 100).toFixed(2)}%
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-                  <div className="shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap">
-                    <span className="text-emerald-300 font-extrabold inline-flex items-center gap-0.5">
-                      <span>{state.lang === 'en' ? 'Buy' : 'Куп.'}</span>
-                      <EnergyIcon className="w-3 h-3 shrink-0" />
-                      <span>-{spotBuyFocusCost}</span>
-                    </span>
-                    <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                    <span className="text-slate-200 font-bold inline-flex items-center gap-0.5">
-                      <span>{state.lang === 'en' ? 'Sell' : 'Прод.'}</span>
-                      <span>{spotSellFocusCost > 0 ? `-${spotSellFocusCost}⚡` : '0⚡'}</span>
-                    </span>
-                  </div>
-                </div>
-                {effectiveSpotMode === 'market' && (buySpotQty > 0 || totalMarketSlip > 0.0005) && (
-                  <div className="flex items-center justify-between gap-2 pt-1 mt-1 border-t border-slate-800/70">
-                    {buySpotQty > 0 ? (
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span className="text-slate-400 font-semibold">
-                          {state.lang === 'en' ? 'Fee' : 'Комиссия'}
-                        </span>
-                        <strong className="text-amber-200 font-extrabold">
-                          {(spotFeeRate * 100).toFixed(2)}%
-                        </strong>
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    {totalMarketSlip > 0.0005 && (
-                      <span
-                        className={`inline-flex items-center gap-1 whitespace-nowrap font-extrabold ${
-                          totalMarketSlip >= 0.004 || m.spotSlipRate > 0
-                            ? 'text-amber-300'
-                            : 'text-slate-300'
-                        }`}
-                      >
-                        <span>
-                          {state.lang === 'en' ? 'Spread' : 'Спред'} +{(totalMarketSlip * 100).toFixed(1)}%
-                        </span>
-                        {m.spotSlipRate > 0 && (
-                          <span className="inline-flex items-center gap-1">
-                            <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                            <span>{state.lang === 'en' ? 'Fatigue' : 'Устал.'}</span>
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-              {effectiveSpotMode === 'market' && state.stats.tradesCount < 5 && (
-                <div className="px-0.5 text-[10px] text-slate-400/90 leading-snug">
-                  {state.lang === 'en'
-                    ? 'Tip: Entry price is slightly above market due to exchange fee & spread.'
-                    : 'Подсказка: цена входа чуть выше курса из-за комиссии биржи и спреда — это норма.'}
-                </div>
-              )}
-
-              <div
-                data-tour="market-confirm"
-                className={tourSandboxActive ? 'grid grid-cols-2 gap-2 pt-0.5' : 'hidden lg:grid grid-cols-2 gap-2 pt-0.5'}
-              >
-                <button
-                  type="button"
-                  disabled={spotCooldownLeftSec > 0 || (!tourSandboxActive && buySpotQty <= 0)}
-                  onClick={() => submitSpotOrder('buy')}
-                  className={`h-11 px-2 rounded-xl border transition active:scale-[0.98] shadow-md active:shadow-inner flex flex-col items-center justify-center leading-tight font-mono-num disabled:opacity-45 disabled:cursor-not-allowed ${
-                    spotCooldownLeftSec > 0
-                      ? 'bg-slate-800 border-slate-700 text-slate-300'
-                      : effectiveSpotMode === 'limit'
-                        ? 'bg-sky-600 hover:bg-sky-500 border-sky-400 text-white shadow-sky-950/40'
-                        : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-950/40'
-                  }`}
-                >
-                  <span className="text-xs font-extrabold whitespace-nowrap">
-                    {spotCooldownLeftSec > 0
-                      ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : `${
-                          effectiveSpotMode === 'limit'
-                            ? state.lang === 'en'
-                              ? 'Limit Buy'
-                              : 'Лимит Купить'
-                            : state.lang === 'en'
-                              ? 'Buy'
-                              : 'Купить'
-                        }${
-                          buySpotQty > 0
-                            ? ` | ${formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}`
-                            : ''
-                        }`}
-                  </span>
-                  {buySpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
-                      +{formatCoinQty(buySpotQty, activeCoin.id)} {activeCoin.name}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  disabled={spotCooldownLeftSec > 0 || (!tourSandboxActive && sellSpotQty <= 0)}
-                  onClick={() => submitSpotOrder('sell')}
-                  className={`h-11 px-2 rounded-xl border transition active:scale-[0.98] shadow-md active:shadow-inner flex flex-col items-center justify-center leading-tight font-mono-num disabled:opacity-40 disabled:cursor-not-allowed ${
-                    spotCooldownLeftSec > 0
-                      ? 'bg-slate-800 border-slate-700 text-slate-300'
-                      : 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-rose-950/40'
-                  }`}
-                >
-                  <span className="text-xs font-extrabold whitespace-nowrap">
-                    {spotCooldownLeftSec > 0
-                      ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : `${
-                          effectiveSpotMode === 'limit'
-                            ? state.lang === 'en'
-                              ? 'Limit Sell'
-                              : 'Лимит Продать'
-                            : state.lang === 'en'
-                              ? 'Sell'
-                              : 'Продать'
-                        }${
-                          sellSpotQty > 0
-                            ? ` | +${formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}`
-                            : ''
-                        }`}
-                  </span>
-                  {sellSpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
-                      {formatCoinQty(sellSpotQty, activeCoin.id)} {activeCoin.name}
-                      {spotSellEstPnl !== null
-                        ? ` | ${spotSellEstPnl >= 0 ? '+' : ''}${formatUsd(
-                            spotSellEstPnl,
-                            Math.abs(spotSellEstPnl) >= 100 ? 0 : 2
-                          )}`
-                        : ''}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {!isRookieMarket && heldQty > 0 && Boolean(state.upgrades.terminal_v3) && onSetSpotProtection && (
-              <SpotProtectionBox
-                coin={activeCoin}
-                lang={state.lang}
-                hasTerminalV3={true}
-                heldQty={heldQty}
-                avgEntry={avgEntry}
-                protection={state.spotProtections?.[activeCoin.id]}
-                onSaveProtection={onSetSpotProtection}
-                onOpenShopUpgrades={onOpenShopUpgrades}
-              />
-            )}
-
-            {state.spotLimitOrders.length > 0 && (
-              <div className="pt-1 border-t border-slate-800/80 space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-bold text-sky-200">
-                  <span>{t.activeLimitsTitle}</span>
-                  <span className="font-mono-num">
-                    {state.spotLimitOrders.length}/{maxLimitOrders}
-                  </span>
-                </div>
-                {state.spotLimitOrders.map((ord) => (
-                  <div
-                    key={ord.id}
-                    className="rounded-lg bg-[#070a12] border border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num"
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className={ord.side === 'buy' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                        {ord.side === 'buy' ? t.p2pBuy : t.p2pSell}
-                      </span>{' '}
-                      <span className="text-white font-bold">
-                        {formatCoinQty(ord.qty, ord.coinId)} {ord.coinId}
-                      </span>{' '}
-                      <span className="text-slate-400">@ {formatUsdUnit(ord.targetPrice)}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onCancelLimitOrder(ord.id)}
-                      aria-label={t.p2pCancel}
-                      className="h-6 px-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1 shrink-0 text-[10px]"
-                    >
-                      <X className="w-3 h-3" />
-                      <span>{t.p2pCancel}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <MarketSpotPanel
+            state={state}
+            activeCoin={activeCoin}
+            isRookieMarket={isRookieMarket}
+            limitOrdersUnlocked={limitOrdersUnlocked}
+            effectiveSpotMode={effectiveSpotMode}
+            maxLimitOrders={maxLimitOrders}
+            spotLiquidDepthUsd={spotLiquidDepthUsd}
+            spotFeeRate={spotFeeRate}
+            spotInputUnit={spotInputUnit}
+            spotQty={spotQty}
+            spotQtyDraft={spotQtyDraft}
+            spotPresetFrac={spotPresetFrac}
+            limitPriceInput={limitPriceInput}
+            buySpotQty={buySpotQty}
+            sellSpotQty={sellSpotQty}
+            effectiveBuyPrice={effectiveBuyPrice}
+            spotBuyFocusCost={spotBuyFocusCost}
+            spotSellFocusCost={spotSellFocusCost}
+            totalMarketSlip={totalMarketSlip}
+            fatigueSlipRate={m.spotSlipRate}
+            spotCooldownLeftSec={spotCooldownLeftSec}
+            spotBuyEstUsd={spotBuyEstUsd}
+            spotSellEstUsd={spotSellEstUsd}
+            spotSellEstPnl={spotSellEstPnl}
+            tourSandboxActive={tourSandboxActive}
+            heldQty={heldQty}
+            avgEntry={avgEntry}
+            onChangeSpotOrderMode={(mode) => {
+              setSpotOrderMode(mode);
+              onSpotOrderModeChange?.(mode);
+            }}
+            onChangeSpotInputUnit={setSpotInputUnit}
+            onChangeSpotQty={setSpotQty}
+            onChangeSpotQtyDraft={setSpotQtyDraft}
+            onChangeSpotPresetFrac={setSpotPresetFrac}
+            onChangeLimitPriceInput={setLimitPriceInput}
+            onSubmitSpotOrder={submitSpotOrder}
+            onCancelLimitOrder={onCancelLimitOrder}
+            onSetSpotProtection={onSetSpotProtection}
+            onOpenShopUpgrades={onOpenShopUpgrades}
+            playSfx={playSfx}
+          />
         )}
       </div>
 
       {/* Collapsible News + Whale Strip (positioned below chart & order terminal so trading controls fit without scrolling) */}
-      {(state.stats.tradesCount > 0 || state.tutorialDone || whale.isActive) && (
-      <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2.5 py-1.5 space-y-1">
-        <div className="flex items-center justify-between gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              playSfx?.('click');
-              setIsNewsExpanded((v) => !v);
-            }}
-            className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
-          >
-            <Newspaper className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <p className="text-[11px] sm:text-xs font-semibold text-slate-100 leading-tight truncate">
-              {state.lang === 'en' ? currentNews.en : currentNews.ru}
-            </p>
-            <NewsStatusBadge fallbackSecLeft={state.newsSecLeft} lang={state.lang} />
-            <ChevronDown
-              className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
-                isNewsExpanded ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          <button
-            type="button"
-            data-tour="market-analyze"
-            onClick={() => {
-              onAnalyzeNews();
-              setIsNewsExpanded(true);
-            }}
-            title={t.analyzeBtn}
-            className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
-          >
-            <Search className="w-2.5 h-2.5" />
-            {!newsUnlocked ? <span className="font-mono-num">${newsCost}</span> : <span>{t.analyzeBtn}</span>}
-          </button>
-        </div>
-
-        {whale.isActive && (
-          <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[11px]">
-            <div className="min-w-0">
-              <div className="text-sky-200 font-semibold leading-snug truncate">
-                🐋{' '}
-                {state.lang === 'en'
-                  ? `Whales: ${whale.coinId} (+10% PnL)`
-                  : `Киты: ${whale.coinId} (+10% PnL)`}
-              </div>
-              <div className="text-[10px] text-amber-200/85 leading-tight truncate">
-                {state.lang === 'en'
-                  ? '1.8x swings & stop-hunts | go light on leverage'
-                  : 'Волатильность ×1.8 и ложные шипы | осторожнее с плечами'}
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <WhaleCountdownBadge propNowMs={propNowMs} />
-              {state.selectedCoin !== whale.coinId && (
-                <button
-                  type="button"
-                  onClick={() => onSelectCoin(whale.coinId)}
-                  className="px-1.5 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[10px] font-bold transition whitespace-nowrap"
-                >
-                  {whale.coinId} →
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {(isNewsExpanded || newsUnlocked) && (
-          <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
-            {isNewsExpanded && (
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-xs text-slate-200 leading-snug flex-1">
-                  {state.lang === 'en' ? currentNews.en : currentNews.ru}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playSfx?.('click');
-                    setShowArchive((v) => !v);
-                  }}
-                  className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 shrink-0 transition ${
-                    showArchive
-                      ? 'bg-slate-800 border-slate-600 text-white'
-                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
-                  }`}
-                >
-                  <Archive className="w-2.5 h-2.5" />
-                  <span>{t.historyBtn}</span>
-                </button>
-              </div>
-            )}
-            {newsUnlocked && (
-              <div className="rounded-lg bg-amber-950/30 border border-amber-500/35 px-2.5 py-1.5 space-y-1.5">
-                <div className="text-xs text-amber-100 leading-snug">
-                  {state.lang === 'en' ? currentNews.impactEn : currentNews.impactRu}
-                </div>
-                {(() => {
-                  const affected = Object.entries(currentNews.effects)
-                    .filter(([, mult]) => typeof mult === 'number' && Math.abs(mult) > 0.001)
-                    .sort((a, b) => Math.abs(Number(b[1])) - Math.abs(Number(a[1])));
-                  if (affected.length === 0) return null;
-                  return (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {affected.map(([cid, mult]) => {
-                        const positive = Number(mult) > 0;
-                        const isCur = cid === activeCoin.id;
-                        return (
-                          <button
-                            key={cid}
-                            type="button"
-                            onClick={() => onSelectCoin(cid as CoinId)}
-                            className={`h-6 px-2 rounded-md border text-[10px] font-bold font-mono-num inline-flex items-center gap-1 transition active:scale-95 ${
-                              positive
-                                ? isCur
-                                  ? 'bg-emerald-500/30 border-emerald-300 text-emerald-100'
-                                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
-                                : isCur
-                                  ? 'bg-rose-500/30 border-rose-300 text-rose-100'
-                                  : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/45 text-rose-200'
-                            }`}
-                          >
-                            <span>{cid}</span>
-                            <span>{positive ? '↗' : '↘'}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-            {isNewsExpanded && showArchive && (
-              <div className="rounded-lg bg-[#070a12] border border-slate-800 p-2 text-xs text-slate-300 space-y-1 max-h-28 overflow-y-auto custom-scroll">
-                {state.newsHistory.length === 0 ? (
-                  <div className="text-slate-500">
-                    {state.lang === 'en' ? 'Archive is empty yet.' : 'Архив пока пуст.'}
-                  </div>
-                ) : (
-                  state.newsHistory.map((item, idx) => (
-                    <div key={idx}>
-                      <span className="text-slate-500 font-mono-num mr-1.5">[D{item.day}]</span>
-                      {item.text}
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      )}
+      <MarketNewsBar
+        state={state}
+        activeCoinId={activeCoin.id}
+        newsUnlocked={newsUnlocked}
+        newsCost={newsCost}
+        whale={whale}
+        propNowMs={propNowMs}
+        onSelectCoin={onSelectCoin}
+        onAnalyzeNews={onAnalyzeNews}
+        playSfx={playSfx}
+      />
 
       {/* Idle 15-Minute Trading ROI Sprint Ribbon placed cleanly below main terminal */}
       {!isRookieMarket &&
@@ -2565,22 +1993,27 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                         : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-950/40'
                   }`}
                 >
-                  <span className="text-xs font-extrabold whitespace-nowrap">
-                    {spotCooldownLeftSec > 0
-                      ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : `${
-                          effectiveSpotMode === 'limit'
-                            ? state.lang === 'en'
-                              ? 'Limit Buy'
-                              : 'Лимит Купить'
-                            : state.lang === 'en'
-                              ? 'Buy'
-                              : 'Купить'
-                        }${
-                          buySpotQty > 0
-                            ? ` | ${formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}`
-                            : ''
-                        }`}
+                  <span className="text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1">
+                    {spotCooldownLeftSec > 0 ? (
+                      <>
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>{spotCooldownLeftSec}{state.lang === 'en' ? 's' : 'с'}</span>
+                      </>
+                    ) : (
+                      `${
+                        effectiveSpotMode === 'limit'
+                          ? state.lang === 'en'
+                            ? 'Limit Buy'
+                            : 'Лимит Купить'
+                          : state.lang === 'en'
+                            ? 'Buy'
+                            : 'Купить'
+                      }${
+                        buySpotQty > 0
+                          ? ` | ${formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}`
+                          : ''
+                      }`
+                    )}
                   </span>
                   {buySpotQty > 0 && spotCooldownLeftSec <= 0 && (
                     <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
@@ -2598,22 +2031,27 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                       : 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-rose-950/40'
                   }`}
                 >
-                  <span className="text-xs font-extrabold whitespace-nowrap">
-                    {spotCooldownLeftSec > 0
-                      ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : `${
-                          effectiveSpotMode === 'limit'
-                            ? state.lang === 'en'
-                              ? 'Limit Sell'
-                              : 'Лимит Продать'
-                            : state.lang === 'en'
-                              ? 'Sell'
-                              : 'Продать'
-                        }${
-                          sellSpotQty > 0
-                            ? ` | +${formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}`
-                            : ''
-                        }`}
+                  <span className="text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1">
+                    {spotCooldownLeftSec > 0 ? (
+                      <>
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>{spotCooldownLeftSec}{state.lang === 'en' ? 's' : 'с'}</span>
+                      </>
+                    ) : (
+                      `${
+                        effectiveSpotMode === 'limit'
+                          ? state.lang === 'en'
+                            ? 'Limit Sell'
+                            : 'Лимит Продать'
+                          : state.lang === 'en'
+                            ? 'Sell'
+                            : 'Продать'
+                      }${
+                        sellSpotQty > 0
+                          ? ` | +${formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}`
+                          : ''
+                      }`
+                    )}
                   </span>
                   {sellSpotQty > 0 && spotCooldownLeftSec <= 0 && (
                     <span className="text-[10px] text-white/85 font-bold truncate max-w-full">

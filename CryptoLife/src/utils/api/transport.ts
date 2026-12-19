@@ -299,6 +299,25 @@ export interface SyncPayload {
   coins: unknown;
 }
 
+export interface OfflineLimitFillNotice {
+  orderId: string;
+  coinId: CoinId;
+  side: 'buy' | 'sell';
+  qty: number;
+  effectivePrice: number;
+  pnlUsd: number | null;
+}
+
+export interface OfflineFuturesCloseNotice {
+  coinId: CoinId;
+  side: 'long' | 'short';
+  leverage: number;
+  closePrice: number;
+  reasonCode: 'liq' | 'tp' | 'sl';
+  closeReason: string;
+  pnlUsd: number;
+}
+
 export interface RemoteSave {
   state: Record<string, unknown>;
   coins: Array<{ id: CoinId; price: number; prevPrice: number; history: number[] }>;
@@ -382,6 +401,8 @@ export const sessionState = {
   authIsNewAccount: false,
   authIsAdmin: false,
   initialAuthSave: null as RemoteSave | null,
+  initialOfflineLimitFills: [] as OfflineLimitFillNotice[],
+  initialOfflineFuturesClose: null as OfflineFuturesCloseNotice | null,
   pending: null as SyncPayload | null,
   flushTimer: null as number | null,
   lastFlushAt: 0,
@@ -410,6 +431,18 @@ export function consumeInitialAuthSave(): RemoteSave | null {
   const s = sessionState.initialAuthSave;
   sessionState.initialAuthSave = null;
   return s;
+}
+
+export function consumeInitialOfflineLimitFills(): OfflineLimitFillNotice[] {
+  const list = sessionState.initialOfflineLimitFills;
+  sessionState.initialOfflineLimitFills = [];
+  return list;
+}
+
+export function consumeInitialOfflineFuturesClose(): OfflineFuturesCloseNotice | null {
+  const v = sessionState.initialOfflineFuturesClose;
+  sessionState.initialOfflineFuturesClose = null;
+  return v;
 }
 
 export function writePersistedSession(region: ServerRegion = sessionState.activeServerRegion): void {
@@ -684,6 +717,8 @@ export function clearSession(clearPersisted = true): void {
   sessionState.authIsNewAccount = false;
   sessionState.authIsAdmin = false;
   sessionState.initialAuthSave = null;
+  sessionState.initialOfflineLimitFills = [];
+  sessionState.initialOfflineFuturesClose = null;
   sessionState.serverReferralCode = null;
   sessionState.pending = null;
   if (sessionState.flushTimer !== null) {
