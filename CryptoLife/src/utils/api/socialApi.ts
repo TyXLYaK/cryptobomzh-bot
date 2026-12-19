@@ -107,6 +107,7 @@ export interface RemoteChatMessage {
   isSelf?: boolean;
   isOnline?: boolean;
   messageFrameId?: string;
+  nameStyleId?: string;
 }
 
 export interface SendChatResponse {
@@ -169,6 +170,7 @@ export interface PublicPlayerProfile {
   syndicateId: string;
   customSyndicate: { tag: string; name: string; icon: string } | null;
   cosmeticId: string;
+  nameStyleId?: string;
   isSelf: boolean;
   hidden: boolean;
   isOnline: boolean;
@@ -232,6 +234,7 @@ export interface RemoteClanMember {
   id: string;
   nick: string;
   avatar: string;
+  nameStyleId?: string;
   roleId?: ClanRoleId;
   roleRu: string;
   roleEn: string;

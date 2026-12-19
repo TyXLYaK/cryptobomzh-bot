@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Compass,
+  Crown,
   Eye,
   EyeOff,
   Flame,
@@ -19,6 +20,13 @@ import {
   X,
 } from 'lucide-react';
 import { PREMIUM_AVATARS } from '../../core/donate';
+import { DEFAULT_NAME_STYLE_ID, getNameStyleClass, NAME_STYLES } from '../../core/nameStyles';
+import {
+  getHighestPrestigeTier,
+  getOwnedPrestigeTiers,
+  getPrestigeGameplayBonuses,
+  PRESTIGE_TIERS,
+} from '../../core/prestige';
 import { ACHIEVEMENTS, AVATARS, CARS, COSMETICS, HOUSING, I18N, MESSAGE_FRAMES } from '../../data/gameData';
 import type { Coin, GameState } from '../../types/game';
 import {
@@ -57,6 +65,7 @@ interface ProfileCardModalProps {
   onSelectAvatar: (av: string) => void;
   onEquipCosmetic?: (cosmeticId: string) => void;
   onEquipMessageFrame?: (frameId: string) => void;
+  onEquipNameStyle?: (styleId: string) => void;
   onToggleProfileHidden: () => void;
   onShare: () => void;
   onShareCardResult?: (status: 'shared' | 'downloaded' | 'error') => void;
@@ -81,6 +90,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   onSelectAvatar,
   onEquipCosmetic,
   onEquipMessageFrame,
+  onEquipNameStyle,
   onToggleProfileHidden,
   onShare,
   onShareCardResult,
@@ -95,10 +105,13 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   const nowMs = propNowMs ?? clockNowMs;
   const [profileTab, setProfileTab] = useState<'overview' | 'stats' | 'trophies'>('overview');
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [customizeTab, setCustomizeTab] = useState<'avatar' | 'frame' | 'message'>('avatar');
+  const [customizeTab, setCustomizeTab] = useState<'avatar' | 'frame' | 'name' | 'message'>('avatar');
   const [draftAvatar, setDraftAvatar] = useState(state.avatar);
   const [draftCosmeticId, setDraftCosmeticId] = useState(state.equippedCosmeticId);
   const [draftMessageFrameId, setDraftMessageFrameId] = useState(state.equippedMessageFrameId);
+  const [draftNameStyleId, setDraftNameStyleId] = useState(
+    state.equippedNameStyleId || DEFAULT_NAME_STYLE_ID
+  );
   const [cardBusy, setCardBusy] = useState(false);
 
   useEffect(() => {
@@ -113,6 +126,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
     setDraftAvatar(state.avatar);
     setDraftCosmeticId(state.equippedCosmeticId);
     setDraftMessageFrameId(state.equippedMessageFrameId);
+    setDraftNameStyleId(state.equippedNameStyleId || DEFAULT_NAME_STYLE_ID);
     setCustomizeTab('avatar');
     setCustomizeOpen(true);
   };
@@ -126,6 +140,12 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
     }
     if (draftMessageFrameId !== state.equippedMessageFrameId && onEquipMessageFrame) {
       onEquipMessageFrame(draftMessageFrameId);
+    }
+    if (
+      draftNameStyleId !== (state.equippedNameStyleId || DEFAULT_NAME_STYLE_ID) &&
+      onEquipNameStyle
+    ) {
+      onEquipNameStyle(draftNameStyleId);
     }
     setCustomizeOpen(false);
   };
@@ -150,6 +170,20 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   const activeHome = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
   const activeCar = CARS.find((c) => c.id === state.carId) || CARS[0];
   const traderStats = computeTraderStats(state.tradeHistory);
+  const highestPrestige = getHighestPrestigeTier(state);
+  const ownedPrestigeTiers = getOwnedPrestigeTiers(state);
+  const prestigeBonuses = getPrestigeGameplayBonuses(state);
+  const prestigeAuraClass = !highestPrestige
+    ? 'bg-[#070a12] border-slate-800/85'
+    : highestPrestige.tier >= 5
+      ? 'bg-gradient-to-br from-amber-500/18 via-[#0c101b] to-yellow-500/12 border-amber-300/65 shadow-[0_0_24px_rgba(251,191,36,0.18)]'
+      : highestPrestige.tier === 4
+        ? 'bg-gradient-to-br from-emerald-500/16 via-[#0c101b] to-teal-500/10 border-emerald-400/55 shadow-[0_0_20px_rgba(16,185,129,0.16)]'
+        : highestPrestige.tier === 3
+          ? 'bg-gradient-to-br from-indigo-500/16 via-[#0c101b] to-purple-500/10 border-indigo-400/55 shadow-[0_0_20px_rgba(129,140,248,0.16)]'
+          : highestPrestige.tier === 2
+            ? 'bg-gradient-to-br from-sky-500/15 via-[#0c101b] to-cyan-500/10 border-sky-400/50 shadow-[0_0_18px_rgba(56,189,248,0.14)]'
+            : 'bg-gradient-to-br from-amber-500/12 via-[#0c101b] to-[#070a12] border-amber-400/45 shadow-[0_0_16px_rgba(245,158,11,0.12)]';
 
   return (
     <div
@@ -184,6 +218,11 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                     avatar: state.avatar,
                     careerTitle: isEn ? career.current.enTitle : career.current.ruTitle,
                     leagueTitle: isEn ? league.current.enTitle : league.current.ruTitle,
+                    prestigeTitle: highestPrestige
+                      ? isEn
+                        ? highestPrestige.enTitle
+                        : highestPrestige.ruTitle
+                      : null,
                     seasonNumber: seasonClock.seasonNumber,
                     seasonRank,
                     netWorth,
@@ -254,8 +293,8 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
         <div className="p-3 sm:p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2.5 overflow-y-auto custom-scroll flex-1">
           {profileTab === 'overview' && (
             <>
-              {/* Compact Identity Card */}
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/85 p-2.5 flex items-center gap-3">
+              {/* Compact Identity Card with Prestige Aura */}
+              <div className={`rounded-xl border p-2.5 flex items-center gap-3 transition ${prestigeAuraClass}`}>
                 <button
                   type="button"
                   onClick={openCustomizeOverlay}
@@ -272,7 +311,18 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
 
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-sm font-extrabold text-white truncate">{playerName}</span>
+                    <span className={`text-sm font-extrabold truncate ${getNameStyleClass(state.equippedNameStyleId)}`}>
+                      {playerName}
+                    </span>
+                    {highestPrestige && (
+                      <span
+                        title={isEn ? highestPrestige.enTitle : highestPrestige.ruTitle}
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/35 border ${highestPrestige.borderClass} text-[10px] font-extrabold shrink-0 ${highestPrestige.accentClass}`}
+                      >
+                        <Crown className="w-2.5 h-2.5 shrink-0" />
+                        <span>T{highestPrestige.tier}</span>
+                      </span>
+                    )}
                     {inClan && syndicate.tag && (
                       <span className={`text-[11px] font-extrabold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
                         [{syndicate.tag}]
@@ -313,7 +363,15 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                   <div className="text-[10.5px] text-slate-400 font-mono-num truncate">
                     {t.dayLabel} {state.day}
                     <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                    {cosmetic.icon} {isEn ? cosmetic.enTitle : cosmetic.ruTitle}
+                    {highestPrestige ? (
+                      <span className={highestPrestige.accentClass}>
+                        {highestPrestige.icon} {isEn ? highestPrestige.enTitle : highestPrestige.ruTitle}
+                      </span>
+                    ) : (
+                      <>
+                        {cosmetic.icon} {isEn ? cosmetic.enTitle : cosmetic.ruTitle}
+                      </>
+                    )}
                     {tgActive ? ' | Telegram' : ''}
                   </div>
                 </div>
@@ -686,6 +744,75 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
 
           {profileTab === 'trophies' && (
             <>
+              {/* Hall of Prestige Trophy Showcase */}
+              <div className="rounded-xl bg-[#070a12] border border-amber-500/30 overflow-hidden">
+                <div className="px-3 py-2 bg-gradient-to-r from-amber-500/12 via-yellow-500/[0.06] to-transparent border-b border-amber-400/20 flex items-center justify-between gap-2 text-[12.5px] font-bold text-amber-200">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{isEn ? 'Hall of Prestige Showcase' : 'Витрина Зала престижа'}</span>
+                  </span>
+                  <span className="font-mono-num text-amber-300">
+                    {ownedPrestigeTiers.length}/{PRESTIGE_TIERS.length}
+                  </span>
+                </div>
+                <div className="p-2.5 space-y-2">
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {PRESTIGE_TIERS.map((pt) => {
+                      const unlocked = Boolean(state.upgrades?.[pt.id]);
+                      const roman = ['I', 'II', 'III', 'IV', 'V'][pt.tier - 1] || String(pt.tier);
+                      return (
+                        <div
+                          key={pt.id}
+                          title={`${isEn ? pt.enTitle : pt.ruTitle} — ${isEn ? pt.enPerk : pt.ruPerk}`}
+                          className={`relative rounded-xl border px-1 py-2 flex flex-col items-center justify-center text-center transition ${
+                            unlocked
+                              ? `bg-gradient-to-b from-amber-500/14 via-slate-900/90 to-[#070a12] ${pt.borderClass} shadow-[0_2px_12px_rgba(245,158,11,0.14)]`
+                              : 'bg-slate-950/80 border-slate-800/80 opacity-55'
+                          }`}
+                        >
+                          <span
+                            className={`text-xl leading-none ${unlocked ? 'drop-shadow-[0_2px_6px_rgba(251,191,36,0.35)]' : 'grayscale opacity-50'}`}
+                          >
+                            {pt.icon}
+                          </span>
+                          <span
+                            className={`mt-1 text-[9.5px] font-mono-num font-black tracking-wide ${
+                              unlocked ? pt.accentClass : 'text-slate-500'
+                            }`}
+                          >
+                            {roman}
+                          </span>
+                          <span className="text-[8.5px] text-slate-400 truncate max-w-full px-0.5 leading-tight mt-0.5">
+                            {isEn ? pt.enTitle.split(' ')[0] : pt.ruTitle.split(' ')[0]}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {ownedPrestigeTiers.length > 0 ? (
+                    <div className="rounded-lg bg-amber-500/[0.08] border border-amber-400/25 px-2.5 py-1.5 text-[10.5px] font-mono-num text-amber-100 flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold text-amber-300">
+                        {isEn ? 'Active Perks:' : 'Активные перки:'}
+                      </span>
+                      <span>
+                        -{prestigeBonuses.spotFeeDiscountPct}% {isEn ? 'fee' : 'ком.'} | +
+                        {prestigeBonuses.extraLimitSlots} {isEn ? 'lim.' : 'лим.'}
+                        {prestigeBonuses.maxFocusBonus > 0 ? ` | +${prestigeBonuses.maxFocusBonus} EN` : ''}
+                        {prestigeBonuses.maxStressBonus > 0
+                          ? ` | +${prestigeBonuses.maxStressBonus} ${isEn ? 'calm' : 'сп.'}`
+                          : ''}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-[10.5px] text-slate-400 leading-snug">
+                      {isEn
+                        ? 'Unlock Prestige trophies in City → Bank to gain permanent fee discounts, extra limit slots & profile aura.'
+                        : 'Открывай трофеи в Город → Банк: вечные скидки на комиссии, доп. лимит-слоты и аура профиля.'}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Eternal Season Medals */}
               <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
                 <div className="px-3 py-2 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between text-[12.5px] font-bold text-amber-200">
@@ -785,16 +912,18 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
         </div>
       </div>
 
-      {/* Layered Profile Style Overlay (Avatar / Avatar Frame / Message Frame) */}
+      {/* Layered Profile Style Overlay (Avatar / Avatar Frame / Nickname / Message Frame) */}
       {customizeOpen && (() => {
         const previewCosmetic = getCosmeticDef(draftCosmeticId);
         const previewMsgFrame = getMessageFrameDef(draftMessageFrameId);
         const ownedCosmetics = new Set(['cos_default', ...state.unlockedCosmetics]);
         const ownedMsgFrames = new Set(['msg_default', ...state.unlockedMessageFrames]);
+        const ownedNameStyles = new Set([DEFAULT_NAME_STYLE_ID, ...(state.unlockedNameStyles ?? [])]);
         const hasChanges =
           draftAvatar !== state.avatar ||
           draftCosmeticId !== state.equippedCosmeticId ||
-          draftMessageFrameId !== state.equippedMessageFrameId;
+          draftMessageFrameId !== state.equippedMessageFrameId ||
+          draftNameStyleId !== (state.equippedNameStyleId || DEFAULT_NAME_STYLE_ID);
 
         return (
           <div
@@ -834,7 +963,9 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                 </div>
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-xs font-extrabold text-white truncate">{playerName}</span>
+                    <span className={`text-xs font-extrabold truncate ${getNameStyleClass(draftNameStyleId)}`}>
+                      {playerName}
+                    </span>
                     <span className={`text-[10px] font-bold truncate ${previewCosmetic.accentTextClass}`}>
                       {previewCosmetic.icon} {isEn ? previewCosmetic.enTitle : previewCosmetic.ruTitle}
                     </span>
@@ -847,14 +978,15 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                 </div>
               </div>
 
-              {/* 3 Segmented Tabs */}
+              {/* 4 Segmented Tabs */}
               <div className="px-3 pt-2.5 pb-2 bg-[#0c101b] border-b border-slate-800/70 shrink-0">
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12]">
+                <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12]">
                   {(
                     [
-                      { id: 'avatar', label: isEn ? 'Avatar' : 'Аватарка' },
+                      { id: 'avatar', label: isEn ? 'Avatar' : 'Аватар' },
                       { id: 'frame', label: isEn ? 'Frame' : 'Рамка' },
-                      { id: 'message', label: isEn ? 'Messages' : 'Сообщения' },
+                      { id: 'name', label: isEn ? 'Name' : 'Ник' },
+                      { id: 'message', label: isEn ? 'Chat' : 'Чат' },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -1006,6 +1138,56 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                                   ? c.enDesc
                                   : c.ruDesc}
                             </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {customizeTab === 'name' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {NAME_STYLES.map((ns) => {
+                      const owned = ownedNameStyles.has(ns.id);
+                      const selected = draftNameStyleId === ns.id;
+                      return (
+                        <button
+                          key={ns.id}
+                          type="button"
+                          onClick={() => {
+                            if (owned) setDraftNameStyleId(ns.id);
+                            else if (ns.donateOnly && onOpenDonate) {
+                              setCustomizeOpen(false);
+                              onOpenDonate();
+                            }
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition space-y-1.5 ${
+                            selected
+                              ? 'bg-emerald-500/15 border-emerald-400'
+                              : owned
+                                ? 'bg-[#070a12] border-slate-800 hover:border-slate-600'
+                                : 'bg-[#070a12]/70 border-slate-800/70 opacity-65'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                            <span className={`text-xs font-extrabold truncate max-w-full ${getNameStyleClass(ns.id)}`}>
+                              {playerName}
+                            </span>
+                            {!owned && (
+                              <Lock className="w-3 h-3 text-amber-300 shrink-0" />
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <span className="text-slate-400 truncate">
+                              {isEn ? ns.enTitle : ns.ruTitle}
+                            </span>
+                            {owned ? (
+                              selected ? (
+                                <span className="font-bold text-emerald-300 shrink-0">✓</span>
+                              ) : null
+                            ) : (
+                              <span className="font-bold text-amber-300 shrink-0">Stars</span>
+                            )}
                           </div>
                         </button>
                       );

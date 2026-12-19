@@ -181,6 +181,7 @@ jobs:
                   "                <category android:name=\"android.intent.category.DEFAULT\" />\n" +
                   "                <category android:name=\"android.intent.category.BROWSABLE\" />\n" +
                   "                <data android:scheme=\"com.cryptobomzh.game\" android:host=\"auth-callback\" />\n" +
+                  "                <data android:scheme=\"com.cryptobomzh.game\" android:host=\"pay-return\" />\n" +
                   "            </intent-filter>\n        </activity>";
                 xml = xml.replace("</activity>", filter);
               }

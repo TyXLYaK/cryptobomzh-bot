@@ -15,6 +15,8 @@ import {
   getBankLoanLimit,
   getMaxBankRepay,
 } from '../utils/gameEngine';
+import { PrestigeTierIcon } from './PrestigeTierIcon';
+import { STAT_TEXT_CLASS, type StatChipTone } from '../utils/statChips';
 
 interface MoneyPanelProps {
   state: GameState;
@@ -58,7 +60,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
               {t.loanTitle}
             </span>
           </div>
-          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/45 text-xs font-mono-num font-extrabold text-amber-300 shrink-0">
+          <span className="text-xs font-mono-num font-extrabold text-amber-300 shrink-0 tabular-nums">
             {tr(state.lang, '+5% / день', '+5% / day')}
           </span>
         </div>
@@ -66,8 +68,8 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
 
         {/* Visual Credit Status Strip */}
         <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
-          <div className="grid grid-cols-3 gap-2 font-mono-num text-center">
-            <div className="min-w-0">
+          <div className="grid grid-cols-3 divide-x divide-slate-800/75 font-mono-num text-center">
+            <div className="min-w-0 px-1">
               <div className="text-[10px] text-slate-400">
                 {tr(state.lang, 'Текущий долг', 'Current debt')}
               </div>
@@ -275,9 +277,15 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
                   {en ? 'Whale Club | Hall of Prestige' : 'Клуб китов | Зал престижа'}
                 </span>
               </div>
-              <span className="text-[11px] font-mono-num font-semibold text-amber-300 shrink-0">
+              <span className="text-[11px] font-mono-num font-semibold text-amber-300 shrink-0 tabular-nums">
                 {ownedList.length}/{PRESTIGE_TIERS.length}
               </span>
+            </div>
+            <div className="h-[2px] w-full bg-slate-900">
+              <div
+                className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
+                style={{ width: `${Math.round((ownedList.length / PRESTIGE_TIERS.length) * 100)}%` }}
+              />
             </div>
             <div className="p-3.5 space-y-2.5">
               <p className="text-[11px] text-slate-400">
@@ -287,43 +295,79 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
               </p>
 
               {highest && (
-                <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-3 py-2 space-y-1 text-xs">
+                <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-3 py-2.5 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-400">{en ? 'Active status' : 'Текущий статус'}</span>
-                    <span className={`font-extrabold ${highest.accentClass}`}>
-                      {highest.icon} {en ? highest.enTitle : highest.ruTitle}
+                    <span className="text-slate-400 shrink-0">{en ? 'Active status' : 'Текущий статус'}</span>
+                    <span className={`inline-flex items-center gap-1.5 font-extrabold min-w-0 ${highest.accentClass}`}>
+                      <PrestigeTierIcon tierId={highest.id} className="w-5 h-5 shrink-0" />
+                      <span className="truncate">{en ? highest.enTitle : highest.ruTitle}</span>
                     </span>
                   </div>
-                  <div className="text-[10.5px] font-mono-num text-emerald-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span>{en ? `Spot fee -${perks.spotFeeDiscountPct}%` : `Ком. спота -${perks.spotFeeDiscountPct}%`}</span>
-                    <span className="text-slate-600">|</span>
-                    <span>{en ? `+${perks.extraLimitSlots} limit slots` : `+${perks.extraLimitSlots} слот. лимиток`}</span>
+                  <div className="pt-1.5 border-t border-slate-800/75 text-[11px] font-mono-num font-bold flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <span className={`${STAT_TEXT_CLASS.indigo} whitespace-nowrap`}>
+                      {en ? `-${perks.spotFeeDiscountPct}% fee` : `-${perks.spotFeeDiscountPct}% ком.`}
+                    </span>
+                    <span className="text-slate-600 select-none" aria-hidden="true">|</span>
+                    <span className={`${STAT_TEXT_CLASS.sky} whitespace-nowrap`}>
+                      {en ? `+${perks.extraLimitSlots} limit` : `+${perks.extraLimitSlots} лимит`}
+                    </span>
                     {perks.maxFocusBonus > 0 && (
                       <>
-                        <span className="text-slate-600">|</span>
-                        <span>+{perks.maxFocusBonus} {en ? 'max EN' : 'макс. ЭН'}</span>
+                        <span className="text-slate-600 select-none" aria-hidden="true">|</span>
+                        <span className={`${STAT_TEXT_CLASS.emerald} whitespace-nowrap`}>
+                          +{perks.maxFocusBonus}⚡/max
+                        </span>
                       </>
                     )}
                     {perks.maxStressBonus > 0 && (
                       <>
-                        <span className="text-slate-600">|</span>
-                        <span>+{perks.maxStressBonus} {en ? 'calm' : 'спок.'}</span>
+                        <span className="text-slate-600 select-none" aria-hidden="true">|</span>
+                        <span className={`${STAT_TEXT_CLASS.sky} whitespace-nowrap`}>
+                          +{perks.maxStressBonus}🧠/max
+                        </span>
                       </>
                     )}
                   </div>
                 </div>
               )}
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {PRESTIGE_TIERS.map((tier, idx) => {
                   const owned = Boolean(state.upgrades?.[tier.id]);
                   const prevOwned = idx === 0 || Boolean(state.upgrades?.[PRESTIGE_TIERS[idx - 1].id]);
                   const canAfford = state.balance >= tier.cost;
                   const locked = !owned && !prevOwned;
+                  const feePct = Math.round(tier.spotFeeDiscount * 100);
+                  const bonusParts: Array<{ text: string; tone: StatChipTone }> = [
+                    {
+                      text: `+${tier.seasonPtsReward.toLocaleString(en ? 'en-US' : 'ru-RU')} 🏆`,
+                      tone: 'amber',
+                    },
+                    {
+                      text: en ? `-${feePct}% fee` : `-${feePct}% ком.`,
+                      tone: 'indigo',
+                    },
+                    {
+                      text: en ? `+${tier.extraLimitSlots} limit` : `+${tier.extraLimitSlots} лимит`,
+                      tone: 'sky',
+                    },
+                  ];
+                  if (tier.maxFocusBonus > 0) {
+                    bonusParts.push({
+                      text: `+${tier.maxFocusBonus}⚡/max`,
+                      tone: 'emerald',
+                    });
+                  }
+                  if (tier.maxStressBonus > 0) {
+                    bonusParts.push({
+                      text: `+${tier.maxStressBonus}🧠/max`,
+                      tone: 'sky',
+                    });
+                  }
                   return (
                     <div
                       key={tier.id}
-                      className={`rounded-xl bg-[#070a12] border px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                      className={`card-hover-lift rounded-xl bg-[#070a12] border px-3 py-2.5 space-y-2 ${
                         owned
                           ? 'border-emerald-500/40'
                           : prevOwned
@@ -331,44 +375,55 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
                             : 'border-slate-800/80 opacity-70'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-lg leading-none shrink-0" aria-hidden="true">
-                          {tier.icon}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-white truncate">
-                            {en ? tier.enTitle : tier.ruTitle}
-                          </div>
-                          <div className="text-[10.5px] font-mono-num text-slate-400 truncate">
-                            {en ? tier.enPerk : tier.ruPerk}
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PrestigeTierIcon tierId={tier.id} className="w-10 h-10 shrink-0" />
+                          <div className="min-w-0">
+                            <div className={`text-xs sm:text-[13px] font-extrabold leading-tight ${owned ? 'text-emerald-200' : 'text-white'}`}>
+                              {en ? tier.enTitle : tier.ruTitle}
+                            </div>
+                            <div className={`text-[10.5px] font-semibold mt-0.5 ${tier.accentClass} opacity-85`}>
+                              {en ? `Prestige Tier ${tier.tier}` : `Уровень престижа ${tier.tier}`}
+                            </div>
                           </div>
                         </div>
+
+                        {owned ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300 shrink-0 whitespace-nowrap">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{en ? 'Owned' : 'Открыт'}</span>
+                          </span>
+                        ) : locked ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>${tier.cost.toLocaleString('en-US')}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAfford || !onBuyPrestige}
+                            onClick={() => onBuyPrestige?.(tier.id)}
+                            className={`min-h-[38px] px-3 rounded-xl text-xs font-black font-mono-num shrink-0 whitespace-nowrap transition active:scale-95 ${
+                              canAfford
+                                ? 'cta-sheen bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-[0_3px_12px_rgba(245,158,11,0.28)]'
+                                : 'bg-slate-900 border border-slate-700/80 text-slate-400'
+                            }`}
+                          >
+                            ${tier.cost.toLocaleString('en-US')}
+                          </button>
+                        )}
                       </div>
 
-                      {owned ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300 shrink-0">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{en ? 'Owned' : 'Открыт'}</span>
-                        </span>
-                      ) : locked ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono-num text-slate-500 shrink-0">
-                          <Lock className="w-3 h-3" />
-                          <span>${tier.cost.toLocaleString('en-US')}</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canAfford || !onBuyPrestige}
-                          onClick={() => onBuyPrestige?.(tier.id)}
-                          className={`min-h-[36px] px-3 rounded-xl text-xs font-black font-mono-num shrink-0 whitespace-nowrap transition active:scale-95 ${
-                            canAfford
-                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                              : 'bg-slate-900 border border-slate-700/80 text-slate-400'
-                          }`}
-                        >
-                          ${tier.cost.toLocaleString('en-US')}
-                        </button>
-                      )}
+                      <div className="pt-2 border-t border-slate-800/75 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] font-mono-num font-bold leading-snug">
+                        {bonusParts.map((bp, bIdx) => (
+                          <React.Fragment key={bp.text}>
+                            {bIdx > 0 && (
+                              <span className="text-slate-600 select-none" aria-hidden="true">|</span>
+                            )}
+                            <span className={`${STAT_TEXT_CLASS[bp.tone]} whitespace-nowrap`}>{bp.text}</span>
+                          </React.Fragment>
+                        ))}
+                      </div>
                     </div>
                   );
                 })}

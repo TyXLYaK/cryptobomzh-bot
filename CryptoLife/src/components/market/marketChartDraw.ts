@@ -19,6 +19,13 @@ export interface MarketChartScale {
   max: number;
 }
 
+export interface ChartTradeMarker {
+  id: string;
+  side: 'buy' | 'sell';
+  price: number;
+  normX: number;
+}
+
 export interface DrawMarketChartParams {
   canvas: HTMLCanvasElement;
   activeCoin: Coin;
@@ -33,6 +40,7 @@ export interface DrawMarketChartParams {
   activeOption: ActiveOptionPos | null;
   activeCoinLimits: SpotLimitOrder[];
   priceAlerts: PriceAlert[];
+  tradeMarkers?: ChartTradeMarker[];
   heldQty: number;
   avgEntry: number | undefined;
   spotFeeRate: number;
@@ -58,6 +66,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     activeOption,
     activeCoinLimits,
     priceAlerts,
+    tradeMarkers,
     heldQty,
     avgEntry,
     spotFeeRate,
@@ -417,6 +426,45 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
   ctx.lineTo(w - padX, curY);
   ctx.stroke();
   ctx.restore();
+
+  // Recent Buy/Sell trade markers (B / S) on the active coin chart
+  if (tradeMarkers && tradeMarkers.length > 0) {
+    ctx.save();
+    for (let i = 0; i < tradeMarkers.length; i++) {
+      const mk = tradeMarkers[i];
+      if (!Number.isFinite(mk.price) || mk.price <= 0) continue;
+      if (mk.price < viewMin - span * 0.28 || mk.price > viewMax + span * 0.28) continue;
+      const mx = Math.max(padX + 9, Math.min(w - padX - 9, padX + mk.normX * plotW));
+      const my = Math.max(padY + 9, Math.min(h - padY - 9, toY(mk.price)));
+      const isBuy = mk.side === 'buy';
+      const fillHex = isBuy ? '#10b981' : '#f43f5e';
+      const glowHex = isBuy ? 'rgba(16, 185, 129, 0.32)' : 'rgba(244, 63, 94, 0.32)';
+
+      // Soft outer halo
+      ctx.beginPath();
+      ctx.arc(mx, my, 10.5, 0, Math.PI * 2);
+      ctx.fillStyle = glowHex;
+      ctx.fill();
+
+      // Solid circular badge with crisp dark border
+      ctx.beginPath();
+      ctx.arc(mx, my, 7.2, 0, Math.PI * 2);
+      ctx.fillStyle = fillHex;
+      ctx.fill();
+      ctx.strokeStyle = '#070a12';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.font = '800 8.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isBuy ? 'B' : 'S', mx, my + 0.5);
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.restore();
+  }
 
   // True visible High / Low bounds text + optional EMA7 tag + accurate timeframe span label
   ctx.font = '600 11px "JetBrains Mono", monospace';

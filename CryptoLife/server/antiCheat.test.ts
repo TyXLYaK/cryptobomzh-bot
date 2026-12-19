@@ -994,6 +994,67 @@ describe('server authoritative sync verification', () => {
     expect(res.verifiedState.equippedMessageFrameId).toBe('msg_star_satoshi');
   });
 
+  test('strips forged unpaid sticker packs and flags unauthorized_stars_tamper while preserving server-owned packs', () => {
+    const nowMs = Date.UTC(2026, 11, 13, 12, 0, 0);
+    const coins = createInitialCoins();
+    const existing = {
+      ...createInitialState(),
+      unlockedStickerPacks: ['pack_crypto_starter', 'pack_degen_memes'],
+    };
+    const forgedIncoming = {
+      ...existing,
+      unlockedStickerPacks: ['pack_crypto_starter', 'pack_degen_memes', 'pack_cyber_legends'],
+    };
+
+    const res = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: forgedIncoming,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+      isAdmin: false,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe('unauthorized_stars_tamper');
+    expect(res.verifiedState.unlockedStickerPacks).toContain('pack_crypto_starter');
+    expect(res.verifiedState.unlockedStickerPacks).toContain('pack_degen_memes');
+    expect(res.verifiedState.unlockedStickerPacks).not.toContain('pack_cyber_legends');
+  });
+
+  test('strips forged unpaid nickname styles and flags unauthorized_stars_tamper while preserving server-owned styles', () => {
+    const nowMs = Date.UTC(2026, 11, 13, 12, 0, 0);
+    const coins = createInitialCoins();
+    const existing = {
+      ...createInitialState(),
+      unlockedNameStyles: ['name_default', 'name_gold_shimmer'],
+      equippedNameStyleId: 'name_gold_shimmer',
+    };
+    const forgedIncoming = {
+      ...existing,
+      unlockedNameStyles: ['name_default', 'name_gold_shimmer', 'name_satoshi_royal'],
+      equippedNameStyleId: 'name_satoshi_royal',
+    };
+
+    const res = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: forgedIncoming,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+      isAdmin: false,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe('unauthorized_stars_tamper');
+    expect(res.verifiedState.unlockedNameStyles).toContain('name_default');
+    expect(res.verifiedState.unlockedNameStyles).toContain('name_gold_shimmer');
+    expect(res.verifiedState.unlockedNameStyles).not.toContain('name_satoshi_royal');
+    expect(res.verifiedState.equippedNameStyleId).toBe('name_default');
+  });
+
   test('computeSnapshotLeaderboardMetrics computes live net worth, season points, and resets stale past-season points to 0', () => {
     const s2NowMs = Date.UTC(2026, 11, 13, 12, 0, 0); // Season #2
     const coins = [

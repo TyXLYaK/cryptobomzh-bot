@@ -221,10 +221,10 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
                 data-tour={idx === 0 ? 'bank-job' : undefined}
                 disabled={disabled}
                 onClick={() => onSideJob(card.id)}
-                className={`min-h-[82px] p-3 rounded-2xl border text-left flex items-center gap-3 transition active:scale-[0.99] ${
+                className={`card-hover-lift min-h-[82px] p-3 rounded-2xl border text-left flex items-center gap-3 active:scale-[0.99] ${
                   isRunningThis
                     ? 'bg-emerald-950/30 border-emerald-400/60 cursor-default shadow-[0_6px_18px_rgba(16,185,129,0.14)]'
-                    : 'bg-[#070a12] hover:bg-slate-900/90 border-slate-800/90 disabled:opacity-45 disabled:cursor-not-allowed'
+                    : 'bg-[#070a12] hover:bg-slate-900/90 hover:border-slate-700/90 border-slate-800/90 disabled:opacity-45 disabled:cursor-not-allowed'
                 }`}
               >
                 {/* Illustrated Job Emblem Tile */}
@@ -237,9 +237,6 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
                     jobId={card.id}
                     className="w-9 h-9 drop-shadow-[0_2px_5px_rgba(0,0,0,0.5)]"
                   />
-                  <span className="absolute -top-1.5 -left-1.5 px-1 py-[1px] rounded bg-[#0c101b] border border-slate-700/80 text-[9px] font-mono-num font-bold text-slate-300 leading-none">
-                    #{idx + 1}
-                  </span>
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-1.5">

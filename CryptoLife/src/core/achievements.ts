@@ -55,6 +55,7 @@ export function formatRemoteChatMessage(m: RemoteChatMessage): ChatMessage {
     isSelf: m.isSelf,
     ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
     ...(m.messageFrameId ? { messageFrameId: m.messageFrameId } : {}),
+    ...(m.nameStyleId ? { nameStyleId: m.nameStyleId } : {}),
   };
 }
 

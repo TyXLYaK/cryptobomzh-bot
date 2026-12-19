@@ -29,12 +29,35 @@ import {
   getWeeklyUpkeep,
   getWeekendSprintInfo,
 } from '../utils/gameEngine';
-import { HomeScene } from './HomeScene';
+import { HomeScene, type HomeMarketMood } from './HomeScene';
 import { EnergyIcon, MentalIcon, StarHudIcon } from './HudIcons';
 import type { RoadmapNavigateFn } from './NextStepCard';
 import { ClothingItemArt } from './art/ClothingItemArt';
 import type { ShopCategory } from './ShopPanel';
 import { VehicleCardIcon } from './VehicleArt';
+
+function computeHomeMarketMood(coins: Coin[]): HomeMarketMood {
+  if (!coins.length) return 'neutral';
+  let sumPct = 0;
+  let counted = 0;
+  for (let i = 0; i < coins.length; i++) {
+    const c = coins[i];
+    const hist = c.history;
+    const base =
+      hist && hist.length >= 6
+        ? hist[Math.max(0, hist.length - 12)]
+        : c.prevPrice || c.price;
+    if (base > 0) {
+      sumPct += ((c.price - base) / base) * 100;
+      counted += 1;
+    }
+  }
+  if (counted === 0) return 'neutral';
+  const avgPct = sumPct / counted;
+  if (avgPct >= 0.45) return 'bull';
+  if (avgPct <= -0.45) return 'bear';
+  return 'neutral';
+}
 
 interface HomePanelProps {
   state: GameState;
@@ -91,6 +114,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
     }
   });
   const netWorth = getNetWorth(state, coins);
+  const marketMood = computeHomeMarketMood(coins);
   const career = getCareerProgress(netWorth);
   const weekend = getWeekendSprintInfo();
   const weeklyUpkeep = getWeeklyUpkeep(state);
@@ -327,6 +351,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
       {/* Interactive Cartoon Life Scene */}
       <HomeScene
         state={state}
+        marketMood={marketMood}
         unseenStoryCount={unseenStoryCount}
         onOpenStoryDiary={onOpenStoryDiary}
         onOpenShopCategory={onOpenShopCategory}
@@ -631,7 +656,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
                 <span
                   className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono-num font-black shrink-0 whitespace-nowrap ${
                     activeGoal.canBuy
-                      ? 'bg-emerald-500 text-slate-950'
+                      ? 'cta-sheen bg-emerald-500 text-slate-950 shadow-[0_2px_10px_rgba(16,185,129,0.28)]'
                       : 'bg-slate-800/90 text-slate-200'
                   }`}
                 >
@@ -654,9 +679,9 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
             <button
               type="button"
               onClick={() => onNavigateRoadmap('city', 'money')}
-              className="w-full p-3 border-b border-slate-800/80 bg-[#0a101d] hover:brightness-110 transition flex items-center gap-3 text-left"
+              className="w-full p-3 border-b border-slate-800/80 bg-gradient-to-r from-amber-950/20 via-[#0a101d] to-[#0c101b] hover:brightness-110 transition flex items-center gap-3 text-left"
             >
-              <div className="w-16 h-14 rounded-xl border border-amber-400/45 bg-amber-500/12 shrink-0 flex items-center justify-center">
+              <div className="w-16 h-14 rounded-xl border border-amber-400/45 bg-amber-500/12 shrink-0 flex items-center justify-center shadow-[inset_0_1px_12px_rgba(245,158,11,0.14)]">
                 <Crown className="w-7 h-7 text-amber-300" />
               </div>
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -686,7 +711,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
                   <span
                     className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono-num font-black shrink-0 whitespace-nowrap ${
                       canBuyPrestige
-                        ? 'bg-amber-400 text-slate-950'
+                        ? 'cta-sheen bg-amber-400 text-slate-950 shadow-[0_2px_10px_rgba(245,158,11,0.3)]'
                         : 'bg-slate-800/90 text-slate-200'
                     }`}
                   >
@@ -829,5 +854,8 @@ export const HomePanel = React.memo(HomePanelInner, (prev, next) => {
     return false;
   }
   if (prev.coins === next.coins) return true;
-  return formatUsd(getNetWorth(a, prev.coins)) === formatUsd(getNetWorth(b, next.coins));
+  return (
+    formatUsd(getNetWorth(a, prev.coins)) === formatUsd(getNetWorth(b, next.coins)) &&
+    computeHomeMarketMood(prev.coins) === computeHomeMarketMood(next.coins)
+  );
 });

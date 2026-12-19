@@ -127,6 +127,7 @@ import {
   getTradingChallengeWindow,
 } from './tradingChallenge';
 import { PRESTIGE_TIERS } from './prestige';
+import { DEFAULT_NAME_STYLE_ID, NAME_STYLES } from './nameStyles';
 
 function updateTradingChallengeOnTrade(
   challenge: GameState['tradingChallenge'],
@@ -199,6 +200,7 @@ export type GameCommand =
   | { type: 'resetClanResearch' }
   | { type: 'equipCosmetic'; cosmeticId: string }
   | { type: 'equipMessageFrame'; frameId: string }
+  | { type: 'equipNameStyle'; styleId: string }
   | { type: 'equipAvatar'; avatar: string }
   | { type: 'claimStreak'; nowMs: number }
   | { type: 'bindReferralCode'; code: string; nowMs: number }
@@ -334,6 +336,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
   const allowedWhileBusy =
     cmd.type === 'equipCosmetic' ||
     cmd.type === 'equipMessageFrame' ||
+    cmd.type === 'equipNameStyle' ||
     cmd.type === 'equipAvatar' ||
     cmd.type === 'equipClothing' ||
     cmd.type === 'markStorySeen' ||
@@ -2341,6 +2344,23 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
     }
 
+    case 'equipNameStyle': {
+      const targetId = String(cmd.styleId || '').trim();
+      const def = NAME_STYLES.find((s) => s.id === targetId);
+      if (!def) return fail(state, 'invalid');
+      const currentStyles = Array.isArray(state.unlockedNameStyles)
+        ? state.unlockedNameStyles
+        : [DEFAULT_NAME_STYLE_ID];
+      const owned = targetId === DEFAULT_NAME_STYLE_ID || currentStyles.includes(targetId);
+      if (!owned) return fail(state, 'locked');
+      return {
+        ok: true,
+        sfx: 'equip',
+        msg: { ru: `${def.icon} ${def.ruTitle}`, en: `${def.icon} ${def.enTitle}` },
+        state: { ...state, equippedNameStyleId: targetId },
+      };
+    }
+
     case 'equipAvatar': {
       const target = String(cmd.avatar || '').trim();
       if (!target) return fail(state, 'invalid');
@@ -2889,6 +2909,67 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             unlockedCosmetics: [...state.unlockedCosmetics, sku.cosmeticId],
             equippedCosmeticId: sku.cosmeticId,
+            donate: {
+              ...state.donate,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'cosmetics' && sku.nameStyleId) {
+        const currentStyles = Array.isArray(state.unlockedNameStyles)
+          ? state.unlockedNameStyles
+          : [DEFAULT_NAME_STYLE_ID];
+        if (currentStyles.includes(sku.nameStyleId)) {
+          return fail(state, 'already', {
+            ru: 'Этот стиль ника уже открыт',
+            en: 'Nickname style already owned',
+          });
+        }
+        const nextStyles = Array.from(new Set([DEFAULT_NAME_STYLE_ID, ...currentStyles, sku.nameStyleId]));
+        return {
+          ok: true,
+          sfx: 'equip',
+          msg: {
+            ru: `Открыт стиль ника «${sku.ruTitle}»!`,
+            en: `Unlocked "${sku.enTitle}"!`,
+          },
+          state: {
+            ...state,
+            unlockedNameStyles: nextStyles,
+            equippedNameStyleId: sku.nameStyleId,
+            donate: {
+              ...state.donate,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'cosmetics' && sku.stickerPackId) {
+        const currentPacks = Array.isArray(state.unlockedStickerPacks)
+          ? state.unlockedStickerPacks
+          : ['pack_crypto_starter'];
+        if (currentPacks.includes(sku.stickerPackId)) {
+          return fail(state, 'already', {
+            ru: 'Этот стикерпак уже открыт',
+            en: 'Sticker pack already owned',
+          });
+        }
+        const nextPacks = Array.from(new Set(['pack_crypto_starter', ...currentPacks, sku.stickerPackId]));
+        return {
+          ok: true,
+          sfx: 'equip',
+          msg: {
+            ru: `Открыт стикерпак «${sku.ruTitle}»! Доступен в чате.`,
+            en: `Unlocked "${sku.enTitle}" sticker pack! Ready in chat.`,
+          },
+          state: {
+            ...state,
+            unlockedStickerPacks: nextPacks,
             donate: {
               ...state.donate,
               totalStarsSpent: state.donate.totalStarsSpent + sku.stars,

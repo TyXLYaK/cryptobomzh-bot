@@ -1,4 +1,4 @@
-import { formatUsd } from './gameEngine';
+import { formatUsd, formatUsdUnit } from './gameEngine';
 
 export interface ProfileShareCardParams {
   lang: 'ru' | 'en';
@@ -7,6 +7,7 @@ export interface ProfileShareCardParams {
   avatar: string;
   careerTitle: string;
   leagueTitle: string;
+  prestigeTitle?: string | null;
   seasonNumber: number;
   seasonRank: number;
   netWorth: number;
@@ -16,6 +17,22 @@ export interface ProfileShareCardParams {
   streak: number;
   housingName: string;
   carName: string;
+}
+
+export interface TradePnlCardParams {
+  lang: 'ru' | 'en';
+  playerName: string;
+  clanTag?: string | null;
+  prestigeTitle?: string | null;
+  referralCode?: string | null;
+  coinId: string;
+  kind: 'spot' | 'futures' | 'limit';
+  side: 'buy' | 'sell' | 'long' | 'short';
+  leverage?: number;
+  closePrice: number;
+  qty: number;
+  pnlUsd: number;
+  roiPct?: number | null;
 }
 
 function drawRoundedRect(
@@ -219,7 +236,9 @@ export async function renderProfileShareCardBlob(
 
   ctx.font = '700 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   ctx.fillStyle = '#fbbf24';
-  const subLine = `${params.careerTitle}  |  ${params.leagueTitle}`;
+  const subLine = params.prestigeTitle
+    ? `${params.careerTitle}  |  ${params.leagueTitle}  |  👑 ${params.prestigeTitle}`
+    : `${params.careerTitle}  |  ${params.leagueTitle}`;
   ctx.fillText(trimText(ctx, subLine, W - nameX - 70), nameX, 224);
 
   // 3 KPI Boxes
@@ -342,6 +361,261 @@ export async function shareOrDownloadProfileCard(
     const a = document.createElement('a');
     a.href = url;
     a.download = 'cryptohobo-profile.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return 'downloaded';
+  } catch {
+    return 'error';
+  }
+}
+
+export async function renderTradePnlCardBlob(
+  params: TradePnlCardParams
+): Promise<Blob | null> {
+  if (typeof document === 'undefined') return null;
+  const W = 1080;
+  const H = 620;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const en = params.lang === 'en';
+  const isProfit = params.pnlUsd >= 0;
+  const primaryHex = isProfit ? '#34d399' : '#fb7185';
+  const primaryGlow = isProfit ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.26)';
+  const secondaryGlow = params.prestigeTitle
+    ? 'rgba(245, 158, 11, 0.22)'
+    : isProfit
+      ? 'rgba(56, 189, 248, 0.16)'
+      : 'rgba(245, 158, 11, 0.14)';
+
+  // Deep exchange backdrop
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#060a14');
+  bg.addColorStop(0.55, '#0b1222');
+  bg.addColorStop(1, isProfit ? '#071a18' : '#190b13');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ambient glows
+  const g1 = ctx.createRadialGradient(240, 290, 20, 240, 290, 440);
+  g1.addColorStop(0, primaryGlow);
+  g1.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g1;
+  ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(900, 140, 20, 900, 140, 380);
+  g2.addColorStop(0, secondaryGlow);
+  g2.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g2;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle terminal grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+  ctx.lineWidth = 1;
+  for (let gx = 48; gx < W; gx += 68) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, H);
+    ctx.stroke();
+  }
+  for (let gy = 48; gy < H; gy += 68) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(W, gy);
+    ctx.stroke();
+  }
+
+  // Stylized decorative candlesticks on right side
+  const candleBars = isProfit
+    ? [
+        [690, 400, 355, 420, 345, true],
+        [734, 360, 378, 392, 348, false],
+        [778, 372, 315, 386, 300, true],
+        [822, 320, 275, 336, 260, true],
+        [866, 282, 302, 318, 266, false],
+        [910, 296, 224, 308, 205, true],
+        [954, 228, 174, 242, 152, true],
+      ]
+    : [
+        [690, 180, 225, 242, 166, false],
+        [734, 220, 204, 236, 190, true],
+        [778, 212, 278, 295, 198, false],
+        [822, 274, 318, 334, 258, false],
+        [866, 312, 296, 328, 280, true],
+        [910, 302, 372, 392, 288, false],
+        [954, 368, 424, 444, 356, false],
+      ];
+  ctx.save();
+  ctx.globalAlpha = 0.24;
+  for (const [cx, o, c, lo, hi, up] of candleBars as Array<[number, number, number, number, number, boolean]>) {
+    const col = up ? '#34d399' : '#fb7185';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, hi);
+    ctx.lineTo(cx, lo);
+    ctx.stroke();
+    ctx.fillStyle = col;
+    drawRoundedRect(ctx, cx - 12, Math.min(o, c), 24, Math.max(12, Math.abs(c - o)), 4);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Outer terminal frame
+  drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 30);
+  ctx.strokeStyle = isProfit ? 'rgba(52, 211, 153, 0.42)' : 'rgba(251, 113, 133, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Header brand + mode tag
+  ctx.font = '900 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#34d399';
+  ctx.fillText('CRYPTOHOBO', 60, 84);
+
+  ctx.font = '700 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(en ? 'VERIFIED TRADE PNL' : 'КАРТОЧКА СДЕЛКИ', 266, 83);
+
+  const sideText =
+    params.kind === 'futures'
+      ? `${params.side === 'long' ? 'LONG' : 'SHORT'} ${params.leverage ? `×${params.leverage}` : ''}`
+      : params.kind === 'limit'
+        ? en
+          ? `LIMIT ${params.side.toUpperCase()}`
+          : `ЛИМИТ ${params.side === 'buy' ? 'BUY' : 'SELL'}`
+        : `SPOT ${params.side.toUpperCase()}`;
+
+  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const tagText = `${params.coinId}/USDT  |  ${sideText.trim()}`;
+  const tagW = ctx.measureText(tagText).width + 36;
+  drawRoundedRect(ctx, W - 60 - tagW, 52, tagW, 44, 14);
+  ctx.fillStyle = isProfit ? 'rgba(16, 185, 129, 0.16)' : 'rgba(244, 63, 94, 0.16)';
+  ctx.fill();
+  ctx.strokeStyle = isProfit ? 'rgba(52, 211, 153, 0.5)' : 'rgba(251, 113, 133, 0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = isProfit ? '#a7f3d0' : '#fecdd3';
+  ctx.fillText(tagText, W - 60 - tagW + 18, 80);
+
+  // Pair Headline
+  ctx.font = '900 50px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${params.coinId} / USDT`, 60, 178);
+
+  // Hero PnL & ROI Block
+  const sign = isProfit ? '+' : '-';
+  const pnlBig = `${sign}${formatUsd(Math.abs(params.pnlUsd), Math.abs(params.pnlUsd) < 100 ? 2 : 0)}`;
+  ctx.font = '900 94px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = primaryHex;
+  ctx.fillText(trimText(ctx, pnlBig, 640), 60, 292);
+
+  if (params.roiPct !== null && params.roiPct !== undefined && Number.isFinite(params.roiPct)) {
+    const roiSign = params.roiPct >= 0 ? '+' : '';
+    const roiStr = `ROI ${roiSign}${Math.abs(params.roiPct) >= 100 ? Math.round(params.roiPct) : params.roiPct.toFixed(1)}%`;
+    ctx.font = '800 32px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = isProfit ? '#6ee7b7' : '#fda4af';
+    ctx.fillText(roiStr, 62, 348);
+  }
+
+  // Deal Metadata Strip
+  const metaY = 390;
+  drawRoundedRect(ctx, 60, metaY, 580, 78, 18);
+  ctx.fillStyle = 'rgba(7, 10, 18, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.font = '700 14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(en ? 'CLOSE PRICE' : 'ЦЕНА ЗАКРЫТИЯ', 84, metaY + 28);
+  ctx.fillText(en ? 'TRADER' : 'ТРЕЙДЕР', 330, metaY + 28);
+
+  ctx.font = '800 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(trimText(ctx, formatUsdUnit(params.closePrice), 220), 84, metaY + 58);
+
+  const traderLabel = params.clanTag ? `${params.playerName} [${params.clanTag}]` : params.playerName;
+  ctx.font = '800 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(trimText(ctx, traderLabel, 290), 330, metaY + 58);
+
+  // Footer with Prestige Rank & Bot Link / Referral Code
+  const footY = 496;
+  drawRoundedRect(ctx, 60, footY, W - 120, 68, 18);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fill();
+  ctx.strokeStyle = params.prestigeTitle ? 'rgba(251, 191, 36, 0.35)' : 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.font = '700 19px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = params.prestigeTitle ? '#fde68a' : '#cbd5e1';
+  const leftFoot = params.prestigeTitle
+    ? `👑 ${params.prestigeTitle}`
+    : en
+      ? 'Play CryptoHobo | Live 24/7 Crypto Market'
+      : 'Играй в CryptoHobo | Живой рынок 24/7';
+  ctx.fillText(trimText(ctx, leftFoot, 540), 84, footY + 41);
+
+  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#34d399';
+  ctx.textAlign = 'right';
+  const rightFoot = params.referralCode
+    ? `CODE: ${params.referralCode}  |  cryptohobo.ru`
+    : 'cryptohobo.ru';
+  ctx.fillText(rightFoot, W - 84, footY + 41);
+  ctx.textAlign = 'left';
+
+  return new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);
+  });
+}
+
+export async function shareOrDownloadTradePnlCard(
+  params: TradePnlCardParams
+): Promise<'shared' | 'downloaded' | 'error'> {
+  try {
+    const blob = await renderTradePnlCardBlob(params);
+    if (!blob) return 'error';
+    const safeCoin = params.coinId.toLowerCase();
+    const fileName = `cryptohobo-pnl-${safeCoin}.png`;
+    const file = new File([blob], fileName, { type: 'image/png' });
+    const sign = params.pnlUsd >= 0 ? '+' : '-';
+    const caption =
+      params.lang === 'en'
+        ? `CryptoHobo PnL: ${sign}${formatUsd(Math.abs(params.pnlUsd))} on ${params.coinId}`
+        : `CryptoHobo PnL: ${sign}${formatUsd(Math.abs(params.pnlUsd))} по ${params.coinId}`;
+
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'CryptoHobo Trade PnL',
+          text: caption,
+        });
+        return 'shared';
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return 'shared';
+        }
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

@@ -8,7 +8,6 @@ import {
   Gift,
   Lock,
   Sparkles,
-  Trophy,
   Zap,
 } from 'lucide-react';
 import { SEASON_PASS_TIERS } from '../data/gameData';
@@ -25,7 +24,7 @@ interface SeasonPassPanelProps {
   onClaimTier: (tier: number, track: 'free' | 'pro') => void;
   onClaimAll: () => void;
   onBuyPro: () => void;
-  onOpenSeasonTab: () => void;
+  onOpenSeasonTab?: () => void;
   busy?: boolean;
 }
 
@@ -382,7 +381,6 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
   onClaimTier,
   onClaimAll,
   onBuyPro,
-  onOpenSeasonTab,
   busy = false,
 }) => {
   const clockNowMs = useClockMs(60_000, propNowMs === undefined);
@@ -686,29 +684,6 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
           onClaimTier={stableOnClaimTier}
           onBuyPro={stableOnBuyPro}
         />
-      </div>
-
-      {/* 3. Season Info & Link to Leagues/Rankings */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[200px] text-[11px] text-slate-300">
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800">
-            💰 {isEn ? 'Capital > $100' : 'Капитал > $100'}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800">
-            🎯 {isEn ? 'Quests & Clan' : 'Квесты и клан'}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-400/30 text-amber-200">
-            📦 {isEn ? 'VIP/⚡/🧠 → Boost Vault' : 'VIP/⚡/🧠 → Склад (⚡/🧠 сверху)'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenSeasonTab}
-          className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition shrink-0"
-        >
-          <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span>{isEn ? 'Leagues & Top →' : 'Лиги и Топ →'}</span>
-        </button>
       </div>
 
       {/* Thumb-zone sticky Claim All bar on mobile when rewards are ready */}

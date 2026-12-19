@@ -202,8 +202,20 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
                   })}
               </div>
             ) : (
-              <div className="pt-1 border-t border-slate-800/80 text-[11px] text-slate-400 text-center py-1">
-                {t.emptyPortfolioHint}
+              <div className="pt-2 border-t border-slate-800/80">
+                <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-800 px-3 py-2.5 flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400/80 shrink-0">
+                    <Wallet className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0 text-left">
+                    <div className="text-[11px] font-bold text-slate-200">
+                      {en ? 'No coins held yet' : 'Портфель монет пуст'}
+                    </div>
+                    <div className="text-[10px] text-slate-400 leading-snug">
+                      {t.emptyPortfolioHint}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </>

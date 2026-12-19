@@ -19,7 +19,11 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { PriceAlert } from '../utils/priceAlerts';
-import { drawMarketChart, type MarketChartScale } from './market/marketChartDraw';
+import {
+  drawMarketChart,
+  type ChartTradeMarker,
+  type MarketChartScale,
+} from './market/marketChartDraw';
 import { I18N, NEWS_ITEMS } from '../data/gameData';
 import { getGlossaryBody } from '../data/glossaryData';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -207,6 +211,13 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
   const prevSignalByTfRef = useRef<
     Record<string, { rsiZone: RsiZone; trendKind: MarketTrendSignalKind }>
   >({});
+  const lastTradeHeadIdRef = useRef<string | null>(state.tradeHistory[0]?.id ?? null);
+  const tradeSeenAtRef = useRef<Record<string, number>>({});
+  const [chartTradePop, setChartTradePop] = useState<{
+    id: string;
+    label: string;
+    tone: 'emerald' | 'rose' | 'sky';
+  } | null>(null);
   const [inspectNormX, setInspectNormX] = useState<number | null>(null);
   const [marketGuideOpen, setMarketGuideOpen] = useState(false);
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
@@ -596,6 +607,78 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
     return buildClientCoinStats('BTC', btcCoin.vol, btcCoin.price, nowMs);
   }, [marketStats?.BTC, btcCoin?.vol, btcCoin?.price, statsHourBucket]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Detect newly landed trade for activeCoin to spawn a crisp floating pop on the chart
+  useEffect(() => {
+    const head = state.tradeHistory[0];
+    if (!head) return;
+    if (head.id === lastTradeHeadIdRef.current) return;
+    lastTradeHeadIdRef.current = head.id;
+    const nowTs = Date.now();
+    if (!tradeSeenAtRef.current[head.id]) {
+      tradeSeenAtRef.current[head.id] = nowTs;
+    }
+    if (head.coinId !== activeCoin.id) return;
+
+    const hasPnl = typeof head.pnlUsd === 'number' && Math.abs(head.pnlUsd) >= 0.01;
+    let label: string;
+    let tone: 'emerald' | 'rose' | 'sky';
+    if (hasPnl) {
+      const pnl = head.pnlUsd as number;
+      const sign = pnl >= 0 ? '+' : '-';
+      label = `${sign}${formatUsd(Math.abs(pnl))}`;
+      tone = pnl >= 0 ? 'emerald' : 'rose';
+    } else {
+      const verb =
+        head.side === 'buy'
+          ? 'BUY'
+          : head.side === 'sell'
+            ? 'SELL'
+            : head.side.toUpperCase();
+      label = `${verb} ${head.coinId}`;
+      tone = head.side === 'buy' || head.side === 'long' ? 'emerald' : 'sky';
+    }
+    setChartTradePop({ id: head.id, label, tone });
+    const timer = window.setTimeout(() => {
+      setChartTradePop((cur) => (cur?.id === head.id ? null : cur));
+    }, 1250);
+    return () => window.clearTimeout(timer);
+  }, [state.tradeHistory, activeCoin.id]);
+
+  // Recent B/S markers for activeCoin within the visible chart timeframe window
+  const recentTradeMarkers = useMemo<ChartTradeMarker[]>(() => {
+    const spanMs =
+      timeframe === '2m'
+        ? 120_000
+        : timeframe === '15m'
+          ? 900_000
+          : timeframe === '1h'
+            ? 3_600_000
+            : 14_400_000;
+    const refNow = Math.max(nowMs, Date.now());
+    const out: ChartTradeMarker[] = [];
+    for (let i = 0; i < state.tradeHistory.length && out.length < 5; i++) {
+      const tr = state.tradeHistory[i];
+      if (tr.coinId !== activeCoin.id) continue;
+      if (!Number.isFinite(tr.price) || tr.price <= 0) continue;
+      let tsMs = tradeSeenAtRef.current[tr.id] ?? 0;
+      if (!tsMs) {
+        const m = tr.id.match(/(\d{13})/);
+        if (m) tsMs = Number(m[1]);
+      }
+      if (!tsMs) continue;
+      const ageMs = Math.max(0, refNow - tsMs);
+      if (ageMs > spanMs) continue;
+      const normX = Math.max(0.06, Math.min(0.96, 1 - ageMs / spanMs));
+      out.push({
+        id: tr.id,
+        side: tr.side === 'buy' || tr.side === 'long' ? 'buy' : 'sell',
+        price: tr.price,
+        normX,
+      });
+    }
+    return out;
+  }, [state.tradeHistory, activeCoin.id, timeframe, nowMs, priceTickSeq]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -629,6 +712,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
       activeOption: state.activeOption,
       activeCoinLimits,
       priceAlerts,
+      tradeMarkers: recentTradeMarkers,
       heldQty,
       avgEntry,
       spotFeeRate,
@@ -656,6 +740,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
     inspectNormX,
     cachedTfEntry,
     priceAlerts,
+    recentTradeMarkers,
   ]);
 
   const activePos = state.futuresPos;
@@ -1032,7 +1117,13 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
         )}
 
         {/* Unified Chart Frame: Optional Pro Checklist Drawer + Uninterrupted Chart Canvas */}
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+        <div
+          className={`rounded-xl bg-[#070a12] border overflow-hidden transition-[border-color,box-shadow] duration-300 ${
+            whale.isActive && whale.coinId === activeCoin.id
+              ? 'border-sky-400/70 shadow-[0_0_20px_rgba(56,189,248,0.2)]'
+              : 'border-slate-800/90'
+          }`}
+        >
           {/* Customizable Pro Chart Tools Checklist (each user picks exact tools to show) */}
           {!isRookieMarket && proChartToolsOpen && (
             <div className="px-2 py-2 bg-[#090d18]/95 border-b border-slate-800/80 space-y-1.5">
@@ -1213,6 +1304,21 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
             className={`relative w-full transition-all duration-200 select-none ${chartCompact ? 'h-[104px] sm:h-[132px]' : 'h-[152px] sm:h-[208px] lg:h-[236px]'} cursor-crosshair`}
           >
             <canvas ref={canvasRef} className="w-full h-full block" />
+            {chartTradePop && (
+              <div
+                key={chartTradePop.id}
+                aria-hidden="true"
+                className={`float-delta pointer-events-none absolute right-3 top-7 z-10 px-2.5 py-1 rounded-lg border font-mono-num text-xs font-black shadow-lg backdrop-blur-sm ${
+                  chartTradePop.tone === 'emerald'
+                    ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-200 shadow-emerald-950/60'
+                    : chartTradePop.tone === 'rose'
+                      ? 'bg-rose-500/20 border-rose-400/65 text-rose-200 shadow-rose-950/60'
+                      : 'bg-sky-500/20 border-sky-400/65 text-sky-200 shadow-sky-950/60'
+                }`}
+              >
+                {chartTradePop.label}
+              </div>
+            )}
           </div>
         </div>
 

@@ -982,7 +982,10 @@ export function useSocialSync({
     };
 
     void loadReferrals(true);
-    const id = window.setInterval(() => void loadReferrals(false), wsLive ? 45_000 : 25_000);
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadReferrals(false);
+    }, wsLive ? 60_000 : 25_000);
     const onResume = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void loadReferrals(true);
@@ -998,14 +1001,14 @@ export function useSocialSync({
     };
   }, [state.activeTab, sessionReady, wsLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Dedicated 25s presence heartbeat + immediate ping & social refresh when returning to the app
+  // Dedicated presence heartbeat + immediate ping & social refresh when returning to the app
   useEffect(() => {
     if (!sessionReady || !hasSession()) return;
     let cancelled = false;
     void pingPresence(true);
 
     // Periodic presence keep-alive only (full wake check runs strictly on focus/visibility return)
-    const heartbeatMs = wsLive ? 45_000 : 25_000;
+    const heartbeatMs = wsLive ? 60_000 : 25_000;
     const heartbeatId = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void pingPresence(false);
@@ -1173,7 +1176,7 @@ export function useSocialSync({
       if (!cancelled && traders) setLiveCopyTraders(traders);
     };
     void load(true);
-    const id = window.setInterval(() => void load(false), wsLive ? 35_000 : 20_000);
+    const id = window.setInterval(() => void load(false), wsLive ? 50_000 : 20_000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -1192,7 +1195,7 @@ export function useSocialSync({
       if (!cancelled && list) setLiveClans(list);
     };
     void loadClans(true);
-    const id = window.setInterval(() => void loadClans(false), wsLive ? 45_000 : 25_000);
+    const id = window.setInterval(() => void loadClans(false), wsLive ? 60_000 : 25_000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -1507,7 +1510,7 @@ export function useSocialSync({
     };
 
     poll();
-    const intervalMs = wsLive ? 30_000 : chatOpen && chatChannel !== 'dm' ? 2500 : 15000;
+    const intervalMs = wsLive ? 45_000 : chatOpen && chatChannel !== 'dm' ? 2500 : 15000;
     const id = window.setInterval(poll, intervalMs);
     return () => window.clearInterval(id);
   }, [sessionReady, wsLive, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat, stateRef]);
@@ -1583,7 +1586,7 @@ export function useSocialSync({
       void loadThreads();
     };
     void loadThreads();
-    const intervalMs = wsLive ? 35_000 : chatOpen && chatChannel === 'dm' && !activeDmPeer ? 3000 : 15000;
+    const intervalMs = wsLive ? 50_000 : chatOpen && chatChannel === 'dm' && !activeDmPeer ? 3000 : 15000;
     const id = window.setInterval(loadThreads, intervalMs);
     return () => {
       cancelled = true;
@@ -1721,7 +1724,7 @@ export function useSocialSync({
     if (!sessionReady) return;
     const isViewingFriends = state.activeTab === 'friends' || state.activeTab === 'minigames';
     void refreshFriends(isViewingFriends && friends.length === 0);
-    const intervalMs = wsLive ? 45_000 : isViewingFriends ? 12_000 : 25_000;
+    const intervalMs = wsLive ? 60_000 : isViewingFriends ? 12_000 : 25_000;
     const id = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void refreshFriends(false);
@@ -2056,6 +2059,7 @@ export function useSocialSync({
         readAt: null,
         isSelf: true,
         messageFrameId: stateRef.current.equippedMessageFrameId,
+        nameStyleId: stateRef.current.equippedNameStyleId,
       };
       setDmMessages((prev) => [...prev, optimistic]);
 
@@ -2079,6 +2083,24 @@ export function useSocialSync({
             stateRef.current.lang === 'en'
               ? 'Max 1 message every 2 seconds'
               : 'Не чаще 1 сообщения в 2 секунды'
+          );
+        } else if (res.error === 'sticker_cooldown') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Max 1 sticker every 4 seconds'
+              : 'Не чаще 1 стикера в 4 секунды'
+          );
+        } else if (res.error === 'sticker_locked') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Unlock this sticker pack in the Premium Shop first'
+              : 'Сначала открой этот стикерпак в Магазине'
+          );
+        } else if (res.error === 'invalid_sticker') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Invalid sticker format'
+              : 'Некорректный стикер'
           );
         } else {
           notify(
@@ -2168,12 +2190,37 @@ export function useSocialSync({
           return;
         }
 
-        if (res.error === 'rate_limited') {
-          notify(
-            stateRef.current.lang === 'en'
-              ? 'Max 1 message every 2 seconds'
-              : 'Не чаще 1 сообщения в 2 секунды'
-          );
+        if (
+          res.error === 'rate_limited' ||
+          res.error === 'sticker_cooldown' ||
+          res.error === 'sticker_locked' ||
+          res.error === 'invalid_sticker'
+        ) {
+          if (res.error === 'rate_limited') {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Max 1 message every 2 seconds'
+                : 'Не чаще 1 сообщения в 2 секунды'
+            );
+          } else if (res.error === 'sticker_cooldown') {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Max 1 sticker every 4 seconds'
+                : 'Не чаще 1 стикера в 4 секунды'
+            );
+          } else if (res.error === 'sticker_locked') {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Unlock this sticker pack in the Premium Shop first'
+                : 'Сначала открой этот стикерпак в Магазине'
+            );
+          } else {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Invalid sticker format'
+                : 'Некорректный стикер'
+            );
+          }
           setState((s) => {
             const list = (channel === 'clan' ? s.clanChatMessages : s.chatMessages).filter(
               (m) => m.id !== tempId

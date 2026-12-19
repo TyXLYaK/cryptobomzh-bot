@@ -30,6 +30,8 @@ import { PREMIUM_AVATARS } from './donate';
 import type { AuthoritativeMarketCheck } from './marketFeed';
 import { PRESTIGE_TIERS } from './prestige';
 import { REFERRAL_CONFIG, REFERRAL_MILESTONES } from './referral';
+import { FREE_STICKER_PACK_IDS, STARS_STICKER_PACK_IDS } from './stickers';
+import { DEFAULT_NAME_STYLE_ID, FREE_NAME_STYLE_IDS, STARS_NAME_STYLE_IDS } from './nameStyles';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
 export const VALID_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
@@ -65,6 +67,11 @@ const STARS_MESSAGE_FRAME_SET = new Set<string>(STARS_MESSAGE_FRAME_IDS);
 const FREE_MESSAGE_FRAME_SET = new Set<string>(
   MESSAGE_FRAMES.filter((m) => !m.donateOnly).map((m) => m.id)
 );
+
+const FREE_STICKER_PACK_SET = new Set<string>(FREE_STICKER_PACK_IDS);
+const STARS_STICKER_PACK_SET = new Set<string>(STARS_STICKER_PACK_IDS);
+const FREE_NAME_STYLE_SET = new Set<string>(FREE_NAME_STYLE_IDS);
+const STARS_NAME_STYLE_SET = new Set<string>(STARS_NAME_STYLE_IDS);
 
 export const VALID_BOOST_IDS = [
   'boost_focus_24h',
@@ -1108,6 +1115,50 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   }
   nextState.unlockedMessageFrames = Array.from(cleanFrames);
 
+  const existingStarStickerPacks = new Set<string>(
+    (Array.isArray(existing?.unlockedStickerPacks) ? existing.unlockedStickerPacks : []).filter(
+      (x): x is string => typeof x === 'string' && STARS_STICKER_PACK_SET.has(x)
+    )
+  );
+  const incomingStickerPacks = (
+    Array.isArray(nextState.unlockedStickerPacks) ? nextState.unlockedStickerPacks : []
+  ).filter((x): x is string => typeof x === 'string');
+  const cleanStickerPacks = new Set<string>([...FREE_STICKER_PACK_IDS, ...existingStarStickerPacks]);
+  for (const sp of incomingStickerPacks) {
+    if (STARS_STICKER_PACK_SET.has(sp)) {
+      if (isAdmin) {
+        cleanStickerPacks.add(sp);
+      } else if (!existingStarStickerPacks.has(sp)) {
+        flag('unauthorized_stars_tamper');
+      }
+    } else if (FREE_STICKER_PACK_SET.has(sp)) {
+      cleanStickerPacks.add(sp);
+    }
+  }
+  nextState.unlockedStickerPacks = Array.from(cleanStickerPacks);
+
+  const existingStarNameStyles = new Set<string>(
+    (Array.isArray(existing?.unlockedNameStyles) ? existing.unlockedNameStyles : []).filter(
+      (x): x is string => typeof x === 'string' && STARS_NAME_STYLE_SET.has(x)
+    )
+  );
+  const incomingNameStyles = (
+    Array.isArray(nextState.unlockedNameStyles) ? nextState.unlockedNameStyles : []
+  ).filter((x): x is string => typeof x === 'string');
+  const cleanNameStyles = new Set<string>([...FREE_NAME_STYLE_IDS, ...existingStarNameStyles]);
+  for (const ns of incomingNameStyles) {
+    if (STARS_NAME_STYLE_SET.has(ns)) {
+      if (isAdmin) {
+        cleanNameStyles.add(ns);
+      } else if (!existingStarNameStyles.has(ns)) {
+        flag('unauthorized_stars_tamper');
+      }
+    } else if (FREE_NAME_STYLE_SET.has(ns)) {
+      cleanNameStyles.add(ns);
+    }
+  }
+  nextState.unlockedNameStyles = Array.from(cleanNameStyles);
+
   // Lock server-authoritative donate & referral state (preserving ticket-backed activeBoosts)
   nextState.donate = existing
     ? {
@@ -1161,6 +1212,12 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const rawEquippedFrame =
     typeof nextState.equippedMessageFrameId === 'string' ? nextState.equippedMessageFrameId.trim() : '';
   nextState.equippedMessageFrameId = cleanFrames.has(rawEquippedFrame) ? rawEquippedFrame : 'msg_default';
+
+  const rawEquippedNameStyle =
+    typeof nextState.equippedNameStyleId === 'string' ? nextState.equippedNameStyleId.trim() : '';
+  nextState.equippedNameStyleId = cleanNameStyles.has(rawEquippedNameStyle)
+    ? rawEquippedNameStyle
+    : DEFAULT_NAME_STYLE_ID;
 
   // Enforce clan membership & strip invalid syndicate structures
   const rawSynId = typeof nextState.syndicateId === 'string' ? nextState.syndicateId : '';

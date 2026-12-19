@@ -1,19 +1,27 @@
 import { db } from '../db';
 import { rtBroadcastChatMessage, rtBroadcastDmMessage } from '../realtime';
 import {
+  canUseSticker,
+  isStickerTokenSyntax,
+  parseStickerChatText,
+  STICKER_COOLDOWN_MS,
+} from '../../src/core/stickers';
+import {
   ALLOWED_MESSAGE_FRAME_SET,
+  ALLOWED_NAME_STYLE_SET,
   getClanLevelFromXp,
   getMemberRoleFromClan,
   getRoleDisplayTitles,
   isWithinOnlineWindow,
   resolveVerifiedMessageFrameId,
+  resolveVerifiedNameStyleId,
   sanitizeRoleLabels,
   touchPlayerPresence,
   type ServerRouteContext,
 } from './shared';
 
 export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Response | null> {
-  const { req, path, url, sendJson, readJson, authUserId } = ctx;
+  const { req, path, url, sendJson, readJson, authUserId, isAdminUser } = ctx;
 
   // --- multiplayer chat (global & clan) ---------------------------------
   if (path === '/api/chat' && req.method === 'GET') {
@@ -42,9 +50,10 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
       role: string | null;
       text: string;
       message_frame_id: string | null;
+      name_style_id: string | null;
       created_at: string;
     }>(
-      `select id, user_id, sender_name, avatar, role, text, message_frame_id, created_at
+      `select id, user_id, sender_name, avatar, role, text, message_frame_id, name_style_id, created_at
        from chat_messages
        where channel = $1 and clan_tag = $2
        order by id desc
@@ -97,6 +106,10 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
           row.message_frame_id && ALLOWED_MESSAGE_FRAME_SET.has(row.message_frame_id)
             ? row.message_frame_id
             : 'msg_default',
+        nameStyleId:
+          row.name_style_id && ALLOWED_NAME_STYLE_SET.has(row.name_style_id)
+            ? row.name_style_id
+            : 'name_default',
         createdAt: row.created_at,
         isSelf: String(row.user_id) === String(uid),
         isOnline: Boolean(onlineMap.get(String(row.user_id))),
@@ -171,7 +184,32 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
       `select state from saves where user_id = $1`,
       [uid]
     );
-    const messageFrameId = resolveVerifiedMessageFrameId(saveRes.rows[0]?.state);
+    const savedState = saveRes.rows[0]?.state;
+    const messageFrameId = resolveVerifiedMessageFrameId(savedState);
+    const nameStyleId = resolveVerifiedNameStyleId(savedState);
+
+    if (isStickerTokenSyntax(cleanText)) {
+      const parsedSticker = parseStickerChatText(cleanText);
+      if (!parsedSticker) {
+        return sendJson({ ok: false, error: 'invalid_sticker' }, 400);
+      }
+      const ownedPacks = Array.isArray(savedState?.unlockedStickerPacks)
+        ? savedState.unlockedStickerPacks.filter((x): x is string => typeof x === 'string')
+        : undefined;
+      if (!canUseSticker(ownedPacks, parsedSticker.stickerId, isAdminUser(uid))) {
+        return sendJson({ ok: false, error: 'sticker_locked' }, 403);
+      }
+      const recentSticker = await db.query<{ created_at: string }>(
+        `select created_at from chat_messages where user_id = $1 and text like '[sticker:%' order by id desc limit 1`,
+        [uid]
+      );
+      if (recentSticker.rows[0]?.created_at) {
+        const lastStickerMs = Date.parse(recentSticker.rows[0].created_at);
+        if (Number.isFinite(lastStickerMs) && Date.now() - lastStickerMs < STICKER_COOLDOWN_MS) {
+          return sendJson({ ok: false, error: 'sticker_cooldown' }, 429);
+        }
+      }
+    }
 
     const inserted = await db.query<{
       id: number;
@@ -180,11 +218,12 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
       role: string | null;
       text: string;
       message_frame_id: string | null;
+      name_style_id: string | null;
       created_at: string;
     }>(
-      `insert into chat_messages (channel, clan_tag, user_id, sender_name, avatar, role, text, message_frame_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)
-       returning id, sender_name, avatar, role, text, message_frame_id, created_at`,
+      `insert into chat_messages (channel, clan_tag, user_id, sender_name, avatar, role, text, message_frame_id, name_style_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       returning id, sender_name, avatar, role, text, message_frame_id, name_style_id, created_at`,
       [
         channel,
         clanTag,
@@ -194,6 +233,7 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
         cleanRole,
         cleanText,
         messageFrameId,
+        nameStyleId,
       ]
     );
     const row = inserted.rows[0];
@@ -211,6 +251,7 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
       tag: selfTag || undefined,
       text: row.text,
       messageFrameId: row.message_frame_id || 'msg_default',
+      nameStyleId: row.name_style_id || 'name_default',
       createdAt: row.created_at,
       isOnline: true,
     };
@@ -350,6 +391,7 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
         customSyndicate: null,
         cosmeticId:
           typeof snap?.equippedCosmeticId === 'string' ? snap.equippedCosmeticId.slice(0, 32) : 'cos_none',
+        nameStyleId: resolveVerifiedNameStyleId(snap),
         isSelf,
         hidden: false,
         isOnline,
@@ -617,7 +659,31 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
       `select state from saves where user_id = $1`,
       [uid]
     );
-    const messageFrameId = resolveVerifiedMessageFrameId(saveRes.rows[0]?.state);
+    const savedState = saveRes.rows[0]?.state;
+    const messageFrameId = resolveVerifiedMessageFrameId(savedState);
+
+    if (isStickerTokenSyntax(cleanText)) {
+      const parsedSticker = parseStickerChatText(cleanText);
+      if (!parsedSticker) {
+        return sendJson({ ok: false, error: 'invalid_sticker' }, 400);
+      }
+      const ownedPacks = Array.isArray(savedState?.unlockedStickerPacks)
+        ? savedState.unlockedStickerPacks.filter((x): x is string => typeof x === 'string')
+        : undefined;
+      if (!canUseSticker(ownedPacks, parsedSticker.stickerId, isAdminUser(uid))) {
+        return sendJson({ ok: false, error: 'sticker_locked' }, 403);
+      }
+      const recentStickerDm = await db.query<{ created_at: string }>(
+        `select created_at from direct_messages where sender_user_id = $1 and text like '[sticker:%' order by id desc limit 1`,
+        [uid]
+      );
+      if (recentStickerDm.rows[0]?.created_at) {
+        const lastStickerMs = Date.parse(recentStickerDm.rows[0].created_at);
+        if (Number.isFinite(lastStickerMs) && Date.now() - lastStickerMs < STICKER_COOLDOWN_MS) {
+          return sendJson({ ok: false, error: 'sticker_cooldown' }, 429);
+        }
+      }
+    }
 
     const ins = await db.query<{
       id: number;

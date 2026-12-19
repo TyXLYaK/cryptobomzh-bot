@@ -42,6 +42,7 @@ import {
   getClanMaxMembers,
   I18N,
 } from '../data/gameData';
+import { getNameStyleClass } from '../core/nameStyles';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AvatarDisplay } from './AvatarDisplay';
 import { InfoNotePopover } from './InfoNotePopover';
@@ -1978,7 +1979,15 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 text-xs">
-                            <span className="font-bold text-white truncate">
+                            <span
+                              className={`font-bold truncate ${getNameStyleClass(
+                                m.isPlayer && state.profileHidden
+                                  ? undefined
+                                  : m.isPlayer
+                                    ? state.equippedNameStyleId
+                                    : m.nameStyleId
+                              )}`}
+                            >
                               {m.isPlayer && state.profileHidden
                                 ? isEn
                                   ? 'Hidden Trader'
@@ -2519,6 +2528,7 @@ export const ClanPanel = React.memo(ClanPanelInner, (prev, next) => {
     a.unreadClanChat === b.unreadClanChat &&
     a.avatar === b.avatar &&
     a.equippedCosmeticId === b.equippedCosmeticId &&
+    a.equippedNameStyleId === b.equippedNameStyleId &&
     a.holdings === b.holdings &&
     a.activeSeasonNumber === b.activeSeasonNumber &&
     a.seasonBonusPoints === b.seasonBonusPoints

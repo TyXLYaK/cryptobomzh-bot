@@ -241,6 +241,7 @@ export interface AppModalsLayerProps {
   openChatRouting: (
     preferDmPeer?: { id: string; nick: string; avatar: string; tag?: string } | null
   ) => void;
+  onOpenDonateStickers?: () => void;
   handleRestartGame: () => void;
   persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => GameState;
   persistLocalOnly: (nextState: GameState, nextCoins: Coin[]) => void;
@@ -347,6 +348,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
   maybeShowWelcomePlaque,
   dismissWelcomePlaque,
   openChatRouting,
+  onOpenDonateStickers,
   handleRestartGame,
   persist,
   persistLocalOnly,
@@ -536,6 +538,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
             onSelectAvatar={actions.handleSelectAvatar}
             onEquipCosmetic={actions.handleEquipCosmetic}
             onEquipMessageFrame={actions.handleEquipMessageFrame}
+            onEquipNameStyle={actions.handleEquipNameStyle}
             onToggleProfileHidden={() => {
               const next = !state.profileHidden;
               playSfx('toggle');
@@ -1208,6 +1211,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
             onOpenDmPeerProfile={social.handleOpenDmPeerProfile}
             onSendDm={social.handleSendDm}
             onEquipMessageFrame={actions.handleEquipMessageFrame}
+            onOpenStickerShop={onOpenDonateStickers}
             onSend={social.handleSendChat}
             onClose={() => setChatOpen(false)}
           />

@@ -26,18 +26,27 @@ import {
   type LoadedGame,
   type OfflineRecoveryReport,
 } from './core/save';
+import { PRESTIGE_TIERS } from './core/prestige';
 import {
+  CAREER_TIERS,
+  CARS,
   CLOUD_KEY,
+  HOUSING,
   I18N,
   TUTORIAL_STEP_TARGETS,
   TUTORIAL_STEPS,
 } from './data/gameData';
+import {
+  LifestyleUpgradeOverlay,
+  type LifestyleUpgradeEvent,
+} from './components/LifestyleUpgradeOverlay';
 import type { TourContextId } from './data/tourData';
 import type {
   ChartStyle,
   CitySubtab,
   Coin,
   CoinId,
+  DonateTab,
   FeatureUnlockId,
   GameState,
   MinigameId,
@@ -48,6 +57,7 @@ import {
   createInitialState,
   formatUsd,
   formatUsdUnit,
+  getCareerProgress,
   getClanRoleDef,
   getNetWorth,
   getPlayerClanRoleId,
@@ -274,6 +284,11 @@ export default function App() {
     category: ShopCategory;
     seq: number;
   } | null>(null);
+  const [donateSectionReq, setDonateSectionReq] = useState<{
+    tab: DonateTab;
+    framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers';
+    seq: number;
+  } | null>(null);
   const [requestedSpotMode, setRequestedSpotMode] = useState<{
     mode: SpotOrderMode;
     seq: number;
@@ -316,6 +331,16 @@ export default function App() {
   const [profitCelebrationEntry, setProfitCelebrationEntry] = useState<
     import('./types/game').TradeHistoryEntry | null
   >(null);
+  const [lifestyleUpgradeEvent, setLifestyleUpgradeEvent] =
+    useState<LifestyleUpgradeEvent | null>(null);
+  const highestSeenCareerIdxRef = useRef<number>(
+    Math.max(
+      0,
+      CAREER_TIERS.findIndex(
+        (c) => c.id === getCareerProgress(getNetWorth(state, coins)).current.id
+      )
+    )
+  );
   const lastCelebratedTradeIdRef = useRef<string | null>(
     state.tradeHistory?.[0]?.id ?? null
   );
@@ -812,6 +837,55 @@ export default function App() {
           ((cmd.type === 'closeFutures' || cmd.type === 'spotTrade') && balanceDelta >= 50);
         if (shouldCelebrate) {
           triggerCelebration();
+        }
+        if (cmd.type === 'buyHousing') {
+          const h = HOUSING.find((item) => item.id === cmd.id);
+          if (h) {
+            setLifestyleUpgradeEvent({
+              seq: Date.now(),
+              kind: 'housing',
+              itemId: h.id,
+              icon: h.icon,
+              titleRu: h.ruName,
+              titleEn: h.enName,
+              subtitleRu: 'Новое жильё открыто на главном экране',
+              subtitleEn: 'New home unlocked on your main scene',
+              perkRu: `Аренда: ${formatUsd(h.weeklyUpkeep, 0)}/нед | Лимиток: ${h.maxLimitOrders}`,
+              perkEn: `Upkeep: ${formatUsd(h.weeklyUpkeep, 0)}/wk | Limit slots: ${h.maxLimitOrders}`,
+            });
+          }
+        } else if (cmd.type === 'buyCar') {
+          const car = CARS.find((item) => item.id === cmd.id);
+          if (car) {
+            setLifestyleUpgradeEvent({
+              seq: Date.now(),
+              kind: 'car',
+              itemId: car.id,
+              icon: car.icon,
+              titleRu: car.ruName,
+              titleEn: car.enName,
+              subtitleRu: 'Новый транспорт припаркован у дома',
+              subtitleEn: 'New ride parked at your home scene',
+              perkRu: car.ruDesc || `Содержание: ${formatUsd(car.weeklyUpkeep, 0)}/нед`,
+              perkEn: car.enDesc || `Upkeep: ${formatUsd(car.weeklyUpkeep, 0)}/wk`,
+            });
+          }
+        } else if (cmd.type === 'buyPrestige') {
+          const pt = PRESTIGE_TIERS.find((item) => item.id === cmd.id);
+          if (pt) {
+            setLifestyleUpgradeEvent({
+              seq: Date.now(),
+              kind: 'prestige',
+              itemId: pt.id,
+              icon: pt.icon,
+              titleRu: pt.ruTitle,
+              titleEn: pt.enTitle,
+              subtitleRu: 'Трофей добавлен на витрину и ауру профиля',
+              subtitleEn: 'Trophy added to your showcase & profile aura',
+              perkRu: pt.ruPerk,
+              perkEn: pt.enPerk,
+            });
+          }
         }
         updateAndSave(() => nextState, coinsRef.current, immediateSync);
       }
@@ -1482,19 +1556,75 @@ export default function App() {
     document.documentElement.lang = state.lang;
   }, [state.lang]);
 
-  // Poll live waiting Mafia & Battleship rooms for More menu & Hub badges
+  // Celebrate genuine Career Rank-Up milestones
+  const currentCareerIdx = useMemo(() => {
+    const cur = getCareerProgress(getNetWorth(state, coins)).current;
+    return Math.max(0, CAREER_TIERS.findIndex((c) => c.id === cur.id));
+  }, [state, coins]);
+
+  useEffect(() => {
+    if (currentCareerIdx < highestSeenCareerIdxRef.current) {
+      // Account switch or game restart — resync baseline silently
+      highestSeenCareerIdxRef.current = currentCareerIdx;
+      return;
+    }
+    if (currentCareerIdx <= highestSeenCareerIdxRef.current) return;
+    highestSeenCareerIdxRef.current = currentCareerIdx;
+    if (
+      state.gameOverReason ||
+      state.sleepSecLeft > 0 ||
+      Boolean(state.activeSideJob) ||
+      !state.tutorialDone
+    ) {
+      return;
+    }
+    const tier = CAREER_TIERS[currentCareerIdx];
+    if (!tier) return;
+    triggerCelebration();
+    playSfx('reward');
+    setLifestyleUpgradeEvent({
+      seq: Date.now(),
+      kind: 'career',
+      itemId: tier.id,
+      icon: tier.icon,
+      titleRu: tier.ruTitle,
+      titleEn: tier.enTitle,
+      subtitleRu: 'Твой капитал вывел тебя в новую лигу трейдеров',
+      subtitleEn: 'Your net worth unlocked a new trader tier',
+      perkRu:
+        tier.bonusCash > 0
+          ? `Порог: ${formatUsd(tier.minNetWorth, 0)} | Премия +${formatUsd(tier.bonusCash, 0)}`
+          : `Порог капитала: ${formatUsd(tier.minNetWorth, 0)}`,
+      perkEn:
+        tier.bonusCash > 0
+          ? `Milestone: ${formatUsd(tier.minNetWorth, 0)} | Bonus +${formatUsd(tier.bonusCash, 0)}`
+          : `Net worth milestone: ${formatUsd(tier.minNetWorth, 0)}`,
+    });
+  }, [
+    currentCareerIdx,
+    state.gameOverReason,
+    state.sleepSecLeft,
+    state.activeSideJob,
+    state.tutorialDone,
+    triggerCelebration,
+    playSfx,
+  ]);
+
+  // Poll live waiting Mafia & Battleship rooms for More menu & Hub badges (paused when hidden)
   useEffect(() => {
     if (!social.sessionReady) return;
     let alive = true;
-    const load = async () => {
+    const load = async (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const { fetchMinigamesSummary } = await import('./utils/api/minigamesSummaryApi');
       const res = await fetchMinigamesSummary();
       if (alive && res) setMinigamesSummary(res);
     };
-    void load();
+    void load(true);
+    const intervalMs = moreMenuOpen || state.activeTab === 'minigames' ? 25_000 : 50_000;
     const id = window.setInterval(() => {
-      void load();
-    }, 30_000);
+      void load(false);
+    }, intervalMs);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -1917,6 +2047,7 @@ export default function App() {
   const actions = useGameActionHandlers({
     state,
     coins,
+    playerName,
     stateRef,
     coinsRef,
     unlockedFeatures,
@@ -1965,6 +2096,9 @@ export default function App() {
       equippedCosmeticId: state.equippedCosmeticId,
       unlockedMessageFrames: state.unlockedMessageFrames,
       equippedMessageFrameId: state.equippedMessageFrameId,
+      unlockedNameStyles: state.unlockedNameStyles,
+      equippedNameStyleId: state.equippedNameStyleId,
+      unlockedStickerPacks: state.unlockedStickerPacks,
       syndicateId: state.syndicateId,
       customSyndicate: state.customSyndicate,
       clanCooldownUntilMs: state.clanCooldownUntilMs,
@@ -2751,6 +2885,7 @@ export default function App() {
               setP2PSubtab={setP2PSubtab}
               shopJumpRequest={shopJumpRequest}
               setShopJumpRequest={setShopJumpRequest}
+              donateSectionReq={donateSectionReq}
               requestedSpotMode={requestedSpotMode}
               requestedTpSl={requestedTpSl}
               requestedMarketGuide={requestedMarketGuide}
@@ -2941,6 +3076,14 @@ export default function App() {
               maybeShowWelcomePlaque={maybeShowWelcomePlaque}
               dismissWelcomePlaque={dismissWelcomePlaque}
               openChatRouting={openChatRouting}
+              onOpenDonateStickers={() => {
+                setDonateSectionReq((prev) => ({
+                  tab: 'cosmetics',
+                  framesSubtab: 'stickers',
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+                actions.handleSwitchTab('donate');
+              }}
               handleRestartGame={handleRestartGame}
               persist={persist}
               persistLocalOnly={persistLocalOnly}
@@ -2952,6 +3095,11 @@ export default function App() {
           </Suspense>
         </LazyErrorBoundary>
       )}
+      <LifestyleUpgradeOverlay
+        event={lifestyleUpgradeEvent}
+        lang={state.lang}
+        onDismiss={() => setLifestyleUpgradeEvent(null)}
+      />
     </div>
   );
 }

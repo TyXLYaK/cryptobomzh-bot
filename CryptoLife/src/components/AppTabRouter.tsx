@@ -10,6 +10,7 @@ import type {
   ChartStyle,
   Coin,
   CoinId,
+  DonateTab,
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
@@ -106,6 +107,7 @@ export interface AppTabRouterProps {
   setShopJumpRequest: React.Dispatch<
     React.SetStateAction<{ category: ShopCategory; seq: number } | null>
   >;
+  donateSectionReq?: { tab: DonateTab; framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers'; seq: number } | null;
   requestedSpotMode: { mode: SpotOrderMode; seq: number } | null;
   requestedTpSl: { open: boolean; seq: number } | null;
   requestedMarketGuide: { open: boolean; seq: number } | null;
@@ -163,6 +165,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
   setP2PSubtab,
   shopJumpRequest,
   setShopJumpRequest,
+  donateSectionReq = null,
   requestedSpotMode,
   requestedTpSl,
   requestedMarketGuide,
@@ -641,7 +644,9 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             onBuySku={billing.handleBuyDonateSku}
             onEquipCosmetic={actions.handleEquipCosmetic}
             onEquipMessageFrame={actions.handleEquipMessageFrame}
+            onEquipNameStyle={actions.handleEquipNameStyle}
             onEquipAvatar={actions.handleSelectAvatar}
+            openSectionReq={donateSectionReq}
           />
         )}
 

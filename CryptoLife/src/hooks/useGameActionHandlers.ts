@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type React from 'react';
 import type { GameCommand } from '../core/commands';
 import { getDonateSku, type DonateSkuDef } from '../core/donate';
+import { getHighestPrestigeTier } from '../core/prestige';
 import type { P2PTrustSummary } from '../core/p2pTrust';
 import { buildReferralLink, REFERRAL_CONFIG } from '../core/referral';
 import { I18N, NEWS_ITEMS } from '../data/gameData';
@@ -29,13 +30,17 @@ import {
   formatUsdUnit,
   getCareerProgress,
   getNetWorth,
+  getPlayerSyndicateInfo,
+  hasClan,
 } from '../utils/gameEngine';
+import { shareOrDownloadTradePnlCard } from '../utils/shareCard';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 
 interface UseGameActionHandlersParams {
   state: GameState;
   coins: Coin[];
+  playerName: string;
   stateRef: React.MutableRefObject<GameState>;
   coinsRef: React.MutableRefObject<Coin[]>;
   unlockedFeatures: Record<FeatureUnlockId, boolean>;
@@ -62,6 +67,7 @@ interface UseGameActionHandlersParams {
 export function useGameActionHandlers({
   state,
   coins,
+  playerName,
   stateRef,
   coinsRef,
   unlockedFeatures,
@@ -490,7 +496,7 @@ export function useGameActionHandlers({
 
   const handleShareTrade = async (
     entry: TradeHistoryEntry,
-    target: 'external' | 'global' | 'clan' = 'external'
+    target: 'external' | 'global' | 'clan' | 'png' = 'external'
   ) => {
     const pnl = typeof entry.pnlUsd === 'number' ? entry.pnlUsd : 0;
     const isProfit = pnl >= 0;
@@ -507,6 +513,63 @@ export function useGameActionHandlers({
         : isProfit
           ? `🚀 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
           : `📉 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
+
+    if (target === 'png') {
+      const notional = Math.max(0.01, (Number(entry.qty) || 0) * (Number(entry.price) || 0));
+      let roiPct: number | null = null;
+      if (entry.kind === 'futures') {
+        const lev = Math.max(1, Number(entry.leverage) || 1);
+        const marginEst = notional / lev;
+        if (marginEst >= 0.5) {
+          roiPct = Math.max(-100, Math.min(9999, (pnl / marginEst) * 100));
+        }
+      } else {
+        const costBasis = notional - pnl;
+        if (costBasis >= 0.5) {
+          roiPct = Math.max(-100, Math.min(9999, (pnl / costBasis) * 100));
+        }
+      }
+      const highestPrestige = getHighestPrestigeTier(state);
+      const syndicate = getPlayerSyndicateInfo(state);
+      const status = await shareOrDownloadTradePnlCard({
+        lang: state.lang,
+        playerName,
+        clanTag: hasClan(state) ? syndicate.tag : null,
+        prestigeTitle: highestPrestige
+          ? state.lang === 'en'
+            ? highestPrestige.enTitle
+            : highestPrestige.ruTitle
+          : null,
+        referralCode: state.referral?.myCode || null,
+        coinId: entry.coinId,
+        kind: entry.kind,
+        side: entry.side,
+        leverage: entry.leverage,
+        closePrice: entry.price,
+        qty: entry.qty,
+        pnlUsd: pnl,
+        roiPct,
+      });
+      if (status === 'downloaded' || status === 'shared') {
+        playSfx('reward');
+        notify(
+          status === 'shared'
+            ? state.lang === 'en'
+              ? 'PnL card ready to share!'
+              : 'PNG-карточка PnL готова!'
+            : state.lang === 'en'
+              ? 'PnL PNG card downloaded!'
+              : 'PNG-карточка PnL сохранена!'
+        );
+      } else {
+        notify(
+          state.lang === 'en'
+            ? 'Could not generate PnL image on this device.'
+            : 'Не удалось создать PNG-карточку на этом устройстве.'
+        );
+      }
+      return;
+    }
 
     if (target === 'global' || target === 'clan') {
       if (!sessionReady) {
@@ -578,6 +641,8 @@ export function useGameActionHandlers({
     dispatch({ type: 'equipCosmetic', cosmeticId });
   const handleEquipMessageFrame = (frameId: string) =>
     dispatch({ type: 'equipMessageFrame', frameId });
+  const handleEquipNameStyle = (styleId: string) =>
+    dispatch({ type: 'equipNameStyle', styleId });
   const handleSelectAvatar = (avatar: string) => dispatch({ type: 'equipAvatar', avatar });
 
   const handleJumpToWhale = (coinId: CoinId) => {
@@ -647,6 +712,7 @@ export function useGameActionHandlers({
     handleShareReferralLink,
     handleEquipCosmetic,
     handleEquipMessageFrame,
+    handleEquipNameStyle,
     handleSelectAvatar,
     handleJumpToWhale,
   };

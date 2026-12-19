@@ -22,6 +22,64 @@ interface CoinPickerSheetProps {
   onClose: () => void;
 }
 
+const CoinSparkline: React.FC<{
+  coinId: string;
+  history: number[];
+  positiveHint: boolean;
+}> = React.memo(({ coinId, history, positiveHint }) => {
+  const pts = history.length >= 2 ? history.slice(-20) : [];
+  if (pts.length < 2) return null;
+  let min = pts[0];
+  let max = pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i] < min) min = pts[i];
+    if (pts[i] > max) max = pts[i];
+  }
+  const span = Math.max(max - min, Math.abs(max) * 0.0005, 1e-9);
+  const w = 54;
+  const h = 22;
+  const padY = 2.5;
+  const coords = pts.map((val, idx) => {
+    const x = Number(((idx / (pts.length - 1)) * (w - 4) + 2).toFixed(1));
+    const y = Number((padY + (1 - (val - min) / span) * (h - padY * 2)).toFixed(1));
+    return { x, y };
+  });
+  const lineStr = coords.map((p) => `${p.x},${p.y}`).join(' ');
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const areaPath = `M ${first.x} ${h} L ${coords.map((p) => `${p.x} ${p.y}`).join(' L ')} L ${last.x} ${h} Z`;
+  const isUp = pts[pts.length - 1] > pts[0] ? true : pts[pts.length - 1] < pts[0] ? false : positiveHint;
+  const stroke = isUp ? '#34d399' : '#fb7185';
+  const gradId = `sp-${coinId}`;
+
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      className="shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#${gradId})`} />
+      <polyline
+        fill="none"
+        stroke={stroke}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={lineStr}
+      />
+      <circle cx={last.x} cy={last.y} r="2" fill={stroke} />
+    </svg>
+  );
+});
+
 export const CoinPickerSheet: React.FC<CoinPickerSheetProps> = ({
   open,
   lang,
@@ -215,25 +273,34 @@ export const CoinPickerSheet: React.FC<CoinPickerSheetProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-right font-mono-num shrink-0">
-                    <div className="text-xs font-bold text-white">{formatUsdUnit(c.price)}</div>
-                    <div className="flex items-center justify-end gap-1.5 text-[10px]">
-                      <span
-                        className={`font-bold ${
-                          change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {en ? '1h' : '1ч'} {change1hPct >= 0 ? '+' : ''}
-                        {change1hPct.toFixed(1)}%
-                      </span>
-                      <span
-                        className={
-                          change24hPct >= 0 ? 'text-emerald-400/75' : 'text-rose-400/75'
-                        }
-                      >
-                        {en ? '24h' : '24ч'} {change24hPct >= 0 ? '+' : ''}
-                        {change24hPct.toFixed(1)}%
-                      </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="hidden min-[350px]:flex items-center">
+                      <CoinSparkline
+                        coinId={c.id}
+                        history={c.history}
+                        positiveHint={change1hPct >= 0}
+                      />
+                    </div>
+                    <div className="text-right font-mono-num shrink-0 min-w-[78px]">
+                      <div className="text-xs font-bold text-white">{formatUsdUnit(c.price)}</div>
+                      <div className="flex items-center justify-end gap-1.5 text-[10px]">
+                        <span
+                          className={`font-bold ${
+                            change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {en ? '1h' : '1ч'} {change1hPct >= 0 ? '+' : ''}
+                          {change1hPct.toFixed(1)}%
+                        </span>
+                        <span
+                          className={
+                            change24hPct >= 0 ? 'text-emerald-400/75' : 'text-rose-400/75'
+                          }
+                        >
+                          {en ? '24h' : '24ч'} {change24hPct >= 0 ? '+' : ''}
+                          {change24hPct.toFixed(1)}%
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </button>

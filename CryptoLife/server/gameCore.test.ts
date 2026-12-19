@@ -20,6 +20,15 @@ import { getListingRoundOutcome } from '../src/core/listing';
 import { getClaimableReferralCount, REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
 import { createCounterRng } from '../src/core/rng';
+import {
+  canUseSticker,
+  formatChatPreviewText,
+  formatStickerChatText,
+  FREE_STICKER_PACK_ID,
+  isStickerTokenSyntax,
+  parseStickerChatText,
+  STICKER_PACKS,
+} from '../src/core/stickers';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures } from '../src/core/unlocks';
 import {
   buildCandleBuckets,
@@ -1081,7 +1090,7 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
   test('supports unlocking and equipping Stars chat message frames and preserves citySubtab=jobs', () => {
     const coins = createInitialCoins();
     const base = createInitialState();
-    expect(MESSAGE_FRAMES.length).toBe(13);
+    expect(MESSAGE_FRAMES.length).toBe(17);
     expect(base.equippedMessageFrameId).toBe('msg_default');
 
     // Cannot equip locked frame
@@ -1122,6 +1131,95 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
       state: { activeTab: 'city', citySubtab: 'jobs' },
     });
     expect(hydrated.state.citySubtab).toBe('jobs');
+  });
+
+  test('supports purchasing paid sticker packs, validates sticker syntax, and gates locked stickers', () => {
+    const coins = createInitialCoins();
+    const base = createInitialState();
+    expect(STICKER_PACKS.length).toBe(5);
+    expect(base.unlockedStickerPacks).toContain(FREE_STICKER_PACK_ID);
+    expect(base.unlockedStickerPacks).toContain('pack_funny_emotions');
+
+    // Free starter & funny emotion stickers are allowed by default; paid sticker is locked
+    expect(canUseSticker(base.unlockedStickerPacks, 'stk_tothemoon', false)).toBe(true);
+    expect(canUseSticker(base.unlockedStickerPacks, 'stk_emo_rofl', false)).toBe(true);
+    expect(canUseSticker(base.unlockedStickerPacks, 'stk_lambo', false)).toBe(false);
+    expect(canUseSticker(base.unlockedStickerPacks, 'stk_lambo', true)).toBe(true);
+
+    // Valid token vs malformed/spoofed token parsing
+    const validToken = formatStickerChatText('stk_lambo');
+    expect(isStickerTokenSyntax(validToken)).toBe(true);
+    expect(parseStickerChatText(validToken)?.stickerId).toBe('stk_lambo');
+    expect(isStickerTokenSyntax('hello [sticker:stk_lambo]')).toBe(true);
+    expect(parseStickerChatText('hello [sticker:stk_lambo]')).toBeNull();
+    expect(parseStickerChatText('[sticker:nonexistent_id]')).toBeNull();
+    expect(formatChatPreviewText(validToken, 'ru')).toContain('Стикер:');
+
+    // Buying Whale VIP sticker pack unlocks it and blocks duplicate purchase
+    const bought = applyCommand(
+      base,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_stk_whale_vip',
+        chargeId: 'chg_stk_1',
+        nowMs: Date.UTC(2026, 11, 2, 10, 0, 0),
+      },
+      { coins }
+    );
+    expect(bought.ok).toBe(true);
+    expect(bought.state.unlockedStickerPacks).toContain('pack_whale_vip');
+    expect(canUseSticker(bought.state.unlockedStickerPacks, 'stk_lambo', false)).toBe(true);
+
+    const dup = applyCommand(
+      bought.state,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_stk_whale_vip',
+        chargeId: 'chg_stk_2',
+        nowMs: Date.UTC(2026, 11, 2, 10, 5, 0),
+      },
+      { coins }
+    );
+    expect(dup.ok).toBe(false);
+  });
+
+  test('supports purchasing and equipping Stars nickname styles and blocks unowned styles', () => {
+    const coins = createInitialCoins();
+    const base = createInitialState();
+    expect(base.equippedNameStyleId).toBe('name_default');
+    expect(base.unlockedNameStyles).toContain('name_default');
+
+    // Cannot equip locked nickname style
+    const lockedRes = applyCommand(
+      base,
+      { type: 'equipNameStyle', styleId: 'name_satoshi_royal' },
+      { coins }
+    );
+    expect(lockedRes.ok).toBe(false);
+
+    // Purchasing Stars SKU unlocks and auto-equips style
+    const bought = applyCommand(
+      base,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_name_gold_shimmer',
+        chargeId: 'chg_name_1',
+        nowMs: Date.UTC(2026, 11, 2, 11, 0, 0),
+      },
+      { coins }
+    );
+    expect(bought.ok).toBe(true);
+    expect(bought.state.unlockedNameStyles).toContain('name_gold_shimmer');
+    expect(bought.state.equippedNameStyleId).toBe('name_gold_shimmer');
+
+    // Switching back to classic works
+    const classic = applyCommand(
+      bought.state,
+      { type: 'equipNameStyle', styleId: 'name_default' },
+      { coins }
+    );
+    expect(classic.ok).toBe(true);
+    expect(classic.state.equippedNameStyleId).toBe('name_default');
   });
 });
 

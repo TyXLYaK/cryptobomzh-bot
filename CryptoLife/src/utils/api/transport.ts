@@ -279,6 +279,7 @@ export interface LeaderRow {
   id: string;
   nick: string;
   avatar: string;
+  nameStyleId?: string;
   tag: string;
   points: number;
   netWorth?: number;

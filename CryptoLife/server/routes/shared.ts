@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { db } from '../db';
-import { ADMIN_ALL_MESSAGE_FRAME_IDS } from '../../src/core/admin';
+import { ADMIN_ALL_MESSAGE_FRAME_IDS, ADMIN_ALL_NAME_STYLE_IDS } from '../../src/core/admin';
 import { CLAN_LEVELS } from '../../src/data/gameData';
 import type { ClanRoleId, ClanRoleLabels } from '../../src/types/game';
 
@@ -77,6 +77,15 @@ export function resolveVerifiedMessageFrameId(snap: Record<string, unknown> | nu
   if (!eq || !ALLOWED_MESSAGE_FRAME_SET.has(eq) || eq === 'msg_default') return 'msg_default';
   const unlocked = Array.isArray(snap.unlockedMessageFrames) ? snap.unlockedMessageFrames : [];
   return unlocked.includes(eq) ? eq : 'msg_default';
+}
+
+export const ALLOWED_NAME_STYLE_SET = new Set<string>(ADMIN_ALL_NAME_STYLE_IDS);
+export function resolveVerifiedNameStyleId(snap: Record<string, unknown> | null | undefined): string {
+  if (!snap || typeof snap !== 'object') return 'name_default';
+  const eq = typeof snap.equippedNameStyleId === 'string' ? snap.equippedNameStyleId.trim() : '';
+  if (!eq || !ALLOWED_NAME_STYLE_SET.has(eq) || eq === 'name_default') return 'name_default';
+  const unlocked = Array.isArray(snap.unlockedNameStyles) ? snap.unlockedNameStyles : [];
+  return unlocked.includes(eq) ? eq : 'name_default';
 }
 
 export const CLAN_ROLE_RANK: Record<ClanRoleId, number> = {

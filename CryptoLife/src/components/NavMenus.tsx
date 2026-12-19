@@ -747,7 +747,9 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                           : 'text-slate-400 active:text-slate-200'
                   }`}
                 >
-                  {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
+                  {active && (
+                    <span className="absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
+                  )}
                   {item.icon}
                   <span className="text-[10.5px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
                   {dotColor && <span className={`absolute top-1.5 right-3 w-2 h-2 rounded-full ${dotColor}`} />}
@@ -766,11 +768,13 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
             aria-expanded={moreMenuOpen}
             className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
               isMoreActive
-                ? 'text-emerald-300 bg-emerald-500/12'
+                ? 'text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.28)]'
                 : 'text-slate-400 active:text-slate-200'
             }`}
           >
-            {isMoreActive && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
+            {isMoreActive && (
+              <span className="absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
+            )}
             <LayoutGrid className="w-4 h-4" />
             <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">
               {t.navMore}

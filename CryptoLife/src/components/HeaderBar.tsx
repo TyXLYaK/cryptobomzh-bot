@@ -217,6 +217,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
   const [scrolledCompact, setScrolledCompact] = useState(false);
   const [stageImgFailed, setStageImgFailed] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
+  const [balDelta, setBalDelta] = useState<number | null>(null);
   const prevBalanceRef = useRef(state.balance);
   const headerRef = useRef<HTMLElement | null>(null);
   const scrolledCompactRef = useRef(false);
@@ -294,8 +295,16 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
     prevBalanceRef.current = state.balance;
     if (Math.abs(diff) < 0.01) return;
     setBalFlash(diff > 0 ? 'up' : 'down');
-    const id = window.setTimeout(() => setBalFlash(null), 420);
-    return () => window.clearTimeout(id);
+    const showDelta = Math.abs(diff) >= 1;
+    if (showDelta) setBalDelta(diff);
+    const id = window.setTimeout(() => setBalFlash(null), 520);
+    const deltaId = showDelta
+      ? window.setTimeout(() => setBalDelta(null), 950)
+      : null;
+    return () => {
+      window.clearTimeout(id);
+      if (deltaId !== null) window.clearTimeout(deltaId);
+    };
   }, [state.balance]);
 
   const m = getStatusModifiers(state);
@@ -568,9 +577,9 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <span
                   className={`text-xs font-extrabold font-mono-num truncate tabular-nums transition-colors ${
                     balFlash === 'up'
-                      ? 'text-emerald-300 stat-pop'
+                      ? 'text-emerald-200 stat-pop drop-shadow-[0_0_8px_rgba(52,211,153,0.55)]'
                       : balFlash === 'down'
-                        ? 'text-rose-300 stat-pop'
+                        ? 'text-rose-300 stat-pop drop-shadow-[0_0_8px_rgba(251,113,133,0.55)]'
                         : 'text-emerald-400'
                   }`}
                 >
@@ -919,17 +928,31 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
         >
           {/* Column 1: Balance, Stars & Rent */}
           <div className="px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5">
-            <div
-              className={`text-xs sm:text-sm font-extrabold leading-none truncate font-mono-num transition-colors ${
-                balFlash === 'up'
-                  ? 'text-emerald-300 stat-pop'
-                  : balFlash === 'down'
-                    ? 'text-rose-300 stat-pop'
-                    : 'text-emerald-400'
-              }`}
-              title={t.statBalance}
-            >
-              {formatUsd(state.balance)}
+            <div className="flex items-center gap-1 min-w-0">
+              <div
+                className={`text-xs sm:text-sm font-extrabold leading-none truncate font-mono-num transition-colors ${
+                  balFlash === 'up'
+                    ? 'text-emerald-200 stat-pop drop-shadow-[0_0_8px_rgba(52,211,153,0.55)]'
+                    : balFlash === 'down'
+                      ? 'text-rose-300 stat-pop drop-shadow-[0_0_8px_rgba(251,113,133,0.55)]'
+                      : 'text-emerald-400'
+                }`}
+                title={t.statBalance}
+              >
+                {formatUsd(state.balance)}
+              </div>
+              {balDelta !== null && (
+                <span
+                  className={`hidden min-[380px]:inline-block text-[9.5px] font-mono-num font-black leading-none px-1 py-[1px] rounded shrink-0 stat-pop ${
+                    balDelta > 0
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-rose-500/20 text-rose-300'
+                  }`}
+                >
+                  {balDelta > 0 ? '+' : '-'}
+                  {formatUsd(Math.abs(balDelta), Math.abs(balDelta) >= 100 ? 0 : 1)}
+                </span>
+              )}
             </div>
             <div className="flex items-center justify-between gap-1 min-w-0">
               <button

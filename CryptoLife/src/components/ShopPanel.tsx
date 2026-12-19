@@ -292,7 +292,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2 flex flex-col gap-1.5"
+                  className="card-hover-lift rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 p-2 flex flex-col gap-1.5"
                 >
                   <div className="relative h-14 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500/12 via-emerald-950/28 to-[#070b14] border border-emerald-500/20 flex items-center justify-center">
                     <div
@@ -330,7 +330,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                     type="button"
                     data-tour="shop-buy"
                     onClick={() => onBuyConsumable(item.id)}
-                    className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                    className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                       canAfford
                         ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                         : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -411,10 +411,12 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 return (
                   <div
                     key={upg.id}
-                    className={`rounded-2xl border p-2 flex flex-col gap-1.5 transition ${
+                    className={`card-hover-lift rounded-2xl border p-2 flex flex-col gap-1.5 ${
                       owned
                         ? 'bg-[#070a12]/80 border-emerald-500/25 opacity-75'
-                        : 'bg-[#070a12] border-slate-800/90'
+                        : canAfford
+                          ? 'bg-[#070a12] border-emerald-400/40'
+                          : 'bg-[#070a12] border-slate-800/90'
                     }`}
                   >
                     <div
@@ -460,7 +462,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       ))}
                     </div>
                     {owned ? (
-                      <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1">
+                      <div className="w-full min-h-[40px] px-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1">
                         <Check className="w-3.5 h-3.5 shrink-0" />
                         <span>{t.ownedBadge}</span>
                       </div>
@@ -469,9 +471,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                         type="button"
                         data-tour="shop-buy"
                         onClick={() => onBuyUpgrade(upg.id)}
-                        className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                        className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                           canAfford
-                            ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
+                            ? 'cta-sheen bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                             : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
                         }`}
                       >
@@ -496,9 +498,17 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               </span>
               {t.housingTitle}
             </span>
-            <span className="text-amber-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
-              {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
+            <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold text-xs truncate max-w-[180px] sm:max-w-none">
+              <span className="truncate">{en ? activeHome.enName : activeHome.ruName}</span>
+              <span className="text-slate-500 select-none" aria-hidden="true">|</span>
+              <span className="font-mono-num text-amber-200/90 shrink-0">{activeHomeIdx + 1}/{HOUSING.length}</span>
             </span>
+          </div>
+          <div className="h-[2px] w-full bg-slate-900">
+            <div
+              className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
+              style={{ width: `${Math.round(((activeHomeIdx + 1) / HOUSING.length) * 100)}%` }}
+            />
           </div>
 
           <div className="p-3 sm:p-3.5">
@@ -578,9 +588,6 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                     <span className="absolute top-1.5 left-2 text-[10px] font-mono-num font-bold text-slate-200 bg-slate-950/75 px-1.5 py-0.5 rounded">
                       #{idx + 1}
                     </span>
-                    <span className="absolute bottom-1.5 left-2 text-base leading-none drop-shadow">
-                      {home.icon}
-                    </span>
                     {(isCurrent || isPassed) && (
                       <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-sky-500/35 backdrop-blur-sm border border-sky-300/60 text-white flex items-center justify-center">
                         <Check className="w-3 h-3" />
@@ -630,9 +637,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyHousing(home.id)}
-                      className={`w-full min-h-[36px] px-2 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[40px] px-2 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
-                          ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
+                          ? 'cta-sheen bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -687,9 +694,17 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               </span>
               {t.carsTitle}
             </span>
-            <span className="text-cyan-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
-              {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
+            <span className="inline-flex items-center gap-1.5 text-cyan-300 font-semibold text-xs truncate max-w-[180px] sm:max-w-none">
+              <span className="truncate">{en ? activeCar.enName : activeCar.ruName}</span>
+              <span className="text-slate-500 select-none" aria-hidden="true">|</span>
+              <span className="font-mono-num text-cyan-200/90 shrink-0">{activeCarIdx + 1}/{CARS.length}</span>
             </span>
+          </div>
+          <div className="h-[2px] w-full bg-slate-900">
+            <div
+              className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-300"
+              style={{ width: `${Math.round(((activeCarIdx + 1) / CARS.length) * 100)}%` }}
+            />
           </div>
 
           <div className="p-3 sm:p-3.5">
@@ -804,9 +819,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyCar(car.id)}
-                      className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
-                          ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
+                          ? 'cta-sheen bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -861,9 +876,17 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               </span>
               {t.clothesTitle}
             </span>
-            <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
-              {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName}
+            <span className="inline-flex items-center gap-1.5 text-sky-300 font-semibold text-xs truncate max-w-[180px] sm:max-w-none">
+              <span className="truncate">{en ? activeCloth.enName : activeCloth.ruName}</span>
+              <span className="text-slate-500 select-none" aria-hidden="true">|</span>
+              <span className="font-mono-num text-sky-200/90 shrink-0">{maxClothIdx + 1}/{CLOTHES.length}</span>
             </span>
+          </div>
+          <div className="h-[2px] w-full bg-slate-900">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 to-indigo-300 transition-all duration-300"
+              style={{ width: `${Math.round(((maxClothIdx + 1) / CLOTHES.length) * 100)}%` }}
+            />
           </div>
 
           <div className="p-3 sm:p-3.5">
@@ -981,9 +1004,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyClothing(cloth.id)}
-                      className={`w-full min-h-[36px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
-                          ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
+                          ? 'cta-sheen bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
                       }`}
                     >

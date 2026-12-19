@@ -37,7 +37,9 @@ import {
   isWithinOnlineWindow,
   normalizeClanWeeklyContracts,
   parseUpdatedAtMs,
+  ALLOWED_NAME_STYLE_SET,
   resolveVerifiedMessageFrameId,
+  resolveVerifiedNameStyleId,
   secretMatches,
   touchPlayerPresence,
   type ServerRouteContext,
@@ -1371,6 +1373,7 @@ const server = Bun.serve<WsSocketData>({
                  score_verified = true,
                  first_trades_count = greatest(first_trades_count, $10),
                  tg_notifications_enabled = coalesce($11, tg_notifications_enabled),
+                 name_style_id = $12,
                  last_verified_at = now(),
                  updated_at = now()
              where user_id = $1`,
@@ -1386,6 +1389,7 @@ const server = Bun.serve<WsSocketData>({
               verified.avatar,
               Math.max(0, Math.trunc(Number(verified.tradesCount) || 0)),
               tgNotifParam,
+              resolveVerifiedNameStyleId(verified.verifiedState as Record<string, unknown>),
             ]
           );
 
@@ -1710,13 +1714,14 @@ const server = Bun.serve<WsSocketData>({
                 user_id: string;
                 display_name: string;
                 avatar: string | null;
+                name_style_id: string | null;
                 season_points: number;
                 net_worth: number;
                 league_id: string | null;
                 syndicate_tag: string | null;
                 updated_at: string;
               }>(
-                `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at
+                `select user_id, display_name, avatar, name_style_id, season_points, net_worth, league_id, syndicate_tag, updated_at
                  from players
                  where score_verified = true and is_banned = false
                  order by net_worth desc, season_points desc, updated_at desc
@@ -1727,13 +1732,14 @@ const server = Bun.serve<WsSocketData>({
                 user_id: string;
                 display_name: string;
                 avatar: string | null;
+                name_style_id: string | null;
                 season_points: number;
                 net_worth: number;
                 league_id: string | null;
                 syndicate_tag: string | null;
                 updated_at: string;
               }>(
-                `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at
+                `select user_id, display_name, avatar, name_style_id, season_points, net_worth, league_id, syndicate_tag, updated_at
                  from players
                  where season_number = $1 and score_verified = true and is_banned = false
                  order by season_points desc, net_worth desc, updated_at desc
@@ -1759,6 +1765,7 @@ const server = Bun.serve<WsSocketData>({
           user_id: string;
           display_name: string;
           avatar: string | null;
+          name_style_id?: string | null;
           season_points: number;
           net_worth: number;
           league_id: string | null;
@@ -1769,6 +1776,10 @@ const server = Bun.serve<WsSocketData>({
             id: String(r.user_id),
             nick: r.display_name,
             avatar: r.avatar || '👤',
+            nameStyleId:
+              r.name_style_id && ALLOWED_NAME_STYLE_SET.has(r.name_style_id)
+                ? r.name_style_id
+                : 'name_default',
             tag: r.syndicate_tag || '',
             points: Number(r.season_points) || 0,
             netWorth: Number(r.net_worth) || 0,
@@ -1789,6 +1800,7 @@ const server = Bun.serve<WsSocketData>({
             user_id: string;
             display_name: string;
             avatar: string | null;
+            name_style_id: string | null;
             season_points: number;
             net_worth: number;
             league_id: string | null;
@@ -1798,7 +1810,7 @@ const server = Bun.serve<WsSocketData>({
             is_banned: boolean;
             score_verified: boolean;
           }>(
-            `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at,
+            `select user_id, display_name, avatar, name_style_id, season_points, net_worth, league_id, syndicate_tag, updated_at,
                     season_number, is_banned, score_verified
              from players where user_id = $1`,
             [uid]

@@ -626,6 +626,7 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists migrated_from_region text;`);
   await db.exec(`alter table players add column if not exists exported_to_region text;`);
   await db.exec(`alter table players add column if not exists migrated_at timestamptz;`);
+  await db.exec(`alter table players add column if not exists name_style_id text not null default 'name_default';`);
   await db.exec(SCHEMA_WEB_ACCOUNTS);
   await db.exec(SCHEMA_TELEGRAM_AUTH_LINKS);
   await db.exec(SCHEMA_SAVES);
@@ -636,6 +637,7 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table star_purchases add column if not exists amount_cents integer;`);
   await db.exec(SCHEMA_CHAT_MESSAGES);
   await db.exec(`alter table chat_messages add column if not exists message_frame_id text not null default 'msg_default';`);
+  await db.exec(`alter table chat_messages add column if not exists name_style_id text not null default 'name_default';`);
   await db.exec(SCHEMA_CLANS);
   await db.exec(`alter table clans add column if not exists role_labels jsonb not null default '{}'::jsonb;`);
   await db.exec(`alter table clans add column if not exists member_roles jsonb not null default '{}'::jsonb;`);

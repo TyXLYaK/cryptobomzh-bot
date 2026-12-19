@@ -8,10 +8,12 @@ import {
   CheckCheck,
   ChevronRight,
   Flag,
+  Lock,
   Mail,
   MessageSquare,
   Send,
   Shield,
+  Smile,
   Sparkles,
   User,
   UserCheck,
@@ -21,13 +23,26 @@ import {
 import { SIDE_JOB_META } from '../../core/balance';
 import { parseBattleshipInviteChatText } from '../../core/battleship';
 import { parseMafiaInviteChatText } from '../../core/mafia';
+import { getNameStyleClass } from '../../core/nameStyles';
 import { parseRaceInviteChatText } from '../../core/race';
+import {
+  CHAT_EMOJI_GROUPS,
+  formatChatPreviewText,
+  formatStickerChatText,
+  FREE_STICKER_PACK_ID,
+  hasUnlockedStickerPack,
+  parseStickerChatText,
+  STICKER_COOLDOWN_MS,
+  STICKER_PACK_MAP,
+  STICKER_PACKS,
+} from '../../core/stickers';
 import { I18N, MESSAGE_FRAMES } from '../../data/gameData';
 import type { GameState } from '../../types/game';
 import type { DmPeer, DmThread, RemoteDirectMessage } from '../../utils/api/socialApi';
 import { getMessageFrameDef, getPlayerSyndicateInfo, hasClan } from '../../utils/gameEngine';
 import { useClockMs } from '../../utils/clockStore';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { ChatStickerArt } from '../ChatStickerArt';
 import { SwipeSheet } from '../SwipeSheet';
 
 function formatDmClock(iso: string): string {
@@ -89,6 +104,7 @@ interface ChatModalProps {
   onOpenDmPeerProfile?: (peer: DmPeer) => void;
   onSendDm?: (peerId: string, text: string) => void;
   onEquipMessageFrame?: (frameId: string) => void;
+  onOpenStickerShop?: () => void;
   onSend: (text: string, channel: 'global' | 'clan') => void;
   onClose: () => void;
 }
@@ -122,6 +138,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onOpenDmPeerProfile,
   onSendDm,
   onEquipMessageFrame,
+  onOpenStickerShop,
   onSend,
   onClose,
 }) => {
@@ -130,9 +147,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const [text, setText] = useState('');
   const [channel, setChannel] = useState<'global' | 'clan' | 'dm'>(initialChannel);
   const [framePickerOpen, setFramePickerOpen] = useState(false);
+  const [pickerMode, setPickerMode] = useState<'none' | 'emoji' | 'stickers'>('none');
+  const [activeStickerPackId, setActiveStickerPackId] = useState<string>(FREE_STICKER_PACK_ID);
+  const [lastStickerSentAtMs, setLastStickerSentAtMs] = useState<number>(0);
+  const [stickerCooldownSec, setStickerCooldownSec] = useState<number>(0);
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const isNearBottomRef = useRef(true);
   const prevStreamKeyRef = useRef<string>('');
   const prevMsgCountRef = useRef<number>(0);
@@ -147,9 +169,27 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       const startCh = initialChannel === 'clan' && !inClan ? 'global' : initialChannel;
       setChannel(startCh);
       setFramePickerOpen(false);
+      setPickerMode('none');
       onClearUnread?.(startCh);
     }
   }, [open, initialChannel, inClan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!lastStickerSentAtMs) {
+      setStickerCooldownSec(0);
+      return;
+    }
+    const updateCd = () => {
+      const rem = Math.max(0, Math.ceil((lastStickerSentAtMs + STICKER_COOLDOWN_MS - Date.now()) / 1000));
+      setStickerCooldownSec(rem);
+      return rem;
+    };
+    if (updateCd() <= 0) return;
+    const id = window.setInterval(() => {
+      if (updateCd() <= 0) window.clearInterval(id);
+    }, 350);
+    return () => window.clearInterval(id);
+  }, [lastStickerSentAtMs]);
 
   const blockedSet = new Set(blockedUserIds);
   const rawMessages = channel === 'clan' ? state.clanChatMessages : state.chatMessages;
@@ -247,8 +287,37 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const switchChannel = (next: 'global' | 'clan' | 'dm') => {
     setChannel(next);
+    setPickerMode('none');
     onChannelChange?.(next);
     onClearUnread?.(next);
+  };
+
+  const dmInputDisabled = channel === 'dm' && (!activeDmPeer || activePeerBlocked || !hasOnlineSession);
+  const clanInputDisabled = channel === 'clan' && !inClan;
+  const composerDisabled = clanInputDisabled || dmInputDisabled;
+
+  const handleInsertEmoji = (emoji: string) => {
+    if (composerDisabled) return;
+    const maxLen = channel === 'dm' ? 280 : 140;
+    setText((prev) => {
+      const next = `${prev}${emoji}`;
+      return next.length <= maxLen ? next : prev;
+    });
+    inputRef.current?.focus();
+  };
+
+  const handleSendSticker = (stickerId: string) => {
+    if (composerDisabled || stickerCooldownSec > 0) return;
+    const token = formatStickerChatText(stickerId);
+    if (channel === 'dm') {
+      if (!activeDmPeer || activePeerBlocked || !hasOnlineSession || !onSendDm) return;
+      onSendDm(activeDmPeer.id, token);
+    } else {
+      if (channel === 'clan' && !inClan) return;
+      onSend(token, channel);
+    }
+    setLastStickerSentAtMs(Date.now());
+    setPickerMode('none');
   };
 
   const submit = (e: React.FormEvent) => {
@@ -259,15 +328,17 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       if (!activeDmPeer || activePeerBlocked || !hasOnlineSession || !onSendDm) return;
       onSendDm(activeDmPeer.id, trimmed);
       setText('');
+      setPickerMode('none');
       return;
     }
     if (channel === 'clan' && !inClan) return;
     onSend(trimmed, channel);
     setText('');
+    setPickerMode('none');
   };
 
-  const dmInputDisabled = channel === 'dm' && (!activeDmPeer || activePeerBlocked || !hasOnlineSession);
-  const clanInputDisabled = channel === 'clan' && !inClan;
+  const activeStickerPack = STICKER_PACK_MAP[activeStickerPackId] || STICKER_PACKS[0];
+  const activeStickerPackUnlocked = hasUnlockedStickerPack(state.unlockedStickerPacks, activeStickerPack.id);
 
   return (
     <div
@@ -676,7 +747,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                         <div className="flex items-center justify-between gap-2 mt-0.5">
                           <p className="text-[11px] text-slate-400 truncate">
                             {th.lastFromSelf ? (isEn ? 'You: ' : 'Ты: ') : ''}
-                            {th.lastText}
+                            {formatChatPreviewText(th.lastText, state.lang)}
                           </p>
                           {th.unreadCount > 0 && (
                             <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none shrink-0">
@@ -729,7 +800,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 dmMessages.map((dm) => {
                   const frame = getMessageFrameDef(dm.messageFrameId);
                   const hasCustomFrame = frame.id !== 'msg_default';
-                  const roomInvite = parseAnyRoomInvite(dm.text);
+                  const stickerMsg = parseStickerChatText(dm.text);
+                  const roomInvite = stickerMsg ? null : parseAnyRoomInvite(dm.text);
                   const inviteJoinHandler =
                     roomInvite?.game === 'mafia'
                       ? onJoinMafiaCodeFromChat
@@ -802,6 +874,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                               </button>
                             )}
                           </div>
+                        ) : stickerMsg ? (
+                          <div className="flex flex-col items-center py-0.5">
+                            <ChatStickerArt
+                              stickerId={stickerMsg.stickerId}
+                              lang={state.lang}
+                              className="w-22 h-22 sm:w-24 sm:h-24"
+                            />
+                          </div>
                         ) : (
                           <div className="break-words leading-relaxed">{dm.text}</div>
                         )}
@@ -857,40 +937,69 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       ? 'bg-emerald-500/5 border-emerald-500/30 hover:border-emerald-400/55'
                       : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80';
 
+                const stickerMsg = parseStickerChatText(m.text);
                 const clanAdMatch =
-                  channel === 'global' ? /^📣 \[([A-Z0-9]{2,4})\]\s*(.+)$/s.exec(m.text) : null;
+                  !stickerMsg && channel === 'global'
+                    ? /^📣 \[([A-Z0-9]{2,4})\]\s*(.+)$/s.exec(m.text)
+                    : null;
                 const adClanTag = clanAdMatch ? clanAdMatch[1] : null;
                 const adClanText = clanAdMatch ? clanAdMatch[2] : m.text;
-                const mafiaInvite = !adClanTag ? parseMafiaInviteChatText(m.text) : null;
+                const mafiaInvite = !stickerMsg && !adClanTag ? parseMafiaInviteChatText(m.text) : null;
                 const battleshipInvite =
-                  !adClanTag && !mafiaInvite ? parseBattleshipInviteChatText(m.text) : null;
+                  !stickerMsg && !adClanTag && !mafiaInvite ? parseBattleshipInviteChatText(m.text) : null;
                 const raceInvite =
-                  !adClanTag && !mafiaInvite && !battleshipInvite
+                  !stickerMsg && !adClanTag && !mafiaInvite && !battleshipInvite
                     ? parseRaceInviteChatText(m.text)
                     : null;
+
+                const handleInspectSender = () =>
+                  onInspectPlayer?.({
+                    id: m.userId || 'player',
+                    nick: m.sender,
+                    avatar: m.avatar,
+                    isPlayer: Boolean(m.isSelf),
+                    ...(m.tag || adClanTag ? { tag: m.tag || adClanTag || undefined } : {}),
+                    ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
+                  });
+
+                const avatarBadge = (
+                  <span className="relative w-5 h-5 shrink-0 block">
+                    <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center">
+                      <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
+                    </span>
+                    {m.isOnline && !(m.isSelf && state.profileHidden) && (
+                      <span
+                        title={isEn ? 'Online' : 'Онлайн'}
+                        className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-1 ring-[#070a12]"
+                      />
+                    )}
+                  </span>
+                );
 
                 const headerRow = (
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="relative w-5 h-5 shrink-0">
-                        <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center">
-                          <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
-                        </span>
-                        {m.isOnline && !(m.isSelf && state.profileHidden) && (
-                          <span
-                            title={isEn ? 'Online' : 'Онлайн'}
-                            className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-1 ring-[#070a12]"
-                          />
-                        )}
-                      </span>
+                      {canInspect ? (
+                        <button
+                          type="button"
+                          onClick={handleInspectSender}
+                          aria-label={isEn ? `Open ${m.sender} profile` : `Открыть профиль ${m.sender}`}
+                          className="p-1 -m-1 rounded-md hover:bg-white/10 active:scale-95 transition shrink-0"
+                        >
+                          {avatarBadge}
+                        </button>
+                      ) : (
+                        avatarBadge
+                      )}
                       <span
-                        className={`font-bold truncate ${
+                        className={`font-bold truncate ${getNameStyleClass(
+                          m.nameStyleId,
                           hasCustomFrame
                             ? frame.senderClass
                             : m.isSelf
                               ? 'text-emerald-300'
                               : 'text-slate-200'
-                        }`}
+                        )}`}
                       >
                         {m.sender}
                       </span>
@@ -930,20 +1039,19 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <span className="font-mono-num">{m.time}</span>
-                      {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
+                      {canInspect && (
+                        <button
+                          type="button"
+                          onClick={handleInspectSender}
+                          aria-label={isEn ? `Open ${m.sender} profile` : `Открыть профиль ${m.sender}`}
+                          className="p-1 -m-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
-
-                const handleInspectSender = () =>
-                  onInspectPlayer?.({
-                    id: m.userId || 'player',
-                    nick: m.sender,
-                    avatar: m.avatar,
-                    isPlayer: Boolean(m.isSelf),
-                    ...(m.tag || adClanTag ? { tag: m.tag || adClanTag || undefined } : {}),
-                    ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
-                  });
 
                 if (mafiaInvite) {
                   return (
@@ -951,25 +1059,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       key={m.id}
                       className="rounded-xl border border-rose-500/45 bg-gradient-to-r from-rose-950/40 via-[#070a12] to-purple-950/35 p-2.5 space-y-2"
                     >
-                      {canInspect ? (
-                        <button
-                          type="button"
-                          onClick={handleInspectSender}
-                          className="w-full text-left"
-                        >
-                          {headerRow}
-                          <div className="text-rose-50/95 break-words leading-snug">
-                            {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
-                          </div>
-                        </button>
-                      ) : (
-                        <div>
-                          {headerRow}
-                          <div className="text-rose-50/95 break-words leading-snug">
-                            {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
-                          </div>
+                      <div>
+                        {headerRow}
+                        <div className="text-rose-50/95 break-words leading-snug">
+                          {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
                         </div>
-                      )}
+                      </div>
                       {onJoinMafiaCodeFromChat && !activeJob && (
                         <div className="flex justify-end">
                           <button
@@ -998,25 +1093,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       key={m.id}
                       className="rounded-xl border border-sky-500/45 bg-gradient-to-r from-sky-950/40 via-[#070a12] to-indigo-950/35 p-2.5 space-y-2"
                     >
-                      {canInspect ? (
-                        <button
-                          type="button"
-                          onClick={handleInspectSender}
-                          className="w-full text-left"
-                        >
-                          {headerRow}
-                          <div className="text-sky-50/95 break-words leading-snug">
-                            {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
-                          </div>
-                        </button>
-                      ) : (
-                        <div>
-                          {headerRow}
-                          <div className="text-sky-50/95 break-words leading-snug">
-                            {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
-                          </div>
+                      <div>
+                        {headerRow}
+                        <div className="text-sky-50/95 break-words leading-snug">
+                          {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
                         </div>
-                      )}
+                      </div>
                       {onJoinBattleshipCodeFromChat && !activeJob && (
                         <div className="flex justify-end">
                           <button
@@ -1045,25 +1127,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       key={m.id}
                       className="rounded-xl border border-emerald-500/45 bg-gradient-to-r from-emerald-950/40 via-[#070a12] to-teal-950/35 p-2.5 space-y-2"
                     >
-                      {canInspect ? (
-                        <button
-                          type="button"
-                          onClick={handleInspectSender}
-                          className="w-full text-left"
-                        >
-                          {headerRow}
-                          <div className="text-emerald-50/95 break-words leading-snug">
-                            {raceInvite.body || (isEn ? 'Grand Prix race invite!' : 'Приглашение на гонку Гран-При!')}
-                          </div>
-                        </button>
-                      ) : (
-                        <div>
-                          {headerRow}
-                          <div className="text-emerald-50/95 break-words leading-snug">
-                            {raceInvite.body || (isEn ? 'Grand Prix race invite!' : 'Приглашение на гонку Гран-При!')}
-                          </div>
+                      <div>
+                        {headerRow}
+                        <div className="text-emerald-50/95 break-words leading-snug">
+                          {raceInvite.body || (isEn ? 'Grand Prix race invite!' : 'Приглашение на гонку Гран-При!')}
                         </div>
-                      )}
+                      </div>
                       {onJoinRaceCodeFromChat && !activeJob && (
                         <div className="flex justify-end">
                           <button
@@ -1092,21 +1161,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       key={m.id}
                       className="rounded-xl border border-amber-500/45 bg-gradient-to-r from-amber-950/35 via-[#070a12] to-indigo-950/30 p-2.5 space-y-2"
                     >
-                      {canInspect ? (
-                        <button
-                          type="button"
-                          onClick={handleInspectSender}
-                          className="w-full text-left"
-                        >
-                          {headerRow}
-                          <div className="text-amber-50/95 break-words leading-snug">{adClanText}</div>
-                        </button>
-                      ) : (
-                        <div>
-                          {headerRow}
-                          <div className="text-amber-50/95 break-words leading-snug">{adClanText}</div>
-                        </div>
-                      )}
+                      <div>
+                        {headerRow}
+                        <div className="text-amber-50/95 break-words leading-snug">{adClanText}</div>
+                      </div>
                       {!inClan && onJoinClanTagFromChat && (
                         <div className="flex justify-end">
                           <button
@@ -1128,28 +1186,23 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   );
                 }
 
-                const cardContent = (
-                  <>
-                    {headerRow}
-                    <div className="text-slate-200 break-words">{m.text}</div>
-                  </>
-                );
-
-                return canInspect ? (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={handleInspectSender}
-                    className={`w-full text-left rounded-xl border p-2.5 transition active:scale-[0.99] ${boxClass}`}
-                  >
-                    {cardContent}
-                  </button>
-                ) : (
+                return (
                   <div
                     key={m.id}
                     className={`rounded-xl border p-2.5 ${boxClass}`}
                   >
-                    {cardContent}
+                    {headerRow}
+                    {stickerMsg ? (
+                      <div className="pt-1 flex items-center">
+                        <ChatStickerArt
+                          stickerId={stickerMsg.stickerId}
+                          lang={state.lang}
+                          className="w-22 h-22 sm:w-24 sm:h-24 shrink-0"
+                        />
+                      </div>
+                    ) : (
+                      <div className="text-slate-200 break-words">{m.text}</div>
+                    )}
                   </div>
                 );
               })
@@ -1174,44 +1227,221 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         </div>
 
         {(channel !== 'dm' || activeDmPeer) && (
-          <form onSubmit={submit} className="p-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
-            <input
-              type="text"
-              maxLength={channel === 'dm' ? 280 : 140}
-              disabled={clanInputDisabled || dmInputDisabled}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={
-                channel === 'dm'
-                  ? activeDmPeer
-                    ? isEn
-                      ? `Message ${activeDmPeer.nick}...`
-                      : `Написать ${activeDmPeer.nick}...`
-                    : isEn
-                      ? 'Select a dialog...'
-                      : 'Выбери диалог...'
-                  : channel === 'clan'
-                    ? inClan
+          <div className="bg-[#070a12] border-t border-slate-800">
+            {pickerMode !== 'none' && !composerDisabled && (
+              <div className="border-b border-slate-800/90 bg-[#090d18] p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#050811] border border-slate-800/90 flex-1 max-w-[230px]">
+                    <button
+                      type="button"
+                      onClick={() => setPickerMode('emoji')}
+                      className={`h-7 px-2 rounded-md text-[11px] font-bold transition ${
+                        pickerMode === 'emoji'
+                          ? 'bg-indigo-500/25 text-indigo-100 border border-indigo-400/40'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      😀 {isEn ? 'Emojis' : 'Смайлы'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickerMode('stickers')}
+                      className={`h-7 px-2 rounded-md text-[11px] font-bold transition ${
+                        pickerMode === 'stickers'
+                          ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/40'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      🚀 {isEn ? 'Stickers' : 'Стикеры'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode('none')}
+                    aria-label={isEn ? 'Close picker' : 'Закрыть панель'}
+                    className="w-7 h-7 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {pickerMode === 'emoji' ? (
+                  <div className="max-h-44 overflow-y-auto custom-scroll space-y-2 pr-0.5">
+                    {CHAT_EMOJI_GROUPS.map((grp) => (
+                      <div key={grp.id} className="space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                          {isEn ? grp.enTitle : grp.ruTitle}
+                        </div>
+                        <div className="grid grid-cols-6 gap-1">
+                          {grp.emojis.map((em) => (
+                            <button
+                              key={`${grp.id}_${em}`}
+                              type="button"
+                              onClick={() => handleInsertEmoji(em)}
+                              className="h-9 rounded-lg bg-slate-900/75 hover:bg-slate-800 active:scale-90 text-lg flex items-center justify-center transition"
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {/* Sticker Pack Tabs */}
+                    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                      {STICKER_PACKS.map((pack) => {
+                        const unlocked = hasUnlockedStickerPack(state.unlockedStickerPacks, pack.id);
+                        const active = activeStickerPack.id === pack.id;
+                        return (
+                          <button
+                            key={pack.id}
+                            type="button"
+                            onClick={() => setActiveStickerPackId(pack.id)}
+                            className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 shrink-0 transition whitespace-nowrap ${
+                              active
+                                ? unlocked
+                                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100'
+                                  : 'bg-amber-500/20 border-amber-400/50 text-amber-100'
+                                : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            <span>{pack.icon}</span>
+                            <span>{isEn ? pack.enTitle : pack.ruTitle}</span>
+                            {!unlocked && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Stickers Grid (icons only) */}
+                    <div className="grid grid-cols-3 gap-1.5 max-h-44 overflow-y-auto custom-scroll pr-0.5">
+                      {activeStickerPack.stickers.map((stk) => {
+                        const label = isEn ? stk.enLabel : stk.ruLabel;
+                        return (
+                          <button
+                            key={stk.id}
+                            type="button"
+                            title={label}
+                            aria-label={label}
+                            disabled={activeStickerPackUnlocked && stickerCooldownSec > 0}
+                            onClick={() => {
+                              if (activeStickerPackUnlocked) {
+                                handleSendSticker(stk.id);
+                              } else if (onOpenStickerShop) {
+                                onClose();
+                                onOpenStickerShop();
+                              }
+                            }}
+                            className={`relative rounded-xl border p-2 flex items-center justify-center transition ${
+                              activeStickerPackUnlocked
+                                ? 'bg-[#070a12] hover:bg-slate-900 border-slate-800/90 hover:border-emerald-400/45 active:scale-95 disabled:opacity-55'
+                                : 'bg-[#070a12]/75 border-slate-800/70 opacity-75 hover:opacity-100 hover:border-amber-400/45'
+                            }`}
+                          >
+                            <ChatStickerArt stickerId={stk.id} lang={state.lang} className="w-16 h-16" />
+                            {!activeStickerPackUnlocked && (
+                              <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-slate-950/90 border border-amber-400/45 flex items-center justify-center">
+                                <Lock className="w-2.5 h-2.5 text-amber-300" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Locked Pack Unlock Bar or Cooldown Notice */}
+                    {!activeStickerPackUnlocked ? (
+                      <div className="rounded-xl bg-amber-950/30 border border-amber-400/40 px-2.5 py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-extrabold text-amber-100 truncate">
+                            {activeStickerPack.icon}{' '}
+                            {isEn ? activeStickerPack.enTitle : activeStickerPack.ruTitle} ({activeStickerPack.stars} ⭐)
+                          </div>
+                          <div className="text-[10px] text-amber-200/80 truncate">
+                            {isEn ? 'Unlock all 6 stickers forever' : 'Все 6 стикеров навсегда для чатов и ЛС'}
+                          </div>
+                        </div>
+                        {onOpenStickerShop && !activeJob && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenStickerShop();
+                            }}
+                            className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-[11px] font-extrabold shrink-0 whitespace-nowrap transition"
+                          >
+                            {isEn ? 'Open Shop' : 'В магазин'}
+                          </button>
+                        )}
+                      </div>
+                    ) : stickerCooldownSec > 0 ? (
+                      <div className="text-[10px] font-mono-num text-center text-amber-300 font-semibold">
+                        {isEn
+                          ? `Next sticker in ${stickerCooldownSec}s`
+                          : `Следующий стикер через ${stickerCooldownSec} сек`}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={submit} className="p-3 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={composerDisabled}
+                onClick={() => setPickerMode((cur) => (cur === 'none' ? 'emoji' : 'none'))}
+                title={isEn ? 'Emojis & Stickers' : 'Смайлы и стикеры'}
+                aria-label={isEn ? 'Emojis & Stickers' : 'Смайлы и стикеры'}
+                className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition disabled:opacity-45 ${
+                  pickerMode !== 'none'
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                }`}
+              >
+                <Smile className="w-4 h-4" />
+              </button>
+              <input
+                ref={inputRef}
+                type="text"
+                maxLength={channel === 'dm' ? 280 : 140}
+                disabled={composerDisabled}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={
+                  channel === 'dm'
+                    ? activeDmPeer
                       ? isEn
-                        ? `Message [${mySyn.tag}]...`
-                        : `Написать в клан [${mySyn.tag}]...`
+                        ? `Message ${activeDmPeer.nick}...`
+                        : `Написать ${activeDmPeer.nick}...`
                       : isEn
-                        ? 'Join a clan to send messages...'
-                        : 'Вступи в клан, чтобы писать...'
-                    : isEn
-                      ? 'Write a message...'
-                      : 'Написать в чат...'
-              }
-              className="flex-1 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-indigo-400 disabled:opacity-45"
-            />
-            <button
-              type="submit"
-              disabled={clanInputDisabled || dmInputDisabled}
-              className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center transition disabled:opacity-45"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
+                        ? 'Select a dialog...'
+                        : 'Выбери диалог...'
+                    : channel === 'clan'
+                      ? inClan
+                        ? isEn
+                          ? `Message [${mySyn.tag}]...`
+                          : `Написать в клан [${mySyn.tag}]...`
+                        : isEn
+                          ? 'Join a clan to send messages...'
+                          : 'Вступи в клан, чтобы писать...'
+                      : isEn
+                        ? 'Write a message...'
+                        : 'Написать в чат...'
+                }
+                className="flex-1 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-indigo-400 disabled:opacity-45"
+              />
+              <button
+                type="submit"
+                disabled={composerDisabled}
+                className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center transition disabled:opacity-45"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
         )}
       </SwipeSheet>
     </div>

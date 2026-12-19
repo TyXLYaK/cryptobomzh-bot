@@ -751,6 +751,7 @@ export interface ChatMessage {
   isSelf?: boolean;
   isOnline?: boolean;
   messageFrameId?: string;
+  nameStyleId?: string;
 }
 
 export interface AchievementDef {
@@ -888,7 +889,10 @@ export interface GameState {
   equippedCosmeticId: string;
   unlockedMessageFrames: string[];
   equippedMessageFrameId: string;
+  unlockedNameStyles?: string[];
+  equippedNameStyleId?: string;
   unlockedAvatars: string[];
+  unlockedStickerPacks?: string[];
   syndicateId: string;
   customSyndicate: CustomSyndicate | null;
   clanCooldownUntilMs: number;

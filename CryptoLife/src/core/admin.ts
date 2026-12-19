@@ -1,11 +1,15 @@
 import { AVATARS, CARS, CLOTHES, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, STARTING_BALANCE, UPGRADES } from '../data/gameData';
 import type { CoinId } from '../types/game';
 import { PREMIUM_AVATARS } from './donate';
+import { ALL_STICKER_PACK_IDS } from './stickers';
+import { ALL_NAME_STYLE_IDS, DEFAULT_NAME_STYLE_ID } from './nameStyles';
 
 export const ADMIN_PREMIUM_AVATAR_IDS = PREMIUM_AVATARS.map((a) => a.id);
 export const ADMIN_ALL_AVATAR_IDS = [...AVATARS, ...ADMIN_PREMIUM_AVATAR_IDS];
 export const ADMIN_ALL_COSMETIC_IDS = COSMETICS.map((c) => c.id);
 export const ADMIN_ALL_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.map((m) => m.id);
+export const ADMIN_ALL_NAME_STYLE_IDS = [...ALL_NAME_STYLE_IDS];
+export const ADMIN_ALL_STICKER_PACK_IDS = [...ALL_STICKER_PACK_IDS];
 export const ADMIN_ALL_UPGRADE_IDS = UPGRADES.map((u) => u.id);
 export const ADMIN_ALL_HOUSING_IDS = HOUSING.map((h) => h.id);
 export const ADMIN_ALL_CAR_IDS = CARS.map((c) => c.id);
@@ -24,11 +28,15 @@ export interface AdminGrantPayload {
   grantAllAvatars?: boolean;
   grantAllCosmetics?: boolean;
   grantAllMessageFrames?: boolean;
+  grantAllNameStyles?: boolean;
+  grantAllStickerPacks?: boolean;
   grantAllUpgrades?: boolean;
   grantAllBoostsDays?: number;
   avatarId?: string;
   cosmeticId?: string;
   messageFrameId?: string;
+  nameStyleId?: string;
+  stickerPackId?: string;
   addBalance?: number;
   setBalance?: number;
   housingId?: string;
@@ -147,7 +155,10 @@ export function applyAdminGrantToSnapshot(
         equippedCosmeticId: 'cos_default',
         unlockedMessageFrames: ['msg_default'],
         equippedMessageFrameId: 'msg_default',
+        unlockedNameStyles: [DEFAULT_NAME_STYLE_ID],
+        equippedNameStyleId: DEFAULT_NAME_STYLE_ID,
         unlockedAvatars: [],
+        unlockedStickerPacks: ['pack_crypto_starter', 'pack_funny_emotions'],
         syndicateId: '',
         customSyndicate: null,
         clanCooldownUntilMs: 0,
@@ -258,9 +269,54 @@ export function applyAdminGrantToSnapshot(
     changed = true;
   }
 
+  const unlockedStickerPacks = new Set<string>(
+    Array.isArray(base.unlockedStickerPacks)
+      ? base.unlockedStickerPacks.filter((x): x is string => typeof x === 'string')
+      : ['pack_crypto_starter']
+  );
+  unlockedStickerPacks.add('pack_crypto_starter');
+
+  if (payload.grantAllStickerPacks) {
+    for (const id of ADMIN_ALL_STICKER_PACK_IDS) unlockedStickerPacks.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.stickerPackId === 'string' && payload.stickerPackId.trim()) {
+    const cleanPack = payload.stickerPackId.trim();
+    if (!ADMIN_ALL_STICKER_PACK_IDS.includes(cleanPack)) {
+      return { ok: false, error: 'invalid_sticker_pack' };
+    }
+    unlockedStickerPacks.add(cleanPack);
+    changed = true;
+  }
+
+  const unlockedNameStyles = new Set<string>(
+    Array.isArray(base.unlockedNameStyles)
+      ? base.unlockedNameStyles.filter((x): x is string => typeof x === 'string')
+      : [DEFAULT_NAME_STYLE_ID]
+  );
+  unlockedNameStyles.add(DEFAULT_NAME_STYLE_ID);
+
+  if (payload.grantAllNameStyles) {
+    for (const id of ADMIN_ALL_NAME_STYLE_IDS) unlockedNameStyles.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.nameStyleId === 'string' && payload.nameStyleId.trim()) {
+    const cleanStyle = payload.nameStyleId.trim();
+    if (!ADMIN_ALL_NAME_STYLE_IDS.includes(cleanStyle)) {
+      return { ok: false, error: 'invalid_name_style' };
+    }
+    unlockedNameStyles.add(cleanStyle);
+    base.equippedNameStyleId = cleanStyle;
+    changed = true;
+  }
+
   base.unlockedAvatars = Array.from(unlockedAvatars);
   base.unlockedCosmetics = Array.from(unlockedCosmetics);
   base.unlockedMessageFrames = Array.from(unlockedMessageFrames);
+  base.unlockedNameStyles = Array.from(unlockedNameStyles);
+  base.unlockedStickerPacks = Array.from(unlockedStickerPacks);
 
   if (payload.grantAllUpgrades) {
     const curUpgrades =

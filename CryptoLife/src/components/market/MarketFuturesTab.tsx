@@ -241,7 +241,11 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
       {activePos ? (
         <div
           data-tour="market-futures-cta"
-          className="rounded-xl bg-[#070a12] border border-indigo-500/40 px-2.5 py-2 space-y-2"
+          className={`rounded-xl border px-2.5 py-2 space-y-2 transition-colors ${
+            activePosRoe <= -65
+              ? 'bg-rose-950/25 border-rose-500/80 liq-danger-pulse'
+              : 'bg-[#070a12] border-indigo-500/40'
+          }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -254,6 +258,11 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                 <span>
                   {activePos.side === 'long' ? 'LONG' : 'SHORT'} {activePos.coinId} x{activePos.leverage}
                 </span>
+                {activePosRoe <= -65 && (
+                  <span className="px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-400/60 text-[9px] font-black text-rose-200 uppercase tracking-wide shrink-0">
+                    {state.lang === 'en' ? 'LIQ RISK' : 'РИСК ЛИКВ.'}
+                  </span>
+                )}
               </div>
               <div className="text-[10px] text-slate-400 font-mono-num truncate">
                 ${activePos.margin} | @{formatUsdUnit(activePos.entryPrice)}

@@ -337,6 +337,174 @@ button:active:not(:disabled),
   animation: skeletonShimmer 1.35s ease-in-out infinite;
 }
 
+/* Tactile living diorama & UI polish (compositor-only, zero layout cost) */
+@keyframes heroBreathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(0, -1.6px, 0) scaleY(1.012);
+  }
+}
+
+.hero-breathe {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: heroBreathe 3.4s ease-in-out infinite;
+}
+
+.cat-breathe {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: heroBreathe 2.9s ease-in-out 0.65s infinite;
+}
+
+@keyframes rainDrift {
+  0% {
+    transform: translate3d(0, -26px, 0);
+  }
+  100% {
+    transform: translate3d(-11px, 26px, 0);
+  }
+}
+
+.rain-drift {
+  animation: rainDrift 0.9s linear infinite;
+}
+
+@keyframes ctaSheen {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  38%,
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.cta-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.28),
+    transparent
+  );
+  animation: ctaSheen 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes toastCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.toast-countdown {
+  transform-origin: left center;
+  animation: toastCountdown 6.8s linear forwards;
+}
+
+.card-hover-lift {
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+@keyframes liqDangerPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.32), inset 0 0 12px rgba(244, 63, 94, 0.12);
+  }
+  50% {
+    box-shadow: 0 0 18px 2px rgba(244, 63, 94, 0.48), inset 0 0 18px rgba(244, 63, 94, 0.22);
+  }
+}
+
+.liq-danger-pulse {
+  animation: liqDangerPulse 1.35s ease-in-out infinite;
+}
+
+@keyframes nameShimmerFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 220% 50%;
+  }
+}
+
+.name-shimmer {
+  display: inline-block;
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: nameShimmerFlow 3.4s linear infinite;
+}
+
+.name-shimmer-gold {
+  background-image: linear-gradient(90deg, #f59e0b 0%, #fef08a 30%, #fbbf24 55%, #fffbeb 75%, #f59e0b 100%);
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.35));
+}
+
+.name-shimmer-magma {
+  background-image: linear-gradient(90deg, #f43f5e 0%, #fb923c 35%, #fde047 55%, #f97316 80%, #f43f5e 100%);
+  filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.38));
+}
+
+.name-shimmer-diamond {
+  background-image: linear-gradient(90deg, #38bdf8 0%, #e0f2fe 35%, #67e8f9 58%, #ffffff 78%, #38bdf8 100%);
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.38));
+}
+
+.name-shimmer-cyber {
+  background-image: linear-gradient(90deg, #22d3ee 0%, #a855f7 35%, #ec4899 65%, #38bdf8 100%);
+  filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.38));
+}
+
+.name-shimmer-prism {
+  background-image: linear-gradient(90deg, #fb7185 0%, #facc15 22%, #34d399 45%, #38bdf8 68%, #c084fc 88%, #fb7185 100%);
+  filter: drop-shadow(0 0 6px rgba(129, 140, 248, 0.35));
+}
+
+.name-shimmer-satoshi {
+  background-image: linear-gradient(90deg, #34d399 0%, #fde047 30%, #ffffff 50%, #38bdf8 72%, #34d399 100%);
+  filter: drop-shadow(0 0 7px rgba(250, 204, 21, 0.42));
+}
+
+@media (hover: hover) {
+  .card-hover-lift:hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* Android / mobile touch GPU optimization: skip expensive multi-pass backdrop blur over scrolling layers */
+@media (hover: none) and (pointer: coarse) {
+  [class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible {
+  outline: 2px solid rgba(52, 211, 153, 0.65);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .screen-enter,
   .tour-pulse,
@@ -349,8 +517,18 @@ button:active:not(:disabled),
   .sheet-enter,
   .toast-enter,
   .celebration-spark,
-  .skeleton-shimmer {
+  .skeleton-shimmer,
+  .hero-breathe,
+  .cat-breathe,
+  .rain-drift,
+  .toast-countdown,
+  .liq-danger-pulse,
+  .name-shimmer {
     animation: none !important;
+  }
+  .cta-sheen::after {
+    animation: none !important;
+    display: none;
   }
 }
 
@@ -365,9 +543,20 @@ html[data-reduce-motion='1'] .loading-bar-glide,
 html[data-reduce-motion='1'] .sheet-enter,
 html[data-reduce-motion='1'] .toast-enter,
 html[data-reduce-motion='1'] .celebration-spark,
-html[data-reduce-motion='1'] .skeleton-shimmer {
+html[data-reduce-motion='1'] .skeleton-shimmer,
+html[data-reduce-motion='1'] .hero-breathe,
+html[data-reduce-motion='1'] .cat-breathe,
+html[data-reduce-motion='1'] .rain-drift,
+html[data-reduce-motion='1'] .toast-countdown,
+html[data-reduce-motion='1'] .liq-danger-pulse,
+html[data-reduce-motion='1'] .name-shimmer {
   animation: none !important;
   transition-duration: 0.01ms !important;
+}
+
+html[data-reduce-motion='1'] .cta-sheen::after {
+  animation: none !important;
+  display: none;
 }
 
 .custom-scroll::-webkit-scrollbar {

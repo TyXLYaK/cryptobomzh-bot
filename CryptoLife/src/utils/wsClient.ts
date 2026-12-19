@@ -11,6 +11,7 @@ export interface WsChatPayload {
   tag?: string;
   text: string;
   messageFrameId: string;
+  nameStyleId?: string;
   createdAt: string;
   isOnline?: boolean;
 }

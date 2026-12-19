@@ -125,6 +125,8 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
     `av=${sortStrList(s.unlockedAvatars)}`,
     `cos=${sortStrList(s.unlockedCosmetics)}`,
     `mf=${sortStrList(s.unlockedMessageFrames)}`,
+    `ns=${sortStrList(s.unlockedNameStyles || ['name_default'])}`,
+    `sp=${sortStrList(s.unlockedStickerPacks || ['pack_crypto_starter'])}`,
     `ar=${Math.floor(Number(s.adminRevision) || 0)}`,
     `sb=${Math.floor(Number(s.seasonBonusPoints) || 0)}`,
     `st=${Math.floor(Number(donateObj.totalStarsSpent) || 0)}`,
@@ -583,9 +585,25 @@ export function hydrateState(
       typeof parsed.state.equippedMessageFrameId === 'string' && parsed.state.equippedMessageFrameId.trim()
         ? parsed.state.equippedMessageFrameId.trim()
         : 'msg_default',
+    unlockedNameStyles: (() => {
+      const list = Array.isArray(parsed.state.unlockedNameStyles)
+        ? parsed.state.unlockedNameStyles.filter((x): x is string => typeof x === 'string')
+        : [];
+      return Array.from(new Set(['name_default', ...list]));
+    })(),
+    equippedNameStyleId:
+      typeof parsed.state.equippedNameStyleId === 'string' && parsed.state.equippedNameStyleId.trim()
+        ? parsed.state.equippedNameStyleId.trim()
+        : 'name_default',
     unlockedAvatars: Array.isArray(parsed.state.unlockedAvatars)
       ? parsed.state.unlockedAvatars.filter((x): x is string => typeof x === 'string')
       : [],
+    unlockedStickerPacks: (() => {
+      const list = Array.isArray(parsed.state.unlockedStickerPacks)
+        ? parsed.state.unlockedStickerPacks.filter((x): x is string => typeof x === 'string')
+        : [];
+      return Array.from(new Set(['pack_crypto_starter', 'pack_funny_emotions', ...list]));
+    })(),
     adminRevision: Math.max(0, Math.floor(Number(parsed.state.adminRevision) || 0)),
     saveSeq: Math.max(0, Math.floor(Number(parsed.state.saveSeq) || 0)),
     syndicateId:

@@ -1,16 +1,29 @@
 import React, { useState } from 'react';
 import { BookOpen, Home } from 'lucide-react';
+import { getHighestPrestigeTier } from '../core/prestige';
+import { PrestigeTierIcon } from './PrestigeTierIcon';
 import { CARS, CLOTHES, HOUSING } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
 import { getStatusModifiers } from '../utils/gameEngine';
 import { VehicleArtwork } from './VehicleArt';
 
+export type HomeMarketMood = 'bull' | 'bear' | 'neutral';
+
 interface HomeSceneProps {
   state: GameState;
   unseenStoryCount: number;
+  marketMood?: HomeMarketMood;
   onOpenStoryDiary: () => void;
   onOpenShopCategory: (category: 'housing' | 'cars' | 'clothes' | 'upgrades') => void;
+}
+
+function getDaylightPhase(): 'morning' | 'day' | 'sunset' | 'night' {
+  const hour = new Date().getHours();
+  if (hour >= 6 && hour < 11) return 'morning';
+  if (hour >= 11 && hour < 18) return 'day';
+  if (hour >= 18 && hour < 21) return 'sunset';
+  return 'night';
 }
 
 type HeroMood = 'distressed' | 'grinding' | 'hopeful' | 'confident' | 'thriving';
@@ -1033,11 +1046,13 @@ const VehicleGroup: React.FC<{
 const HomeSceneInner: React.FC<HomeSceneProps> = ({
   state,
   unseenStoryCount,
+  marketMood = 'neutral',
   onOpenStoryDiary,
   onOpenShopCategory,
 }) => {
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
   const en = state.lang === 'en';
+  const daylightPhase = getDaylightPhase();
 
   const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
   const currentHome = HOUSING[homeIdx] || HOUSING[0];
@@ -1058,11 +1073,31 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
   const moodDef = MOOD_LABELS[mood];
   const stageArt = getStageArt(currentHome.id);
   const isOnBox = currentHome.id === 'home_box';
+  const prestigeTier = getHighestPrestigeTier(state);
+
+  const atmosphereTint =
+    marketMood === 'bull'
+      ? 'bg-[radial-gradient(ellipse_at_78%_14%,rgba(52,211,153,0.22),rgba(251,191,36,0.12)_40%,transparent_72%)]'
+      : marketMood === 'bear'
+        ? 'bg-[radial-gradient(ellipse_at_24%_12%,rgba(56,189,248,0.18),rgba(244,63,94,0.12)_44%,rgba(2,6,23,0.34)_82%)]'
+        : daylightPhase === 'sunset'
+          ? 'bg-[radial-gradient(ellipse_at_78%_16%,rgba(251,146,60,0.24),rgba(192,132,252,0.10)_45%,transparent_74%)]'
+          : daylightPhase === 'night'
+            ? 'bg-[linear-gradient(180deg,rgba(15,23,42,0.42)_0%,rgba(2,6,23,0.16)_52%,rgba(2,6,23,0.32)_100%)]'
+            : daylightPhase === 'morning'
+              ? 'bg-[radial-gradient(ellipse_at_22%_18%,rgba(253,224,71,0.16),rgba(56,189,248,0.08)_46%,transparent_72%)]'
+              : '';
 
   return (
     <div
       data-tour="home-scene"
-      className="rounded-2xl overflow-hidden border border-slate-800/90 bg-[#0b101d] shadow-[0_14px_34px_rgba(0,0,0,0.55)] select-none"
+      className={`rounded-2xl overflow-hidden border bg-[#0b101d] select-none transition-colors ${
+        prestigeTier
+          ? 'border-amber-400/45 shadow-[0_14px_38px_rgba(245,158,11,0.12)]'
+          : mood === 'thriving'
+            ? 'border-emerald-400/35 shadow-[0_14px_36px_rgba(16,185,129,0.12)]'
+            : 'border-slate-800/90 shadow-[0_14px_34px_rgba(0,0,0,0.55)]'
+      }`}
     >
       {/* Top Bar ABOVE the art canvas — guarantees zero overflow/clipping on any phone */}
       <div className="px-3 py-2 bg-[#080c16] border-b border-slate-800/80 flex items-center justify-between gap-2">
@@ -1075,6 +1110,15 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
           <span className="text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
             {en ? currentHome.enName : currentHome.ruName}
           </span>
+          {prestigeTier && (
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-bold shrink-0 ${prestigeTier.accentClass}`}
+            >
+              <span className="text-slate-600 select-none" aria-hidden="true">|</span>
+              <PrestigeTierIcon tierId={prestigeTier.id} className="w-4 h-4 shrink-0" />
+              <span>{en ? prestigeTier.enTitle : prestigeTier.ruTitle}</span>
+            </span>
+          )}
         </button>
 
         <button
@@ -1106,24 +1150,63 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
 
         {/* Measured depth scrim so characters pop crisply over the warm backdrop */}
         <div
-          className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#05070e]/75 via-transparent to-[#05070e]/35"
+          className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#05070e]/78 via-transparent to-[#05070e]/35"
           aria-hidden="true"
         />
 
-        {/* Soft diagonal rain streaks only in the alley cardboard box */}
-        {isOnBox && (
+        {/* Dynamic market & time-of-day atmospheric lighting layer */}
+        {atmosphereTint && (
           <div
             aria-hidden="true"
-            className="absolute inset-0 pointer-events-none opacity-30 bg-[linear-gradient(112deg,transparent_46%,rgba(147,197,253,0.4)_50%,transparent_54%)] bg-[length:26px_26px]"
+            className={`absolute inset-0 pointer-events-none transition-opacity duration-700 ${atmosphereTint}`}
           />
         )}
 
-        {/* Quiet top-left mood caption — far away from Hero, Cat & Car */}
-        <div className="absolute top-2 left-2.5 z-10 pointer-events-none">
-          <div className="px-2.5 py-1 rounded-lg bg-[#070a12]/78 backdrop-blur-sm text-[11px] font-bold flex items-center gap-1.5">
-            <span>{moodDef.emoji}</span>
-            <span className={moodDef.textCls}>{en ? moodDef.en : moodDef.ru}</span>
+        {/* Night sky subtle starlight or bull market floating golden motes */}
+        {(daylightPhase === 'night' || marketMood === 'bull') && (
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 h-2/5 pointer-events-none overflow-hidden">
+            <span
+              className={`tour-pulse absolute top-[18%] left-[18%] w-1 h-1 rounded-full ${
+                marketMood === 'bull' ? 'bg-amber-300/75 shadow-[0_0_8px_rgba(251,191,36,0.8)]' : 'bg-sky-100/60'
+              }`}
+            />
+            <span
+              className={`tour-pulse absolute top-[12%] left-[54%] w-1.5 h-1.5 rounded-full ${
+                marketMood === 'bull' ? 'bg-emerald-300/75 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-white/55'
+              }`}
+              style={{ animationDelay: '0.45s' }}
+            />
+            <span
+              className={`tour-pulse absolute top-[24%] left-[82%] w-1 h-1 rounded-full ${
+                marketMood === 'bull' ? 'bg-amber-200/75 shadow-[0_0_8px_rgba(253,224,71,0.8)]' : 'bg-sky-200/60'
+              }`}
+              style={{ animationDelay: '0.9s' }}
+            />
           </div>
+        )}
+
+        {/* Animated diagonal rain streaks in alley cardboard box or bear market storm */}
+        {(isOnBox || marketMood === 'bear') && (
+          <div
+            aria-hidden="true"
+            className={`rain-drift absolute -inset-8 pointer-events-none ${
+              isOnBox ? 'opacity-28' : 'opacity-18'
+            } bg-[linear-gradient(112deg,transparent_47%,rgba(147,197,253,0.42)_50%,transparent_53%)] bg-[length:26px_26px]`}
+          />
+        )}
+
+        {/* Quiet top-left mood caption — clean translucent scrim, far from Hero, Cat & Car */}
+        <div className="absolute top-2 left-2.5 z-10 pointer-events-none flex items-center gap-1.5 max-w-[calc(100%-20px)]">
+          <div className="px-2.5 py-1 rounded-lg bg-[#070a12]/72 border border-white/[0.06] backdrop-blur-sm text-[11px] font-bold flex items-center gap-1.5 truncate">
+            <span>{moodDef.emoji}</span>
+            <span className={`${moodDef.textCls} truncate`}>{en ? moodDef.en : moodDef.ru}</span>
+          </div>
+          {prestigeTier && (
+            <div className="sm:hidden px-2 py-1 rounded-lg bg-[#070a12]/72 border border-amber-400/35 backdrop-blur-sm text-[10.5px] font-extrabold text-amber-300 flex items-center gap-1 shrink-0">
+              <PrestigeTierIcon tierId={prestigeTier.id} className="w-3.5 h-3.5 shrink-0" />
+              <span>{en ? prestigeTier.enTitle : prestigeTier.ruTitle}</span>
+            </div>
+          )}
         </div>
 
         {/* Unified 640x360 Cartoon Diorama SVG — guaranteed proportional scaling & grounded perspective */}
@@ -1175,19 +1258,23 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
             </radialGradient>
           </defs>
 
-          {/* Companion Cat Satoshi (Left Ground Plane) */}
-          <SatoshiCatGroup happy={homeIdx >= 1 || carIdx >= 1} x={108} y={330} />
+          {/* Companion Cat Satoshi (Left Ground Plane, living subtle idle) */}
+          <g className="cat-breathe">
+            <SatoshiCatGroup happy={homeIdx >= 1 || carIdx >= 1} x={108} y={330} />
+          </g>
 
-          {/* Main Cartoon Hero wearing equipped outfit (Center-Left Ground Plane) */}
-          <HeroCharacterGroup
-            clothingId={currentCloth.id}
-            mood={mood}
-            isOnBox={isOnBox}
-            hasCoffeeProp={hasCoffeeProp}
-            hasTerminalProp={hasTerminalProp}
-            hasBlueLightGlasses={hasBlueLightGlasses}
-            onClick={() => onOpenShopCategory('clothes')}
-          />
+          {/* Main Cartoon Hero wearing equipped outfit (Center-Left Ground Plane, living subtle idle) */}
+          <g className="hero-breathe">
+            <HeroCharacterGroup
+              clothingId={currentCloth.id}
+              mood={mood}
+              isOnBox={isOnBox}
+              hasCoffeeProp={hasCoffeeProp}
+              hasTerminalProp={hasTerminalProp}
+              hasBlueLightGlasses={hasBlueLightGlasses}
+              onClick={() => onOpenShopCategory('clothes')}
+            />
+          </g>
 
           {/* Parked Vehicle or Street Prop (Right Ground Plane) */}
           <VehicleGroup
@@ -1203,6 +1290,7 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
 
 export const HomeScene = React.memo(HomeSceneInner, (prev, next) => {
   if (prev.unseenStoryCount !== next.unseenStoryCount) return false;
+  if (prev.marketMood !== next.marketMood) return false;
   const a = prev.state;
   const b = next.state;
   if (a === b) return true;
@@ -1214,6 +1302,7 @@ export const HomeScene = React.memo(HomeSceneInner, (prev, next) => {
   ) {
     return false;
   }
+  if (getHighestPrestigeTier(a)?.id !== getHighestPrestigeTier(b)?.id) return false;
   const aCoffee = Boolean(a.upgrades.upg_coffee_press || a.upgrades.upg_thermal_mug);
   const bCoffee = Boolean(b.upgrades.upg_coffee_press || b.upgrades.upg_thermal_mug);
   if (aCoffee !== bCoffee) return false;

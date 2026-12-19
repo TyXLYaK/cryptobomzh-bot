@@ -15,6 +15,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
+import { getNameStyleClass } from '../core/nameStyles';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api/socialApi';
 import {
@@ -234,7 +235,9 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-base font-extrabold text-white truncate">{profile.nick}</span>
+                    <span className={`text-base font-extrabold truncate ${getNameStyleClass(profile.nameStyleId)}`}>
+                      {profile.nick}
+                    </span>
                     {profile.tag && (
                       <span className={`text-xs font-extrabold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
                         [{profile.tag}]

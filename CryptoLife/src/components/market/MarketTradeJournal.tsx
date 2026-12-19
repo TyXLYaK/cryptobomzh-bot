@@ -250,12 +250,38 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
 
           <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scroll">
             {filteredHistory.length === 0 ? (
-              <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-xs text-slate-400 text-center">
-                {tradeHistory.length === 0
-                  ? t.emptyHistory
-                  : lang === 'en'
-                    ? 'No trades match this filter'
-                    : 'Нет сделок по этому фильтру'}
+              <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/75 px-3 py-4 flex flex-col items-center justify-center text-center gap-1.5">
+                <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-sky-300/80">
+                  <History className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold text-slate-200">
+                  {tradeHistory.length === 0
+                    ? lang === 'en'
+                      ? 'No trades recorded yet'
+                      : 'Журнал сделок пока пуст'
+                    : lang === 'en'
+                      ? 'No trades match this filter'
+                      : 'Нет сделок по выбранному фильтру'}
+                </div>
+                <div className="text-[11px] text-slate-400 max-w-[230px] leading-snug">
+                  {tradeHistory.length === 0
+                    ? t.emptyHistory
+                    : lang === 'en'
+                      ? 'Clear filters to view all recent orders.'
+                      : 'Сбрось фильтр, чтобы увидеть всю историю.'}
+                </div>
+                {tradeHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryCoinFilter('ALL');
+                      setHistoryKindFilter('all');
+                    }}
+                    className="mt-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-bold transition"
+                  >
+                    {lang === 'en' ? 'Reset filters' : 'Сбросить фильтр'}
+                  </button>
+                )}
               </div>
             ) : (
               filteredHistory.slice(0, 20).map((entry) => {

@@ -30,6 +30,7 @@ import {
   type SeasonTopRewardTier,
 } from '../data/gameData';
 import { hasSeasonPassPro } from '../core/donate';
+import { getNameStyleClass } from '../core/nameStyles';
 import type { Coin, GameState, SocialSubtab } from '../types/game';
 import {
   formatUsd,
@@ -85,6 +86,7 @@ type TopRow = {
   isPlayer: boolean;
   isOnline?: boolean;
   cosmeticId?: string;
+  nameStyleId?: string;
   roiPct?: number;
 };
 
@@ -211,6 +213,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
         netWorth: r.isPlayer ? playerNetWorth : undefined,
         isPlayer: r.isPlayer,
         cosmeticId: r.cosmeticId,
+        nameStyleId: r.isPlayer ? state.equippedNameStyleId : undefined,
         roiPct: r.roiPct,
       }));
   const idxInTopRows = topRows.findIndex((r) => r.isPlayer);
@@ -237,6 +240,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
           netWorth: r.isPlayer ? playerNetWorth : Math.max(100, Math.round(r.points + 100)),
           isPlayer: r.isPlayer,
           cosmeticId: r.cosmeticId,
+          nameStyleId: r.isPlayer ? state.equippedNameStyleId : undefined,
           roiPct: r.roiPct,
         }))
         .sort((a, b) => (b.netWorth ?? 0) - (a.netWorth ?? 0));
@@ -371,7 +375,11 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-xs font-bold text-white truncate leading-tight">
+              <span
+                className={`text-xs font-bold truncate leading-tight ${getNameStyleClass(
+                  hiddenSelf ? undefined : r.isPlayer ? state.equippedNameStyleId : r.nameStyleId
+                )}`}
+              >
                 {displayName}
               </span>
               {!hiddenSelf && r.tag && (
@@ -705,7 +713,11 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                           )}
                         </span>
                         <div className="w-full mt-2 min-w-0">
-                          <div className="text-[11px] font-bold text-white truncate">
+                          <div
+                            className={`text-[11px] font-bold truncate max-w-full ${getNameStyleClass(
+                              hiddenSelf ? undefined : r.isPlayer ? state.equippedNameStyleId : r.nameStyleId
+                            )}`}
+                          >
                             {hiddenSelf ? (isEn ? 'Hidden' : 'Скрыт') : r.nick}
                           </div>
                           <div className="text-[10px] font-mono-num text-slate-400 truncate h-3.5">
@@ -1994,6 +2006,7 @@ export const SocialPanel = React.memo(SocialPanelInner, (prev, next) => {
     a.unlockedCosmetics === b.unlockedCosmetics &&
     a.equippedCosmeticId === b.equippedCosmeticId &&
     a.equippedMessageFrameId === b.equippedMessageFrameId &&
+    a.equippedNameStyleId === b.equippedNameStyleId &&
     a.syndicateId === b.syndicateId &&
     a.customSyndicate === b.customSyndicate &&
     a.stats === b.stats &&

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   Check,
@@ -7,6 +7,7 @@ import {
   FileText,
   MessageSquare,
   RotateCcw,
+  Smile,
   Sparkles,
   UserCircle2,
 } from 'lucide-react';
@@ -23,6 +24,17 @@ import {
   type DonateSkuDef,
 } from '../core/donate';
 import { getSkuRubPrice, getSkuTgStarsPrice } from '../core/promosAndAds';
+import {
+  hasUnlockedStickerPack,
+  STICKER_PACK_MAP,
+  STICKER_PACKS,
+} from '../core/stickers';
+import {
+  DEFAULT_NAME_STYLE_ID,
+  getNameStyleClass,
+  getNameStyleDef,
+  hasCustomNameStyle,
+} from '../core/nameStyles';
 import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import { openExternalUrl } from '../utils/appUpdate';
 import type { PendingYooKassaPayment } from '../hooks/useBillingActions';
@@ -35,6 +47,7 @@ import {
   hasClan,
 } from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
+import { ChatStickerArt } from './ChatStickerArt';
 import { getDonateBoostChips } from '../utils/statChips';
 import { EnergyIcon, StarHudIcon } from './HudIcons';
 import { getClockMs, useClockMs } from '../utils/clockStore';
@@ -68,7 +81,9 @@ interface DonatePanelProps {
   onBuySku: (sku: DonateSkuDef) => void;
   onEquipCosmetic: (cosmeticId: string) => void;
   onEquipMessageFrame: (frameId: string) => void;
+  onEquipNameStyle?: (styleId: string) => void;
   onEquipAvatar: (avatarId: string) => void;
+  openSectionReq?: { tab: DonateTab; framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers'; seq: number } | null;
 }
 
 type AvatarFilter = 'all' | 'portraits' | 'emblems' | 'legendary';
@@ -115,17 +130,28 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   onBuySku,
   onEquipCosmetic,
   onEquipMessageFrame,
+  onEquipNameStyle,
   onEquipAvatar,
+  openSectionReq = null,
 }) => {
   const hasLiveTimer = hasAnyActiveDonateTimer(state, propNowMs ?? getClockMs());
   const clockNowMs = useClockMs(hasLiveTimer ? 1000 : 30_000, propNowMs === undefined);
   const nowMs = propNowMs ?? clockNowMs;
   const [tab, setTab] = useState<DonateTab>('boosts');
-  const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages'>('profile');
+  const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages' | 'names' | 'stickers'>('profile');
   const [avatarFilter, setAvatarFilter] = useState<AvatarFilter>('all');
   const [previewAvatarId, setPreviewAvatarId] = useState<string | null>(null);
   const [previewCosmeticId, setPreviewCosmeticId] = useState<string | null>(null);
   const [previewMessageFrameId, setPreviewMessageFrameId] = useState<string | null>(null);
+  const [previewNameStyleId, setPreviewNameStyleId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openSectionReq) return;
+    setTab(openSectionReq.tab);
+    if (openSectionReq.framesSubtab) {
+      setFramesSubtab(openSectionReq.framesSubtab);
+    }
+  }, [openSectionReq]);
 
   const isEn = state.lang === 'en';
   const isGooglePlay = storeChannel === 'google_play';
@@ -162,6 +188,18 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
     () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.messageFrameId)),
     []
   );
+  const nameStyleSkus = useMemo(
+    () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.nameStyleId)),
+    []
+  );
+  const stickerPackSkus = useMemo(
+    () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.stickerPackId)),
+    []
+  );
+  const freeStickerPacks = useMemo(
+    () => STICKER_PACKS.filter((p) => !p.donateOnly),
+    []
+  );
   const starterPackSku = useMemo(
     () => DONATE_CATALOG.find((item) => Boolean(item.starterBundle)) || null,
     []
@@ -191,8 +229,9 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
 
   const shownAvatar = previewAvatarId ?? state.avatar;
   const shownCosmetic = getCosmeticDef(previewCosmeticId ?? state.equippedCosmeticId);
+  const shownNameStyle = getNameStyleDef(previewNameStyleId ?? state.equippedNameStyleId);
   const previewAvatarDef = previewAvatarId ? getPremiumAvatar(previewAvatarId) : null;
-  const isTryingOn = Boolean(previewAvatarId || previewCosmeticId);
+  const isTryingOn = Boolean(previewAvatarId || previewCosmeticId || previewNameStyleId);
 
   const ownedAvatarCount = state.unlockedAvatars.length;
   const ownedStarFramesCount = profileFrameSkus.filter(
@@ -200,6 +239,13 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   ).length;
   const ownedMessageFramesCount = messageFrameSkus.filter(
     (sku) => sku.messageFrameId && state.unlockedMessageFrames.includes(sku.messageFrameId)
+  ).length;
+  const unlockedNameStyleList = state.unlockedNameStyles || [DEFAULT_NAME_STYLE_ID];
+  const ownedNameStylesCount = nameStyleSkus.filter(
+    (sku) => sku.nameStyleId && unlockedNameStyleList.includes(sku.nameStyleId)
+  ).length;
+  const ownedStickerPacksCount = stickerPackSkus.filter(
+    (sku) => sku.stickerPackId && hasUnlockedStickerPack(state.unlockedStickerPacks, sku.stickerPackId)
   ).length;
   const shownMessageFrame = getMessageFrameDef(previewMessageFrameId ?? state.equippedMessageFrameId);
   const defaultMsgFrame = MESSAGE_FRAMES[0];
@@ -222,7 +268,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
     },
     {
       id: 'cosmetics',
-      label: isEn ? 'Frames' : 'Рамки',
+      label: isEn ? 'Style' : 'Стиль',
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
   ];
@@ -251,7 +297,9 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1 min-w-0">
-            <span className="text-xs font-extrabold text-white truncate">{playerName}</span>
+            <span className={`text-xs font-extrabold truncate ${getNameStyleClass(shownNameStyle.id)}`}>
+              {playerName}
+            </span>
             {hasVipActive(state, nowMs) && (
               <span className="text-[11px] font-bold text-amber-300 shrink-0">★</span>
             )}
@@ -265,13 +313,17 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
             {isTryingOn ? (
               <span className="text-amber-300 font-semibold">
                 {isEn ? 'Try-on:' : 'Примерка:'}{' '}
-                {previewAvatarDef
+                {previewNameStyleId
                   ? isEn
-                    ? previewAvatarDef.enTitle
-                    : previewAvatarDef.ruTitle
-                  : isEn
-                    ? shownCosmetic.enTitle
-                    : shownCosmetic.ruTitle}
+                    ? shownNameStyle.enTitle
+                    : shownNameStyle.ruTitle
+                  : previewAvatarDef
+                    ? isEn
+                      ? previewAvatarDef.enTitle
+                      : previewAvatarDef.ruTitle
+                    : isEn
+                      ? shownCosmetic.enTitle
+                      : shownCosmetic.ruTitle}
               </span>
             ) : (
               <span>
@@ -288,6 +340,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
           onClick={() => {
             setPreviewAvatarId(null);
             setPreviewCosmeticId(null);
+            setPreviewNameStyleId(null);
           }}
           className="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition whitespace-nowrap"
         >
@@ -529,38 +582,87 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
         </div>
       )}
 
-      {/* TAB 2: EXCLUSIVE FRAMES (Profile & Chat Messages) */}
+      {/* TAB 2: EXCLUSIVE STYLE (Profile Frames, Chat Bubbles, Nicknames & Sticker Packs) */}
       {tab === 'cosmetics' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
             <button
               type="button"
               onClick={() => setFramesSubtab('profile')}
-              className={`min-h-[38px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[38px] px-1 rounded-lg text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
                 framesSubtab === 'profile'
                   ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {isEn ? 'Profile' : 'Профиль'} ({ownedStarFramesCount}/{profileFrameSkus.length})
-              </span>
+              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span>{isEn ? 'Frame' : 'Рамки'}</span>
             </button>
             <button
               type="button"
               onClick={() => setFramesSubtab('messages')}
-              className={`min-h-[38px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[38px] px-1 rounded-lg text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
                 framesSubtab === 'messages'
                   ? 'bg-indigo-500/20 border border-indigo-400/45 text-indigo-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {isEn ? 'Chat' : 'Чат'} ({ownedMessageFramesCount}/{messageFrameSkus.length})
-              </span>
+              <MessageSquare className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span>{isEn ? 'Chat' : 'Чат'}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setFramesSubtab('names')}
+              className={`min-h-[38px] px-1 rounded-lg text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
+                framesSubtab === 'names'
+                  ? 'bg-fuchsia-500/20 border border-fuchsia-400/45 text-fuchsia-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span className="text-[11px] leading-none">✨</span>
+              <span>{isEn ? 'Names' : 'Ники'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFramesSubtab('stickers')}
+              className={`min-h-[38px] px-1 rounded-lg text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
+                framesSubtab === 'stickers'
+                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Smile className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span>{isEn ? 'Stickers' : 'Стикеры'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
+            <span>
+              {framesSubtab === 'profile'
+                ? isEn
+                  ? 'Profile Frames'
+                  : 'Рамки профиля'
+                : framesSubtab === 'messages'
+                  ? isEn
+                    ? 'Chat Message Frames'
+                    : 'Рамки сообщений в чате'
+                  : framesSubtab === 'names'
+                    ? isEn
+                      ? 'Nickname Colors & Shimmers'
+                      : 'Цвета и переливы никнейма'
+                    : isEn
+                      ? 'Chat Sticker Packs'
+                      : 'Стикерпаки для чата'}
+            </span>
+            <span className="font-mono-num text-amber-300 font-bold">
+              {framesSubtab === 'profile'
+                ? `${ownedStarFramesCount}/${profileFrameSkus.length}`
+                : framesSubtab === 'messages'
+                  ? `${ownedMessageFramesCount}/${messageFrameSkus.length}`
+                  : framesSubtab === 'names'
+                    ? `${ownedNameStylesCount}/${nameStyleSkus.length}`
+                    : `${ownedStickerPacksCount}/${stickerPackSkus.length}`}
+            </span>
           </div>
 
           {framesSubtab === 'profile' ? (
@@ -664,7 +766,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
               })}
               </div>
             </>
-          ) : (
+          ) : framesSubtab === 'messages' ? (
             <>
               {/* Compact Live Chat Bubble Preview */}
               <div className={`rounded-xl border px-2.5 py-2 text-xs ${shownMessageFrame.selfBubbleClass}`}>
@@ -807,6 +909,204 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                 })}
               </div>
             </>
+          ) : framesSubtab === 'names' ? (
+            <>
+              {renderTryOnPanel()}
+
+              {hasCustomNameStyle(state.equippedNameStyleId) && onEquipNameStyle && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2">
+                  <span className="text-xs font-bold text-white">
+                    ⚪ {isEn ? 'Classic White' : 'Классический белый'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewNameStyleId(null);
+                      onEquipNameStyle(DEFAULT_NAME_STYLE_ID);
+                    }}
+                    className="min-h-[32px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition whitespace-nowrap"
+                  >
+                    {isEn ? 'Reset' : 'Сбросить'}
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                {nameStyleSkus.map((sku) => {
+                  const styleId = sku.nameStyleId!;
+                  const styleDef = getNameStyleDef(styleId);
+                  const owned = unlockedNameStyleList.includes(styleId);
+                  const equipped = state.equippedNameStyleId === styleId;
+                  const previewing = previewNameStyleId === styleId;
+                  const busy = busySkuId === sku.id;
+
+                  return (
+                    <div
+                      key={sku.id}
+                      className={`rounded-xl bg-[#070a12] border p-2.5 flex flex-col justify-between gap-2 transition ${
+                        equipped
+                          ? 'border-emerald-400/50'
+                          : previewing
+                            ? 'border-fuchsia-400/65'
+                            : 'border-slate-800/90'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewNameStyleId((cur) => (cur === styleId ? null : styleId))
+                        }
+                        className="w-full flex-1 flex flex-col justify-between text-left gap-1.5 group"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className={`text-[10px] font-bold ${RARITY_COLOR[styleDef.rarity]}`}>
+                            {isEn ? styleDef.enTag : styleDef.ruTag}
+                          </span>
+                          <Eye className="w-3 h-3 text-slate-400 group-hover:text-white shrink-0" />
+                        </div>
+                        <div className="w-full rounded-lg bg-[#0c1120] border border-slate-800/90 px-2 py-2 text-center transition group-active:scale-[0.98]">
+                          <span className={`text-xs sm:text-[13px] font-extrabold truncate max-w-full ${styleDef.textClass}`}>
+                            {playerName}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-300 truncate">
+                          {styleDef.icon} {isEn ? styleDef.enTitle : styleDef.ruTitle}
+                        </div>
+                      </button>
+
+                      {owned ? (
+                        <button
+                          type="button"
+                          disabled={equipped || !onEquipNameStyle}
+                          onClick={() => {
+                            setPreviewNameStyleId(null);
+                            onEquipNameStyle?.(styleId);
+                          }}
+                          className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                            equipped
+                              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-800 hover:bg-slate-700 text-white'
+                          }`}
+                        >
+                          {equipped && <Check className="w-3.5 h-3.5" />}
+                          <span>
+                            {equipped
+                              ? isEn
+                                ? 'Active'
+                                : 'Активно'
+                              : isEn
+                                ? 'Equip'
+                                : 'Выбрать'}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onBuySku(sku)}
+                          className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5">
+              {/* Free Sticker Packs (icons only) */}
+              {freeStickerPacks.map((pack) => (
+                <div
+                  key={pack.id}
+                  className={`rounded-xl bg-[#070a12] border p-2.5 space-y-2 ${pack.borderClass}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5 min-w-0">
+                      <span>{pack.icon}</span>
+                      <span className="truncate">{isEn ? pack.enTitle : pack.ruTitle}</span>
+                    </div>
+                    <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-extrabold shrink-0 whitespace-nowrap flex items-center gap-1">
+                      <Check className="w-3 h-3" />
+                      <span>{isEn ? 'Free' : 'Открыт'}</span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {pack.stickers.map((stk) => {
+                      const label = isEn ? stk.enLabel : stk.ruLabel;
+                      return (
+                        <div
+                          key={stk.id}
+                          title={label}
+                          className="rounded-lg bg-[#0c1120] border border-slate-800/90 p-1.5 flex items-center justify-center"
+                        >
+                          <ChatStickerArt stickerId={stk.id} lang={state.lang} className="w-16 h-16" />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {/* Premium Sticker Packs (icons only) */}
+              {stickerPackSkus.map((sku) => {
+                const packId = sku.stickerPackId!;
+                const pack = STICKER_PACK_MAP[packId];
+                if (!pack) return null;
+                const owned = hasUnlockedStickerPack(state.unlockedStickerPacks, packId);
+                const busy = busySkuId === sku.id;
+
+                return (
+                  <div
+                    key={sku.id}
+                    className={`rounded-xl bg-[#070a12] border p-2.5 space-y-2 transition ${
+                      owned ? 'border-emerald-400/45' : pack.borderClass
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm leading-none shrink-0">{pack.icon}</span>
+                        <span className="text-xs font-extrabold text-white truncate">
+                          {isEn ? pack.enTitle : pack.ruTitle}
+                        </span>
+                      </div>
+
+                      {owned ? (
+                        <span className="min-h-[34px] px-2.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap">
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Owned' : 'Открыт'}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onBuySku(sku)}
+                          className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.98] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 shrink-0 whitespace-nowrap"
+                        >
+                          {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      {pack.stickers.map((stk) => {
+                        const label = isEn ? stk.enLabel : stk.ruLabel;
+                        return (
+                          <div
+                            key={stk.id}
+                            title={label}
+                            className="rounded-lg bg-[#0c1120] border border-slate-800/90 p-1.5 flex items-center justify-center"
+                          >
+                            <ChatStickerArt stickerId={stk.id} lang={state.lang} className="w-16 h-16" />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
@@ -1011,7 +1311,8 @@ export const DonatePanel = React.memo(DonatePanelInner, (prev, next) => {
     prev.pendingYookassaPayment !== next.pendingYookassaPayment ||
     prev.checkingPendingPayment !== next.checkingPendingPayment ||
     prev.sessionReady !== next.sessionReady ||
-    prev.communityUrl !== next.communityUrl
+    prev.communityUrl !== next.communityUrl ||
+    prev.openSectionReq !== next.openSectionReq
   ) {
     return false;
   }
@@ -1023,9 +1324,12 @@ export const DonatePanel = React.memo(DonatePanelInner, (prev, next) => {
     a.avatar !== b.avatar ||
     a.equippedCosmeticId !== b.equippedCosmeticId ||
     a.equippedMessageFrameId !== b.equippedMessageFrameId ||
+    a.equippedNameStyleId !== b.equippedNameStyleId ||
     a.unlockedAvatars !== b.unlockedAvatars ||
     a.unlockedCosmetics !== b.unlockedCosmetics ||
     a.unlockedMessageFrames !== b.unlockedMessageFrames ||
+    a.unlockedNameStyles !== b.unlockedNameStyles ||
+    a.unlockedStickerPacks !== b.unlockedStickerPacks ||
     a.customSyndicate !== b.customSyndicate ||
     a.syndicateId !== b.syndicateId
   ) {
