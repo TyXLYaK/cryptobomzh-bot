@@ -74,9 +74,9 @@ export const ClanResearchView: React.FC<ClanResearchViewProps> = ({
             <button
               type="button"
               onClick={onOpenResetConfirm}
-              className="h-7 px-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/35 text-rose-200 text-[11px] font-bold flex items-center gap-1 transition shrink-0"
+              className="min-h-[36px] px-3 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/35 text-rose-200 text-xs font-bold flex items-center gap-1.5 transition shrink-0"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3.5 h-3.5" />
               <span>{isEn ? 'Reset' : 'Сброс'}</span>
             </button>
           )}
@@ -168,12 +168,12 @@ export const ClanResearchView: React.FC<ClanResearchViewProps> = ({
               }`}
             >
               <span className="text-sm leading-none">{b.icon}</span>
-              <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
+              <span className="text-[10.5px] sm:text-[11px] font-bold leading-tight truncate max-w-full">
                 {isEn ? b.enTab : b.ruTab}
               </span>
               <span
-                className={`text-[9.5px] font-mono-num font-bold leading-none ${
-                  isMaxed ? 'text-emerald-300' : isSelected ? 'text-emerald-200' : 'text-slate-500'
+                className={`text-[11px] font-mono-num font-bold leading-none ${
+                  isMaxed ? 'text-emerald-300' : isSelected ? 'text-emerald-200' : 'text-slate-400'
                 }`}
               >
                 {count}/5

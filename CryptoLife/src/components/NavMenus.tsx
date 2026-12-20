@@ -186,10 +186,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
               <Award className="w-3.5 h-3.5 text-amber-300" />
             </div>
             <div className="text-left min-w-0">
-              <div className="text-[11.5px] font-extrabold leading-tight">
+              <div className="text-xs font-extrabold leading-tight">
                 {state.lang === 'en' ? 'Season Pass' : 'Сезонный пропуск'}
               </div>
-              <div className="text-[10px] font-mono-num text-amber-200/85 leading-tight flex items-center gap-1">
+              <div className="text-[11px] font-mono-num text-amber-200/85 leading-tight flex items-center gap-1">
                 <span>
                   {state.lang === 'en'
                     ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO' : 'Standard'}`
@@ -200,13 +200,13 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[10px] font-mono-num text-slate-400 hidden sm:inline">
+            <span className="text-[11px] font-mono-num text-slate-400 hidden sm:inline">
               {nextPassTier
                 ? `${seasonPoints.toLocaleString('en-US')}/${nextPassTier.points.toLocaleString('en-US')}`
                 : '30/30'}
             </span>
             {claimablePassCount > 0 ? (
-              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black font-mono-num flex items-center justify-center shadow-sm shadow-emerald-500/30 shrink-0">
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shadow-sm shadow-emerald-500/30 shrink-0">
                 {claimablePassCount}
               </span>
             ) : (
@@ -269,7 +269,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             {t.navFriends}
           </span>
           {incomingFriendsCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {incomingFriendsCount > 9 ? '9+' : incomingFriendsCount}
             </span>
           )}
@@ -290,7 +290,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             {t.navMinigames}
           </span>
           {waitingMinigamesCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {waitingMinigamesCount}
             </span>
           )}
@@ -310,7 +310,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             {t.tasksTab}
           </span>
           {readyTotalCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {readyTotalCount}
             </span>
           )}
@@ -331,7 +331,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             {t.navReferral}
           </span>
           {claimableReferralCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[9.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {claimableReferralCount}
             </span>
           )}
@@ -351,8 +351,8 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
             {t.navDonate}
           </span>
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-mono-num font-extrabold text-amber-200 leading-none whitespace-nowrap">
-            <StarHudIcon className="w-2.5 h-2.5 shrink-0" />
+          <span className="inline-flex items-center gap-0.5 text-[11px] font-mono-num font-extrabold text-amber-200 leading-none whitespace-nowrap">
+            <StarHudIcon className="w-3 h-3 shrink-0" />
             <span>{starsCount}</span>
           </span>
         </button>
@@ -361,7 +361,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   );
 
   const moreHeaderActions = (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-2">
       <button
         type="button"
         onClick={() => {
@@ -371,11 +371,11 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         }}
         title={t.portfolioBtn}
         aria-label={t.portfolioBtn}
-        className="relative h-8 px-2 rounded-xl border bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-emerald-300 flex items-center justify-center gap-1 transition active:scale-95"
+        className="relative min-h-[38px] px-2.5 rounded-xl border bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-emerald-300 flex items-center justify-center gap-1 transition active:scale-95"
       >
         <Wallet className="w-4 h-4 shrink-0" />
         {vaultBadgeCount > 0 && (
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold font-mono-num text-amber-300 leading-none">
+          <span className="inline-flex items-center gap-0.5 text-[11px] font-extrabold font-mono-num text-amber-300 leading-none">
             <EnergyIcon className="w-3 h-3 shrink-0" />
             <span>{vaultBadgeCount > 9 ? '9+' : vaultBadgeCount}</span>
           </span>
@@ -391,7 +391,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         }}
         title={state.lang === 'en' ? 'Settings' : 'Настройки'}
         aria-label={state.lang === 'en' ? 'Settings' : 'Настройки'}
-        className={`w-8 h-8 rounded-xl border flex items-center justify-center transition active:scale-95 ${
+        className={`w-[38px] h-[38px] rounded-xl border flex items-center justify-center transition active:scale-95 ${
           settingsOpen
             ? 'bg-slate-700/70 border-slate-500/70 text-white'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-slate-300'
@@ -410,7 +410,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         }}
         title={t.supportTab}
         aria-label={t.supportTab}
-        className={`w-8 h-8 rounded-xl border flex items-center justify-center transition active:scale-95 ${
+        className={`w-[38px] h-[38px] rounded-xl border flex items-center justify-center transition active:scale-95 ${
           supportOpen
             ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
             : 'bg-sky-500/10 hover:bg-sky-500/20 border-sky-500/35 text-sky-300'
@@ -579,7 +579,7 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
         <LayoutGrid className="w-4 h-4" />
         <span>{t.navMore}</span>
         {hasMoreAlert && (
-          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num flex items-center justify-center leading-none shrink-0">
+          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center leading-none shrink-0">
             {moreAlertCount > 9 ? '9+' : moreAlertCount}
           </span>
         )}
@@ -589,14 +589,15 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
         <div className="hidden lg:block absolute right-0 top-[calc(100%+8px)] w-[356px] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-2.5 shadow-2xl space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {moreHeaderActions}
               <button
                 type="button"
                 onClick={() => setMoreMenuOpen(false)}
-                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+                aria-label={state.lang === 'en' ? 'Close menu' : 'Закрыть меню'}
+                className="w-[38px] h-[38px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -688,7 +689,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                   type="button"
                   onClick={() => setMoreMenuOpen(false)}
                   aria-label={state.lang === 'en' ? 'Close menu' : 'Закрыть меню'}
-                  className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+                  className="w-[38px] h-[38px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -751,7 +752,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                     <span className="absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
                   )}
                   {item.icon}
-                  <span className="text-[10.5px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
+                  <span className="text-[11px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
                   {dotColor && <span className={`absolute top-1.5 right-3 w-2 h-2 rounded-full ${dotColor}`} />}
                 </button>
               </div>
@@ -776,11 +777,11 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
               <span className="absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
             )}
             <LayoutGrid className="w-4 h-4" />
-            <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">
+            <span className="text-[11px] font-bold leading-none truncate max-w-full px-0.5">
               {t.navMore}
             </span>
             {hasMoreAlert && (
-              <span className="absolute top-1 right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black font-mono-num flex items-center justify-center leading-none shadow-sm shadow-amber-500/40">
+              <span className="absolute top-1 right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none shadow-sm shadow-amber-500/40">
                 {moreAlertCount > 9 ? '9+' : moreAlertCount}
               </span>
             )}

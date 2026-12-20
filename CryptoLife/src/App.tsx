@@ -33,10 +33,7 @@ import {
   TUTORIAL_STEP_TARGETS,
   TUTORIAL_STEPS,
 } from './data/gameData';
-import {
-  LifestyleUpgradeOverlay,
-  type LifestyleUpgradeEvent,
-} from './components/LifestyleUpgradeOverlay';
+import type { LifestyleUpgradeEvent } from './components/LifestyleUpgradeOverlay';
 import type { TourContextId } from './data/tourData';
 import type {
   ChartStyle,
@@ -141,6 +138,9 @@ const PortfolioSidebar = lazyRetry(() =>
 );
 const AppModalsLayer = lazyRetry(() =>
   import('./components/AppModalsLayer').then((m) => ({ default: m.AppModalsLayer }))
+);
+const LifestyleUpgradeOverlay = lazyRetry(() =>
+  import('./components/LifestyleUpgradeOverlay').then((m) => ({ default: m.LifestyleUpgradeOverlay }))
 );
 
 export default function App() {
@@ -2554,11 +2554,17 @@ export default function App() {
           </Suspense>
         </LazyErrorBoundary>
       )}
-      <LifestyleUpgradeOverlay
-        event={lifestyleUpgradeEvent}
-        lang={state.lang}
-        onDismiss={() => setLifestyleUpgradeEvent(null)}
-      />
+      {lifestyleUpgradeEvent && (
+        <LazyErrorBoundary lang={state.lang} compact>
+          <Suspense fallback={null}>
+            <LifestyleUpgradeOverlay
+              event={lifestyleUpgradeEvent}
+              lang={state.lang}
+              onDismiss={() => setLifestyleUpgradeEvent(null)}
+            />
+          </Suspense>
+        </LazyErrorBoundary>
+      )}
     </div>
   );
 }

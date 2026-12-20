@@ -83,15 +83,15 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
               {/* Compact Trader Summary Strip */}
               {histStats.closedCount > 0 && (
                 <div className="space-y-1.5">
-                  <div className="grid grid-cols-4 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] border border-slate-800/80 py-2 text-center font-mono-num">
+                  <div className="grid grid-cols-4 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] border border-slate-800/80 py-2.5 text-center font-mono-num">
                     <div className="px-1">
-                      <div className="text-[10px] text-slate-400">{lang === 'en' ? 'Winrate' : 'Винрейт'}</div>
-                      <div className="text-xs font-extrabold text-emerald-300">{histStats.winRatePct}%</div>
+                      <div className="text-[11px] text-slate-400">{lang === 'en' ? 'Winrate' : 'Винрейт'}</div>
+                      <div className="text-xs sm:text-[13px] font-extrabold text-emerald-300 mt-0.5">{histStats.winRatePct}%</div>
                     </div>
                     <div className="px-1">
-                      <div className="text-[10px] text-slate-400">{lang === 'en' ? 'Net PnL' : 'Итог'}</div>
+                      <div className="text-[11px] text-slate-400">{lang === 'en' ? 'Net PnL' : 'Итог'}</div>
                       <div
-                        className={`text-xs font-extrabold ${
+                        className={`text-xs sm:text-[13px] font-extrabold mt-0.5 ${
                           histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                         }`}
                       >
@@ -100,16 +100,16 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                       </div>
                     </div>
                     <div className="px-1">
-                      <div className="text-[10px] text-slate-400">{lang === 'en' ? 'Best' : 'Лучшая'}</div>
-                      <div className="text-xs font-extrabold text-emerald-400">
+                      <div className="text-[11px] text-slate-400">{lang === 'en' ? 'Best' : 'Лучшая'}</div>
+                      <div className="text-xs sm:text-[13px] font-extrabold text-emerald-400 mt-0.5">
                         {histStats.bestTrade && (histStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
                         {formatUsd(histStats.bestTrade?.pnlUsd ?? 0, 0)}
                       </div>
                     </div>
                     <div className="px-1">
-                      <div className="text-[10px] text-slate-400">{lang === 'en' ? 'Avg' : 'Средн.'}</div>
+                      <div className="text-[11px] text-slate-400">{lang === 'en' ? 'Avg' : 'Средн.'}</div>
                       <div
-                        className={`text-xs font-extrabold ${
+                        className={`text-xs sm:text-[13px] font-extrabold mt-0.5 ${
                           histStats.avgPnl >= 0 ? 'text-sky-300' : 'text-rose-400'
                         }`}
                       >
@@ -157,7 +157,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                       </div>
 
                       {(allJournalStats.bestCoin || allJournalStats.worstCoin || allJournalStats.profitFactor > 0) && (
-                        <div className="pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5 text-[10px]">
+                        <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5 text-[11px]">
                           <div className="flex items-center gap-2 min-w-0 truncate">
                             {allJournalStats.bestCoin && (
                               <span className="text-emerald-400 font-semibold truncate">
@@ -190,8 +190,8 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
               )}
 
               {/* Filter Controls: Kind + Coin */}
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   {(
                     [
                       { id: 'all', label: lang === 'en' ? 'All' : 'Все' },
@@ -204,7 +204,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                       key={k.id}
                       type="button"
                       onClick={() => setHistoryKindFilter(k.id)}
-                      className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-bold shrink-0 transition whitespace-nowrap border ${
+                      className={`min-h-[36px] px-3 rounded-lg text-xs font-bold shrink-0 transition whitespace-nowrap border ${
                         historyKindFilter === k.id
                           ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
                           : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
@@ -216,11 +216,11 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                 </div>
 
                 {historyCoins.length > 1 && (
-                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     <button
                       type="button"
                       onClick={() => setHistoryCoinFilter('ALL')}
-                      className={`min-h-[26px] px-2 rounded-md text-[10px] font-mono-num font-bold shrink-0 transition border ${
+                      className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-mono-num font-bold shrink-0 transition border ${
                         historyCoinFilter === 'ALL'
                           ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                           : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
@@ -233,7 +233,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                         key={cid}
                         type="button"
                         onClick={() => setHistoryCoinFilter(cid)}
-                        className={`min-h-[26px] px-2 rounded-md text-[10px] font-mono-num font-bold shrink-0 transition border ${
+                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-mono-num font-bold shrink-0 transition border ${
                           historyCoinFilter === cid
                             ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                             : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
@@ -277,7 +277,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                       setHistoryCoinFilter('ALL');
                       setHistoryKindFilter('all');
                     }}
-                    className="mt-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-bold transition"
+                    className="mt-1 min-h-[36px] px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold transition"
                   >
                     {lang === 'en' ? 'Reset filters' : 'Сбросить фильтр'}
                   </button>
@@ -290,7 +290,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                 return (
                   <div
                     key={entry.id}
-                    className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+                    className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-mono-num"
                   >
                     <div className="min-w-0">
                       <div className="text-white font-bold truncate">
@@ -312,36 +312,39 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                         <span className="text-slate-400">{formatUsd(entry.qty * entry.price)}</span>
                       )}
                       {hasPnl && (
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => onShareTrade(entry, 'global')}
+                            aria-label={lang === 'en' ? 'Post to Global Chat' : 'Отправить в общий чат'}
                             title={lang === 'en' ? 'Post to Global Chat' : 'Отправить в общий чат'}
-                            className="w-7 h-7 rounded-lg border bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/40 text-sky-200 flex items-center justify-center transition"
+                            className="w-9 h-9 rounded-lg border bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/40 text-sky-200 flex items-center justify-center transition active:scale-95"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" />
+                            <MessageSquare className="w-4 h-4" />
                           </button>
                           {hasClan && (
                             <button
                               type="button"
                               onClick={() => onShareTrade(entry, 'clan')}
+                              aria-label={lang === 'en' ? 'Post to Clan Chat' : 'Отправить в чат клана'}
                               title={lang === 'en' ? 'Post to Clan Chat' : 'Отправить в чат клана'}
-                              className="w-7 h-7 rounded-lg border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 flex items-center justify-center transition"
+                              className="w-9 h-9 rounded-lg border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 flex items-center justify-center transition active:scale-95"
                             >
-                              <Shield className="w-3.5 h-3.5" />
+                              <Shield className="w-4 h-4" />
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => onShareTrade(entry, 'external')}
+                            aria-label={t.shareBtn}
                             title={t.shareBtn}
-                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                            className={`w-9 h-9 rounded-lg border flex items-center justify-center transition active:scale-95 ${
                               isProfit
                                 ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
                                 : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
                             }`}
                           >
-                            <Share2 className="w-3.5 h-3.5" />
+                            <Share2 className="w-4 h-4" />
                           </button>
                         </div>
                       )}

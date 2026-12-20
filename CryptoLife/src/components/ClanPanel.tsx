@@ -848,13 +848,13 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             className="w-full min-h-[38px] rounded-xl bg-[#070a12] border border-sky-400/60 px-3 text-xs text-white focus:outline-none"
                           />
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-mono-num text-slate-500">{mottoDraft.length}/120</span>
-                            <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-mono-num text-slate-400">{mottoDraft.length}/120</span>
+                            <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={savingMotto}
                                 onClick={() => setEditingMotto(false)}
-                                className="h-8 px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold"
+                                className="min-h-[38px] px-3 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold"
                               >
                                 {t.cancelBtn}
                               </button>
@@ -862,7 +862,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                                 type="button"
                                 disabled={savingMotto}
                                 onClick={handleSaveMotto}
-                                className="h-8 px-3 rounded-lg bg-sky-600/30 hover:bg-sky-600/40 border border-sky-400/50 text-sky-100 text-[11px] font-bold disabled:opacity-50"
+                                className="min-h-[38px] px-3.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/40 border border-sky-400/50 text-sky-100 text-xs font-bold disabled:opacity-50"
                               >
                                 {savingMotto ? '...' : isEn ? 'Save' : 'Сохранить'}
                               </button>
@@ -885,7 +885,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             <Megaphone className="w-3.5 h-3.5 text-amber-300" />
                             <span>{isEn ? 'Clan Announcement' : 'Объявление для клана'}</span>
                           </span>
-                          <span className="font-mono-num text-[10px] text-slate-500">
+                          <span className="font-mono-num text-[11px] text-slate-400">
                             {announcementDraft.length}/180
                           </span>
                         </div>
@@ -901,15 +901,15 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                           }
                           className="w-full min-h-[72px] rounded-xl bg-[#070a12] border border-amber-400/50 px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-300 resize-none"
                         />
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-2">
                           {currentAnnouncement && (
                             <button
                               type="button"
                               disabled={savingAnnouncement}
                               onClick={() => handleSaveAnnouncement(true)}
-                              className="h-8 px-2.5 rounded-lg bg-rose-950/50 hover:bg-rose-950/80 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                              className="min-h-[38px] px-3 rounded-lg bg-rose-950/50 hover:bg-rose-950/80 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1 disabled:opacity-50"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                               <span>{isEn ? 'Clear' : 'Удалить'}</span>
                             </button>
                           )}
@@ -917,7 +917,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             type="button"
                             disabled={savingAnnouncement}
                             onClick={() => setEditingAnnouncement(false)}
-                            className="h-8 px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold"
+                            className="min-h-[38px] px-3 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold"
                           >
                             {t.cancelBtn}
                           </button>
@@ -925,7 +925,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             type="button"
                             disabled={savingAnnouncement}
                             onClick={() => handleSaveAnnouncement(false)}
-                            className="h-8 px-3 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-[11px] font-bold disabled:opacity-50"
+                            className="min-h-[38px] px-3.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold disabled:opacity-50"
                           >
                             {savingAnnouncement ? '...' : isEn ? 'Post' : 'Опубликовать'}
                           </button>
@@ -945,14 +945,14 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                               {announcementBy ? ` | ${announcementBy}` : ''}
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
                             {isAnnouncementUnread && (
                               <button
                                 type="button"
                                 onClick={handleMarkAnnouncementRead}
-                                className="h-7 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-[10px] font-bold flex items-center gap-1 transition"
+                                className="min-h-[36px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-[11px] font-bold flex items-center gap-1 transition"
                               >
-                                <Check className="w-3 h-3" />
+                                <Check className="w-3.5 h-3.5" />
                                 <span>{isEn ? 'Read' : 'Прочитано'}</span>
                               </button>
                             )}
@@ -960,9 +960,9 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                               <button
                                 type="button"
                                 onClick={handleStartEditAnnouncement}
-                                className="h-7 px-2 rounded-lg text-amber-200/80 hover:text-amber-100 hover:bg-amber-500/15 text-[10px] font-bold flex items-center gap-1 transition"
+                                className="min-h-[36px] px-2.5 rounded-lg text-amber-200/85 hover:text-amber-100 hover:bg-amber-500/15 text-[11px] font-bold flex items-center gap-1 transition"
                               >
-                                <Pencil className="w-3 h-3" />
+                                <Pencil className="w-3.5 h-3.5" />
                                 <span>{isEn ? 'Edit' : 'Изм.'}</span>
                               </button>
                             )}
@@ -1019,7 +1019,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                             <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                             <span className="text-[11px] font-bold text-emerald-300">+{xpGain} XP</span>
                           </div>
-                          <span className="text-[10px] text-slate-400 shrink-0">$25 — $5,000</span>
+                          <span className="text-[11px] text-slate-400 shrink-0">$25 — $5,000</span>
                         </div>
 
                         <div className="flex items-center gap-3">
@@ -1147,7 +1147,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
 
                         {recruitExpanded && (
                           <div className="space-y-1">
-                            <div className="flex items-center justify-end text-[10px] font-mono-num text-slate-500">
+                            <div className="flex items-center justify-end text-[11px] font-mono-num text-slate-400">
                               {recruitTextDraft.length}/110
                             </div>
                             <textarea
@@ -1184,9 +1184,9 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                           <button
                             type="button"
                             onClick={handleStartEditRoles}
-                            className="h-7 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-bold flex items-center gap-1 transition"
+                            className="min-h-[36px] px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 transition"
                           >
-                            <Pencil className="w-2.5 h-2.5" />
+                            <Pencil className="w-3 h-3" />
                             <span>{isEn ? 'Customize' : 'Настроить'}</span>
                           </button>
                         )}

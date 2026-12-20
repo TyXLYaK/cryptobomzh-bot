@@ -851,7 +851,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               aria-expanded={isExpanded}
               aria-label={toggleLabel}
               title={toggleLabel}
-              className={`h-7 w-7 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
+              className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
                 !isExpanded && hasWarningState
                   ? 'bg-rose-500/15 border-rose-400/45 text-rose-300 hover:bg-rose-500/25'
                   : !isExpanded && hasCautionState
@@ -960,9 +960,9 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 onClick={onOpenDonate}
                 title={en ? 'Stars balance — open Premium Shop' : 'Баланс звёзд — в Премиум-магазин'}
                 aria-label={en ? `Stars balance ${starsBalance}, open Donate Shop` : `Баланс звёзд ${starsBalance}, открыть Донат-магазин`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-extrabold leading-tight font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
+                className="inline-flex items-center gap-1 min-h-[24px] px-2 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-extrabold leading-tight font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
               >
-                <StarHudIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                <StarHudIcon className="w-3 h-3 shrink-0" />
                 <span>{starsBalance}</span>
               </button>
               {state.rentDaysLeft <= 1 && (

@@ -79,15 +79,15 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
   return (
     <div className="space-y-3.5 pt-0.5">
       {/* Single-Surface 4-Metric Quota Bar */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800/70 text-center text-[11px] font-mono-num overflow-hidden">
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800/70 text-center text-xs font-mono-num overflow-hidden">
         <div className="px-2 py-2.5">
-          <div className="text-slate-400 text-[10px]">
+          <div className="text-slate-400 text-[11px]">
             {getClanRoleLabel('leader', roleLabels, state.lang)}
           </div>
           <div className="font-bold text-amber-300 mt-0.5">1/1</div>
         </div>
         <div className="px-2 py-2.5">
-          <div className="text-slate-400 text-[10px]">
+          <div className="text-slate-400 text-[11px]">
             {getClanRoleLabel('deputy', roleLabels, state.lang)}
           </div>
           <div className={`font-bold mt-0.5 ${deputyCount >= deputyLimit ? 'text-amber-300' : 'text-slate-200'}`}>
@@ -95,7 +95,7 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
           </div>
         </div>
         <div className="px-2 py-2.5">
-          <div className="text-slate-400 text-[10px]">
+          <div className="text-slate-400 text-[11px]">
             {getClanRoleLabel('officer', roleLabels, state.lang)}
           </div>
           <div className={`font-bold mt-0.5 ${officerCount >= officerLimit ? 'text-amber-300' : 'text-slate-200'}`}>
@@ -103,7 +103,7 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
           </div>
         </div>
         <div className="px-2 py-2.5">
-          <div className="text-slate-400 text-[10px]">{isEn ? 'Members' : 'Состав'}</div>
+          <div className="text-slate-400 text-[11px]">{isEn ? 'Members' : 'Состав'}</div>
           <div className="font-bold text-emerald-400 mt-0.5">
             {clanRoster.length}/{maxMembers}
           </div>
@@ -226,14 +226,14 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                       {m.dailyPnl >= 0 ? '+' : ''}
                       {formatUsd(m.dailyPnl, 0)}
                     </div>
-                    <div className="text-[10px] text-slate-500">PnL</div>
+                    <div className="text-[11px] text-slate-400">PnL</div>
                   </div>
                   {canInspect && <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />}
                 </div>
               </button>
 
               {(showRolePicker || showKickBtn || showTransferBtn) && (
-                <div className="px-3.5 py-2 bg-[#080c15] border-t border-slate-800/50 flex flex-wrap items-center justify-between gap-2">
+                <div className="px-3.5 py-2.5 bg-[#080c15] border-t border-slate-800/50 flex flex-wrap items-center justify-between gap-2">
                   {showRolePicker ? (
                     <select
                       disabled={isBusy}
@@ -246,7 +246,7 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                         await onSetClanMemberRole(m.id, nextRole);
                         setBusyMemberId(null);
                       }}
-                      className="min-h-[36px] max-w-[185px] sm:max-w-[215px] truncate rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 text-[11px] font-semibold text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
+                      className="min-h-[40px] max-w-[190px] sm:max-w-[220px] truncate rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 text-xs font-semibold text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
                     >
                       {assignableRoles.map((r) => {
                         const isDeputyFull =
@@ -277,13 +277,13 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                     <span />
                   )}
 
-                  <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                  <div className="flex items-center gap-2 ml-auto shrink-0">
                     {showTransferBtn && !confirmingKick && (
                       <button
                         type="button"
                         disabled={isBusy || transferring}
                         onClick={() => onOpenTransferConfirm({ id: m.id, nick: m.nick })}
-                        className="min-h-[36px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
+                        className="min-h-[40px] px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
                       >
                         <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                         <span>{isEn ? 'Leader' : 'Лидерство'}</span>
@@ -292,7 +292,7 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
 
                     {showKickBtn && (
                       confirmingKick ? (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -303,7 +303,7 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                               setBusyMemberId(null);
                               setKickConfirmId(null);
                             }}
-                            className="min-h-[36px] px-3 rounded-lg bg-rose-600/35 hover:bg-rose-600/50 border border-rose-400/60 text-rose-100 text-[11px] font-bold disabled:opacity-50"
+                            className="min-h-[40px] px-3.5 rounded-lg bg-rose-600/35 hover:bg-rose-600/50 border border-rose-400/60 text-rose-100 text-xs font-bold disabled:opacity-50"
                           >
                             {isEn ? 'Kick!' : 'Кик!'}
                           </button>
@@ -311,7 +311,8 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => setKickConfirmId(null)}
-                            className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold"
+                            aria-label={isEn ? 'Cancel kick' : 'Отменить кик'}
+                            className="min-h-[40px] min-w-[40px] px-3 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold"
                           >
                             ✕
                           </button>
@@ -321,7 +322,7 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => setKickConfirmId(m.id)}
-                          className="min-h-[36px] px-2.5 rounded-lg bg-rose-950/45 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
+                          className="min-h-[40px] px-3 rounded-lg bg-rose-950/45 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
                         >
                           <UserMinus className="w-3.5 h-3.5 shrink-0" />
                           <span>{isEn ? 'Kick' : 'Кик'}</span>

@@ -109,7 +109,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                 playSfx?.('click');
                 onChangeSpotOrderMode('market');
               }}
-              className={`h-7 px-2 rounded-md text-[11px] transition whitespace-nowrap ${
+              className={`min-h-[34px] px-2 rounded-md text-xs transition whitespace-nowrap ${
                 effectiveSpotMode === 'market'
                   ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -124,7 +124,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                 playSfx?.('click');
                 onChangeSpotOrderMode('limit');
               }}
-              className={`h-7 px-2 rounded-md text-[11px] font-mono-num transition whitespace-nowrap ${
+              className={`min-h-[34px] px-2 rounded-md text-xs font-mono-num transition whitespace-nowrap ${
                 effectiveSpotMode === 'limit'
                   ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -227,7 +227,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                   onChangeSpotQtyDraft(null);
                 }
               }}
-              className={`h-7 min-w-[34px] px-2.5 rounded-md text-[11px] font-extrabold font-mono-num flex items-center justify-center transition active:scale-95 ${
+              className={`min-h-[32px] min-w-[36px] px-2.5 rounded-md text-xs font-extrabold font-mono-num flex items-center justify-center transition active:scale-95 ${
                 spotInputUnit === 'usd'
                   ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_8px_rgba(125,211,252,0.14)]'
                   : 'text-slate-400 hover:text-slate-100'
@@ -247,7 +247,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                   onChangeSpotQtyDraft(null);
                 }
               }}
-              className={`h-7 min-w-[46px] px-2.5 rounded-md text-[11px] font-extrabold font-mono-num flex items-center justify-center transition active:scale-95 ${
+              className={`min-h-[32px] min-w-[46px] px-2.5 rounded-md text-xs font-extrabold font-mono-num flex items-center justify-center transition active:scale-95 ${
                 spotInputUnit === 'coin'
                   ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_8px_rgba(125,211,252,0.14)]'
                   : 'text-slate-400 hover:text-slate-100'
@@ -282,7 +282,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
           data-tour="market-limit-price"
           className="flex items-center gap-1 rounded-xl bg-[#070a12] border border-sky-500/30 px-2 py-1"
         >
-          <span className="text-[10px] font-bold text-sky-300 shrink-0">
+          <span className="text-[11px] font-bold text-sky-300 shrink-0">
             {en ? 'Target' : 'Цена'}
           </span>
           <input
@@ -291,7 +291,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
             step="any"
             value={limitPriceInput}
             onChange={(e) => onChangeLimitPriceInput(e.target.value)}
-            className="flex-1 min-w-0 h-7 bg-transparent px-1 text-xs font-bold text-sky-100 focus:outline-none font-mono-num"
+            className="flex-1 min-w-0 min-h-[34px] bg-transparent px-1 text-xs font-bold text-sky-100 focus:outline-none font-mono-num"
           />
           {[-0.05, -0.02, 0.02, 0.05].map((pct) => (
             <button
@@ -303,7 +303,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                 );
                 onChangeLimitPriceInput(String(val));
               }}
-              className="h-7 px-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 font-mono-num shrink-0"
+              className="min-h-[34px] px-2 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 font-mono-num shrink-0"
             >
               {pct > 0 ? `+${pct * 100}%` : `${pct * 100}%`}
             </button>
@@ -327,7 +327,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                 onChangeSpotPresetFrac(frac);
                 onChangeSpotQtyDraft(null);
               }}
-              className={`h-7 rounded-md text-[11px] font-mono-num transition active:scale-95 ${
+              className={`min-h-[36px] rounded-md text-xs font-mono-num transition active:scale-95 ${
                 isSelected
                   ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -420,7 +420,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
           )}
         </div>
         {effectiveSpotMode === 'market' && state.stats.tradesCount < 5 && (
-          <div className="px-0.5 text-[10px] text-slate-400/90 leading-snug">
+          <div className="px-0.5 text-[11px] text-slate-400/95 leading-snug">
             {en
               ? 'Tip: Entry price is slightly above market due to exchange fee & spread.'
               : 'Подсказка: цена входа чуть выше курса из-за комиссии биржи и спреда — это норма.'}
@@ -466,7 +466,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
               )}
             </span>
             {buySpotQty > 0 && spotCooldownLeftSec <= 0 && (
-              <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+              <span className="text-[11px] text-white/85 font-bold truncate max-w-full">
                 +{formatCoinQty(buySpotQty, activeCoin.id)} {activeCoin.name}
               </span>
             )}
@@ -504,7 +504,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
               )}
             </span>
             {sellSpotQty > 0 && spotCooldownLeftSec <= 0 && (
-              <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+              <span className="text-[11px] text-white/85 font-bold truncate max-w-full">
                 {formatCoinQty(sellSpotQty, activeCoin.id)} {activeCoin.name}
                 {spotSellEstPnl !== null
                   ? ` | ${spotSellEstPnl >= 0 ? '+' : ''}${formatUsd(
@@ -536,7 +536,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
           <div className="flex items-center justify-between text-[11px] font-bold text-sky-200">
             <span>
               {t.activeLimitsTitle}{' '}
-              <span className="text-[10px] text-slate-400 font-semibold">
+              <span className="text-[11px] text-slate-400 font-semibold">
                 ({en ? '24/7 offline' : 'работают 24/7'})
               </span>
             </span>
@@ -547,7 +547,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
           {state.spotLimitOrders.map((ord) => (
             <div
               key={ord.id}
-              className="rounded-lg bg-[#070a12] border border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num"
+              className="rounded-lg bg-[#070a12] border border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono-num"
             >
               <div className="min-w-0 truncate">
                 <span className={ord.side === 'buy' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
@@ -562,9 +562,9 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                 type="button"
                 onClick={() => onCancelLimitOrder(ord.id)}
                 aria-label={t.p2pCancel}
-                className="h-6 px-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1 shrink-0 text-[10px]"
+                className="min-h-[34px] px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 shrink-0 text-[11px] font-semibold transition active:scale-95"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
                 <span>{t.p2pCancel}</span>
               </button>
             </div>

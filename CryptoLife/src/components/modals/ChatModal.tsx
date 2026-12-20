@@ -963,28 +963,28 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   });
 
                 const avatarBadge = (
-                  <span className="relative w-5 h-5 shrink-0 block">
-                    <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center">
-                      <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
+                  <span className="relative w-9 h-9 shrink-0 block">
+                    <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700/80 overflow-hidden inline-flex items-center justify-center">
+                      <AvatarDisplay avatar={m.avatar} emojiClassName="text-lg" />
                     </span>
                     {m.isOnline && !(m.isSelf && state.profileHidden) && (
                       <span
                         title={isEn ? 'Online' : 'Онлайн'}
-                        className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-1 ring-[#070a12]"
+                        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#070a12]"
                       />
                     )}
                   </span>
                 );
 
                 const headerRow = (
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       {canInspect ? (
                         <button
                           type="button"
                           onClick={handleInspectSender}
                           aria-label={isEn ? `Open ${m.sender} profile` : `Открыть профиль ${m.sender}`}
-                          className="p-1 -m-1 rounded-md hover:bg-white/10 active:scale-95 transition shrink-0"
+                          className="p-0.5 -m-0.5 rounded-xl hover:bg-white/10 active:scale-95 transition shrink-0"
                         >
                           {avatarBadge}
                         </button>

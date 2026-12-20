@@ -318,7 +318,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             ...(typeof r.isOnline === 'boolean' ? { isOnline: r.isOnline } : {}),
           })
         }
-        className={`w-full text-left flex items-center justify-between gap-2.5 px-3 py-2.5 transition ${
+        className={`w-full min-h-[54px] text-left flex items-center justify-between gap-2.5 px-3 py-3 transition ${
           r.isPlayer
             ? 'bg-emerald-500/12 hover:bg-emerald-500/16'
             : 'hover:bg-slate-900/60 active:bg-slate-900/80'
@@ -360,13 +360,13 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 {displayName}
               </span>
               {!hiddenSelf && r.tag && (
-                <span className="text-[10px] text-sky-300/90 font-mono-num font-bold shrink-0">
+                <span className="text-[11px] text-sky-300/90 font-mono-num font-bold shrink-0">
                   [{r.tag}]
                 </span>
               )}
             </div>
             {hiddenSelf && (
-              <div className="inline-flex items-center gap-1 text-[10px] text-slate-400 mt-0.5">
+              <div className="inline-flex items-center gap-1 text-[11px] text-slate-400 mt-0.5">
                 <EyeOff className="w-3 h-3 shrink-0" />
                 <span>{isEn ? 'Hidden' : 'Скрыто'}</span>
               </div>
@@ -384,11 +384,11 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               <>
                 <div className="text-xs font-extrabold text-emerald-400 whitespace-nowrap">
                   {r.points.toLocaleString('en-US')}{' '}
-                  <span className="text-[10px] font-semibold text-emerald-300/75">pts</span>
+                  <span className="text-[11px] font-semibold text-emerald-300/80">pts</span>
                 </div>
                 {typeof r.roiPct === 'number' && r.roiPct !== 0 && (
                   <div
-                    className={`text-[10px] font-semibold whitespace-nowrap ${
+                    className={`text-[11px] font-semibold whitespace-nowrap ${
                       r.roiPct >= 0 ? 'text-sky-300/90' : 'text-rose-400'
                     }`}
                   >
@@ -408,7 +408,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
   const renderClanRow = (syn: ClanRankRow, rank: number) => (
     <div
       key={syn.id}
-      className={`flex items-center justify-between gap-2.5 px-3 py-2.5 ${
+      className={`flex items-center justify-between gap-2.5 px-3 py-3 ${
         syn.isPlayerSyndicate ? 'bg-sky-500/12' : ''
       }`}
     >
@@ -428,11 +428,11 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             <span className="text-xs font-bold text-white truncate leading-tight">
               {isEn ? syn.enName : syn.ruName}
             </span>
-            <span className="text-[10px] text-sky-300 font-mono-num font-bold shrink-0">
+            <span className="text-[11px] text-sky-300 font-mono-num font-bold shrink-0">
               [{syn.tag}]
             </span>
           </div>
-          <div className="text-[10px] font-mono-num text-slate-500 mt-0.5">
+          <div className="text-[11px] font-mono-num text-slate-400 mt-0.5">
             {syn.members} {isEn ? 'mbr' : 'уч.'}
             {syn.onlineCount > 0 ? ` | ${syn.onlineCount} online` : ''}
           </div>
@@ -442,7 +442,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
       <div className="text-right font-mono-num shrink-0">
         <div className="text-xs font-extrabold text-sky-300 whitespace-nowrap">
           {syn.totalPoints.toLocaleString('en-US')}{' '}
-          <span className="text-[10px] font-semibold text-sky-300/75">pts</span>
+          <span className="text-[11px] font-semibold text-sky-300/80">pts</span>
         </div>
       </div>
     </div>
@@ -559,7 +559,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 setTopBoardMode('players');
                 setShowFullPlayers(false);
               }}
-              className={`min-h-[34px] px-1.5 rounded-md text-[11px] flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[40px] px-1.5 rounded-md text-xs flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'players'
                   ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -568,7 +568,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               <Crown className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'players' ? 'text-amber-300' : ''}`} />
               <span>{isEn ? 'Season' : 'Сезон'}</span>
               {playerSeasonRank > 0 && (
-                <span className={`text-[10px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'players' ? 'bg-amber-400/20 text-amber-100' : 'bg-black/30 text-amber-200/80'}`}>
+                <span className={`text-[11px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'players' ? 'bg-amber-400/20 text-amber-100' : 'bg-black/30 text-amber-200/80'}`}>
                   #{playerSeasonRank}
                 </span>
               )}
@@ -580,7 +580,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 setTopBoardMode('all_time');
                 setShowFullPlayers(false);
               }}
-              className={`min-h-[34px] px-1.5 rounded-md text-[11px] flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[40px] px-1.5 rounded-md text-xs flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'all_time'
                   ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -589,7 +589,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               <Trophy className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'all_time' ? 'text-emerald-300' : ''}`} />
               <span>{isEn ? 'All-Time' : 'Общий'}</span>
               {playerAllTimeRank > 0 && (
-                <span className={`text-[10px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'all_time' ? 'bg-emerald-400/20 text-emerald-100' : 'bg-black/30 text-emerald-200/80'}`}>
+                <span className={`text-[11px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'all_time' ? 'bg-emerald-400/20 text-emerald-100' : 'bg-black/30 text-emerald-200/80'}`}>
                   #{playerAllTimeRank}
                 </span>
               )}
@@ -598,7 +598,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             <button
               type="button"
               onClick={() => setTopBoardMode('clans')}
-              className={`min-h-[34px] px-1.5 rounded-md text-[11px] flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[40px] px-1.5 rounded-md text-xs flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'clans'
                   ? 'bg-sky-500/20 text-sky-50 font-bold ring-1 ring-sky-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -607,7 +607,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               <Users className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'clans' ? 'text-sky-300' : ''}`} />
               <span>{isEn ? 'Clans' : 'Кланы'}</span>
               {playerClanSeasonRank > 0 && (
-                <span className={`text-[10px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'clans' ? 'bg-sky-400/20 text-sky-100' : 'bg-black/30 text-sky-200/80'}`}>
+                <span className={`text-[11px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'clans' ? 'bg-sky-400/20 text-sky-100' : 'bg-black/30 text-sky-200/80'}`}>
                   #{playerClanSeasonRank}
                 </span>
               )}
@@ -697,7 +697,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                           >
                             {hiddenSelf ? (isEn ? 'Hidden' : 'Скрыт') : r.nick}
                           </div>
-                          <div className="text-[10px] font-mono-num text-slate-400 truncate h-3.5">
+                          <div className="text-[11px] font-mono-num text-slate-400 truncate h-4">
                             {!hiddenSelf && r.tag ? `[${r.tag}]` : r.isPlayer ? (isEn ? 'You' : 'Вы') : '\u00A0'}
                           </div>
                         </div>
@@ -808,7 +808,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                               <div className="text-[11px] font-bold text-white truncate">
                                 {isEn ? syn.enName : syn.ruName}
                               </div>
-                              <div className="text-[10px] font-mono-num text-sky-300 truncate">
+                              <div className="text-[11px] font-mono-num text-sky-300 truncate">
                                 [{syn.tag}] | {syn.members} {isEn ? 'mbr' : 'уч.'}
                               </div>
                             </div>

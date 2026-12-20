@@ -59,7 +59,7 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={lang === 'en' ? 'Switch exchange section' : 'Переключить раздел биржи'}
-        className={`h-7 px-2.5 rounded-lg border text-[11px] font-extrabold leading-none inline-flex items-center gap-1 whitespace-nowrap transition active:scale-95 ${
+        className={`min-h-[36px] px-3 rounded-lg border text-xs font-extrabold leading-none inline-flex items-center gap-1.5 whitespace-nowrap transition active:scale-95 ${
           open
             ? 'bg-emerald-500/25 border-emerald-400/70 text-white shadow-sm shadow-emerald-500/20'
             : activeItem.key === 'copy'
@@ -71,7 +71,7 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
                   : 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100 hover:bg-emerald-500/22'
         }`}
       >
-        <span className="text-[11px] leading-none shrink-0">{activeItem.icon}</span>
+        <span className="text-xs leading-none shrink-0">{activeItem.icon}</span>
         <span>{activeItem.label}</span>
         {otherHasDot && (
           <span
@@ -115,7 +115,7 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
                     {m.label}
                   </div>
                   {m.subtitle && (
-                    <div className="text-[10px] text-slate-400 leading-tight truncate mt-0.5">
+                    <div className="text-[11px] text-slate-400 leading-tight truncate mt-0.5">
                       {m.subtitle}
                     </div>
                   )}

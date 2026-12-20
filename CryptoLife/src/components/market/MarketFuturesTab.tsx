@@ -97,7 +97,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             }}
             onBlur={() => setFutMarginDraft(null)}
             aria-label={t.marginLabel}
-            className="w-full h-8 rounded-lg bg-[#060911] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-slate-400 font-mono-num transition-colors"
+            className="w-full min-h-[38px] rounded-lg bg-[#060911] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-slate-400 font-mono-num transition-colors"
           />
         </div>
         <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[#070a12] ring-1 ring-slate-800/80 flex-1 min-w-0">
@@ -109,7 +109,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                 type="button"
                 disabled={maxFutMargin < preset}
                 onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
-                className={`h-7 rounded-md text-[11px] font-mono-num transition disabled:opacity-35 ${
+                className={`min-h-[34px] rounded-md text-xs font-mono-num transition disabled:opacity-35 ${
                   isSelected
                     ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -129,7 +129,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
               }
               onConfirmAllIn(() => setFutMargin(maxFutMargin));
             }}
-            className={`h-7 rounded-md text-[11px] font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
+            className={`min-h-[34px] rounded-md text-xs font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
               isAllInActive
                 ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
@@ -160,7 +160,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                       : `Ограничено до x${m.maxLeverage} из-за стресса/усталости`
                     : undefined
                 }
-                className={`h-7 rounded-md text-[11px] font-mono-num flex items-center justify-center gap-0.5 transition ${
+                className={`min-h-[36px] rounded-md text-xs font-mono-num flex items-center justify-center gap-0.5 transition ${
                   active
                     ? levAvailable
                       ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
@@ -182,7 +182,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             playSfx?.('toggle');
             setShowTpSl((v) => !v);
           }}
-          className={`h-8 px-2 rounded-lg text-[10.5px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
+          className={`min-h-[38px] px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
             showTpSl || tpInput || slInput
               ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_8px_rgba(125,211,252,0.14)]'
               : 'bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white'
@@ -205,14 +205,14 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
           }
           ariaLabel={state.lang === 'en' ? 'Futures info' : 'Подробнее о фьючерсах'}
           tone="amber"
-          buttonClassName="w-8 h-8 rounded-lg bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+          buttonClassName="w-[38px] h-[38px] rounded-lg bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
         />
       </div>
 
       {(showTpSl || Boolean(tpInput) || Boolean(slInput)) && (
-        <div className="grid grid-cols-2 gap-1" data-tour="market-futures-tpsl">
-          <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2 h-8">
-            <span className="text-[10px] font-bold text-emerald-400 shrink-0">TP%</span>
+        <div className="grid grid-cols-2 gap-1.5" data-tour="market-futures-tpsl">
+          <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2.5 min-h-[38px]">
+            <span className="text-[11px] font-bold text-emerald-400 shrink-0">TP%</span>
             <input
               type="number"
               min={5}
@@ -223,8 +223,8 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
               className="w-full bg-transparent text-xs font-bold text-emerald-300 focus:outline-none font-mono-num"
             />
           </div>
-          <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2 h-8">
-            <span className="text-[10px] font-bold text-rose-400 shrink-0">SL%</span>
+          <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2.5 min-h-[38px]">
+            <span className="text-[11px] font-bold text-rose-400 shrink-0">SL%</span>
             <input
               type="number"
               min={5}
@@ -259,12 +259,12 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                   {activePos.side === 'long' ? 'LONG' : 'SHORT'} {activePos.coinId} x{activePos.leverage}
                 </span>
                 {activePosRoe <= -65 && (
-                  <span className="px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-400/60 text-[9px] font-black text-rose-200 uppercase tracking-wide shrink-0">
+                  <span className="px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-400/60 text-[10.5px] font-black text-rose-200 uppercase tracking-wide shrink-0">
                     {state.lang === 'en' ? 'LIQ RISK' : 'РИСК ЛИКВ.'}
                   </span>
                 )}
               </div>
-              <div className="text-[10px] text-slate-400 font-mono-num truncate">
+              <div className="text-[11px] text-slate-400 font-mono-num truncate">
                 ${activePos.margin} | @{formatUsdUnit(activePos.entryPrice)}
                 {activePos.tpPct ? ` | TP +${activePos.tpPct}%` : ''}
                 {activePos.slPct !== null && activePos.slPct !== undefined
@@ -284,7 +284,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                   {activePosPnl >= 0 ? '+' : ''}
                   {formatUsd(activePosPnl)}
                 </div>
-                <div className="text-[10px]">
+                <div className="text-[11px]">
                   ({activePosRoe >= 0 ? '+' : ''}
                   {activePosRoe.toFixed(1)}%)
                 </div>
@@ -303,7 +303,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                           ? 'Lock SL in breakeven (+0.5% ROE net of fees)'
                           : 'Перенести SL в безубыток (+0.5% ROE)'
                       }
-                      className="h-8 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-extrabold whitespace-nowrap flex items-center gap-1"
+                      className="min-h-[36px] px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-extrabold whitespace-nowrap flex items-center gap-1"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                       <span>B/E</span>
@@ -322,13 +322,13 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                       setEditPosTpSlOpen((v) => !v);
                     }}
                     title={state.lang === 'en' ? 'Edit TP / SL' : 'Изменить TP / SL'}
-                    className={`h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
+                    className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
                       editPosTpSlOpen
                         ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 border-sky-300/75 text-slate-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_8px_rgba(125,211,252,0.14)]'
                         : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
                     }`}
                   >
-                    <SlidersHorizontal className="w-3 h-3" />
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
                     <span>TP/SL</span>
                   </button>
                 </>
@@ -336,7 +336,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
               <button
                 type="button"
                 onClick={onCloseFutures}
-                className="h-8 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold whitespace-nowrap"
+                className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold whitespace-nowrap"
               >
                 {state.lang === 'en' ? 'Close' : 'Закрыть'}
               </button>
@@ -345,8 +345,8 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
 
           {onUpdateFuturesTpSl && editPosTpSlOpen && (
             <div className="pt-1.5 border-t border-slate-800/80 grid grid-cols-12 gap-1.5 items-center">
-              <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 h-8">
-                <span className="text-[10px] font-bold text-emerald-400 shrink-0">TP%</span>
+              <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 min-h-[36px]">
+                <span className="text-[11px] font-bold text-emerald-400 shrink-0">TP%</span>
                 <input
                   type="number"
                   min={5}
@@ -357,8 +357,8 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                   className="w-full bg-transparent text-xs font-bold text-emerald-300 focus:outline-none font-mono-num"
                 />
               </div>
-              <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 h-8">
-                <span className="text-[10px] font-bold text-rose-400 shrink-0">SL%</span>
+              <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 min-h-[36px]">
+                <span className="text-[11px] font-bold text-rose-400 shrink-0">SL%</span>
                 <input
                   type="number"
                   min={5}

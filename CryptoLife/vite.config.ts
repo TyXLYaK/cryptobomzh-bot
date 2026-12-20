@@ -103,8 +103,28 @@ export default defineConfig(() => {
               },
               {
                 name: 'game-data',
-                test: /[\\/]src[\\/]data[\\/](gameData|stageArt|storyTriggers)\.ts$/,
+                test: /[\\/]src[\\/]data[\\/](gameData|stageArt|storyTriggers|catalogs[\\/][^\\/]+)\.ts$/,
                 priority: 28,
+              },
+              {
+                name: 'minigames-core',
+                test: /[\\/]src[\\/]core[\\/](race|mafia|battleship)\.ts$/,
+                priority: 26,
+              },
+              {
+                name: 'stickers-core',
+                test: /[\\/]src[\\/]core[\\/]stickers\.ts$/,
+                priority: 26,
+              },
+              {
+                name: 'admin-core',
+                test: /[\\/]src[\\/]core[\\/]admin\.ts$/,
+                priority: 26,
+              },
+              {
+                name: 'p2p-core',
+                test: /[\\/]src[\\/]core[\\/]p2pTrust\.ts$/,
+                priority: 26,
               },
               {
                 name: 'story-data',
@@ -132,6 +152,7 @@ export default defineConfig(() => {
       },
     },
     server: {
+      allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

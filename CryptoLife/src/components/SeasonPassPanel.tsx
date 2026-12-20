@@ -110,18 +110,18 @@ const RewardDetails: React.FC<RewardChipsProps> = memo(({ reward, cashStr, isPro
       )}
       {reward.boostId && reward.boostHours && (
         <div
-          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold font-mono-num ${
+          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-bold font-mono-num ${
             isProTrack
               ? 'bg-amber-400/15 border-amber-400/40 text-amber-200'
               : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
           }`}
         >
-          <Zap className="w-2.5 h-2.5 shrink-0" />
+          <Zap className="w-3 h-3 shrink-0" />
           <span>{getBoostLabel(reward.boostId, reward.boostHours, isEn)}</span>
         </div>
       )}
       {typeof reward.liquidationShields === 'number' && reward.liquidationShields > 0 && (
-        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold font-mono-num bg-cyan-500/15 border-cyan-400/40 text-cyan-200">
+        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-bold font-mono-num bg-cyan-500/15 border-cyan-400/40 text-cyan-200">
           <span>🛡️</span>
           <span>+{reward.liquidationShields} {isEn ? 'Shield' : 'Щит'}</span>
         </div>
@@ -190,7 +190,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
           {/* Row 0: Tier Milestones Header */}
           <div className="flex items-stretch gap-2">
             <div className="sticky left-0 z-20 transform-gpu w-[100px] sm:w-[108px] shrink-0 rounded-xl bg-[#0a0e18] border border-slate-800 px-2.5 py-2 flex flex-col justify-center">
-              <div className="text-[10px] uppercase tracking-wider font-extrabold text-slate-400">
+              <div className="text-[11px] uppercase tracking-wider font-extrabold text-slate-400">
                 {isEn ? 'Tiers' : 'Уровни'}
               </div>
               <div className="text-xs font-mono-num font-black text-white">
@@ -207,7 +207,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
                   ref={(el) => {
                     tierRefs.current[tr.tier] = el;
                   }}
-                  className={`w-[138px] sm:w-[148px] shrink-0 rounded-xl border px-2.5 py-2 flex items-center justify-between gap-1.5 ${
+                  className={`w-[146px] sm:w-[156px] shrink-0 rounded-xl border px-2.5 py-2 flex items-center justify-between gap-1.5 ${
                     unlocked
                       ? 'bg-emerald-950/35 border-emerald-500/45'
                       : isNext
@@ -220,7 +220,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
                       {isEn ? `Tier ${tr.tier}` : `Ур. ${tr.tier}`}
                     </div>
                     <div
-                      className={`text-[10px] font-mono-num font-bold ${
+                      className={`text-[11px] font-mono-num font-bold ${
                         unlocked ? 'text-emerald-300' : isNext ? 'text-amber-300' : 'text-slate-400'
                       }`}
                     >
@@ -259,7 +259,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
               return (
                 <div
                   key={`free-${tr.tier}`}
-                  className={`w-[138px] sm:w-[148px] shrink-0 rounded-xl border p-2.5 flex flex-col justify-between gap-2 min-h-[108px] ${
+                  className={`w-[146px] sm:w-[156px] shrink-0 rounded-xl border p-2.5 flex flex-col justify-between gap-2 min-h-[120px] ${
                     done
                       ? 'bg-[#091213] border-emerald-500/30'
                       : canClaim
@@ -276,20 +276,20 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
                   />
 
                   {done ? (
-                    <div className="h-7 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold flex items-center justify-center gap-1">
-                      <Check className="w-3 h-3 shrink-0" />
+                    <div className="min-h-[34px] px-2 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{isEn ? 'Claimed' : 'Получено'}</span>
                     </div>
                   ) : canClaim ? (
                     <button
                       type="button"
                       onClick={() => onClaimTier(tr.tier, 'free')}
-                      className="h-7 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black transition active:scale-95"
+                      className="min-h-[38px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition active:scale-95"
                     >
                       {isEn ? 'Claim' : 'Забрать'}
                     </button>
                   ) : (
-                    <div className="h-7 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-500 text-[10px] font-mono-num font-bold flex items-center justify-center gap-1">
+                    <div className="min-h-[34px] px-2 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-400 text-[11px] font-mono-num font-bold flex items-center justify-center gap-1">
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>{tr.pointsStr}</span>
                     </div>
@@ -317,7 +317,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
               return (
                 <div
                   key={`pro-${tr.tier}`}
-                  className={`w-[138px] sm:w-[148px] shrink-0 rounded-xl border p-2.5 flex flex-col justify-between gap-2 min-h-[108px] ${
+                  className={`w-[146px] sm:w-[156px] shrink-0 rounded-xl border p-2.5 flex flex-col justify-between gap-2 min-h-[120px] ${
                     done
                       ? 'bg-[#141008] border-amber-500/30'
                       : canClaim
@@ -336,15 +336,15 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
                   />
 
                   {done ? (
-                    <div className="h-7 rounded-lg bg-amber-400/12 border border-amber-400/30 text-amber-300 text-[10px] font-bold flex items-center justify-center gap-1">
-                      <Check className="w-3 h-3 shrink-0" />
+                    <div className="min-h-[34px] px-2 rounded-lg bg-amber-400/12 border border-amber-400/30 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{isEn ? 'Claimed' : 'Получено'}</span>
                     </div>
                   ) : canClaim ? (
                     <button
                       type="button"
                       onClick={() => onClaimTier(tr.tier, 'pro')}
-                      className="h-7 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black transition active:scale-95"
+                      className="min-h-[38px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition active:scale-95"
                     >
                       {isEn ? 'Claim' : 'Забрать'}
                     </button>
@@ -353,13 +353,13 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
                       type="button"
                       disabled={busy}
                       onClick={onBuyPro}
-                      className="h-7 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-black flex items-center justify-center gap-1 transition active:scale-95 disabled:opacity-60"
+                      className="min-h-[38px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95 disabled:opacity-60"
                     >
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>{isEn ? 'Unlock PRO' : 'Нужен PRO'}</span>
                     </button>
                   ) : (
-                    <div className="h-7 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-500 text-[10px] font-mono-num font-bold flex items-center justify-center gap-1">
+                    <div className="min-h-[34px] px-2 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-400 text-[11px] font-mono-num font-bold flex items-center justify-center gap-1">
                       <Lock className="w-3 h-3 shrink-0 text-amber-500/50" />
                       <span>{tr.pointsStr}</span>
                     </div>
@@ -589,9 +589,9 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/35 px-2.5 py-1.5 flex flex-col justify-between gap-0.5">
+            <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/35 px-2.5 py-2 flex flex-col justify-between gap-0.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 truncate">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300 truncate">
                   {isEn ? 'Standard' : 'Стандартный'}
                 </span>
               </div>
@@ -599,19 +599,19 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
                 <span className="text-xs sm:text-[13px] font-mono-num font-black text-white">
                   ${TOTAL_FREE_CASH_STR}
                 </span>
-                <span className="text-[10px] font-bold text-emerald-200/85 font-mono-num">
+                <span className="text-[11px] font-bold text-emerald-200/85 font-mono-num">
                   {isEn ? `+${TOTAL_FREE_BOOSTS} boosts` : `+${TOTAL_FREE_BOOSTS} буста`}
                 </span>
               </div>
             </div>
 
-            <div className="rounded-xl bg-amber-950/30 border border-amber-400/45 px-2.5 py-1.5 flex flex-col justify-between gap-0.5">
+            <div className="rounded-xl bg-amber-950/30 border border-amber-400/45 px-2.5 py-2 flex flex-col justify-between gap-0.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1 whitespace-nowrap">
                   <span>PRO</span>
                   <StarHudIcon className="w-3 h-3 shrink-0" />
                 </span>
-                <span className="text-[10px] font-black text-amber-200/90 whitespace-nowrap">
+                <span className="text-[11px] font-black text-amber-200/90 whitespace-nowrap">
                   +VIP
                 </span>
               </div>
@@ -619,7 +619,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
                 <span className="text-xs sm:text-[13px] font-mono-num font-black text-amber-100">
                   +${TOTAL_PRO_CASH_STR}
                 </span>
-                <span className="text-[10px] font-bold text-amber-200/85 font-mono-num">
+                <span className="text-[11px] font-bold text-amber-200/85 font-mono-num">
                   {isEn ? `+${TOTAL_PRO_BOOSTS} boosts` : `+${TOTAL_PRO_BOOSTS} бустов`}
                 </span>
               </div>
@@ -646,7 +646,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
             <button
               type="button"
               onClick={() => scrollToTier(focusTier)}
-              className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-bold text-slate-200 transition whitespace-nowrap"
+              className="min-h-[38px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-bold text-slate-200 transition whitespace-nowrap"
             >
               {isEn ? `Tier ${focusTier}` : `К ур. ${focusTier}`}
             </button>
@@ -654,7 +654,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
               type="button"
               onClick={() => scrollByStep(-1)}
               aria-label={isEn ? 'Scroll left' : 'Листать влево'}
-              className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 flex items-center justify-center transition active:scale-95"
+              className="w-[38px] h-[38px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 flex items-center justify-center transition active:scale-95"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -662,7 +662,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
               type="button"
               onClick={() => scrollByStep(1)}
               aria-label={isEn ? 'Scroll right' : 'Листать вправо'}
-              className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 flex items-center justify-center transition active:scale-95"
+              className="w-[38px] h-[38px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 flex items-center justify-center transition active:scale-95"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
