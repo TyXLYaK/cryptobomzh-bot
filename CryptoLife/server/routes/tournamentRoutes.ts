@@ -403,16 +403,19 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       const pRes = await db.query<{
         net_worth: number;
         score_verified: boolean;
+        cheat_strikes: number;
+        is_banned: boolean;
         syndicate_tag: string | null;
         clan_joined_at: string | null;
       }>(
-        `select net_worth, score_verified, syndicate_tag, clan_joined_at from players where user_id = $1`,
+        `select net_worth, score_verified, coalesce(cheat_strikes, 0) as cheat_strikes, is_banned, syndicate_tag, clan_joined_at
+         from players where user_id = $1`,
         [uid]
       );
       const p = pRes.rows[0];
       if (p) {
         playerNetWorth = safeWorth(p.net_worth);
-        playerScoreVerified = Boolean(p.score_verified);
+        playerScoreVerified = !p.is_banned && (Boolean(p.score_verified) || Number(p.cheat_strikes || 0) === 0);
         clanTag = String(p.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         playerClanJoinedAtMs = p.clan_joined_at ? Date.parse(p.clan_joined_at) || 0 : 0;
       }
@@ -716,26 +719,29 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       const pRes = await tx.query<{
         net_worth: number;
         score_verified: boolean;
+        cheat_strikes: number;
         is_banned: boolean;
         syndicate_tag: string | null;
       }>(
-        `select net_worth, score_verified, is_banned, syndicate_tag from players where user_id = $1`,
+        `select net_worth, score_verified, coalesce(cheat_strikes, 0) as cheat_strikes, is_banned, syndicate_tag
+         from players where user_id = $1`,
         [uid]
       );
       const p = pRes.rows[0];
       if (!p) return { ok: false as const, status: 404, error: 'player_not_found' };
       if (p.is_banned) return { ok: false as const, status: 403, error: 'account_banned' };
-      if (!p.score_verified) return { ok: false as const, status: 403, error: 'score_unverified' };
+      if (!p.score_verified && Number(p.cheat_strikes || 0) > 0) {
+        return { ok: false as const, status: 403, error: 'score_unverified' };
+      }
 
       const tRes = await tx.query<{
         id: number;
         scope: string;
         tier: string;
-        max_participants: number;
         status: string;
         ends_at: string;
       }>(
-        `select id, scope, tier, max_participants, status, ends_at
+        `select id, scope, tier, status, ends_at
          from tournaments
          where id = $1
          for update`,
@@ -766,14 +772,6 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         );
         if (dup.rows[0]) return { ok: false as const, status: 409, error: 'already_registered' };
 
-        const cntRes = await tx.query<{ cnt: string | number }>(
-          `select count(*)::int as cnt from tournament_entries where tournament_id = $1`,
-          [tournamentId]
-        );
-        if ((Number(cntRes.rows[0]?.cnt) || 0) >= t.max_participants) {
-          return { ok: false as const, status: 409, error: 'tournament_full' };
-        }
-
         await tx.query(
           `insert into tournament_entries (tournament_id, user_id, start_net_worth, current_net_worth, roi_pct)
            values ($1, $2, $3, $3, 0)`,
@@ -803,19 +801,11 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       );
       if (dup.rows[0]) return { ok: false as const, status: 409, error: 'already_registered' };
 
-      const cntRes = await tx.query<{ cnt: string | number }>(
-        `select count(*)::int as cnt from tournament_clan_entries where tournament_id = $1`,
-        [tournamentId]
-      );
-      if ((Number(cntRes.rows[0]?.cnt) || 0) >= t.max_participants) {
-        return { ok: false as const, status: 409, error: 'tournament_full' };
-      }
-
       const cwRes = await tx.query<{ total_worth: string | number; member_count: string | number }>(
         `select coalesce(sum(greatest(0, p.net_worth)), 0) as total_worth,
                 count(*)::int as member_count
          from players p
-         where p.syndicate_tag = $1 and p.is_banned = false and p.score_verified = true`,
+         where p.syndicate_tag = $1 and p.is_banned = false and (p.score_verified = true or coalesce(p.cheat_strikes, 0) = 0)`,
         [clanTag]
       );
       const totalWorth = safeWorth(cwRes.rows[0]?.total_worth);

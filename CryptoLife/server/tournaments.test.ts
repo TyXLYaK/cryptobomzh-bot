@@ -105,25 +105,30 @@ describe('Tournaments domain rules and security invariants', () => {
   });
 
   test('server routes and client tab wiring are complete', async () => {
-    const [routeSrc, indexSrc, typesSrc, saveSrc, navSrc, routerSrc, panelSrc] = await Promise.all([
-      readFile(new URL('./routes/tournamentRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/types/game.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/core/save.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/AppTabRouter.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/TournamentsPanel.tsx', import.meta.url), 'utf8'),
-    ]);
+    const [routeSrc, indexSrc, typesSrc, saveSrc, navSrc, routerSrc, panelSrc, clientApiSrc] =
+      await Promise.all([
+        readFile(new URL('./routes/tournamentRoutes.ts', import.meta.url), 'utf8'),
+        readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/types/game.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/core/save.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/AppTabRouter.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/TournamentsPanel.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/utils/api/tournamentsApi.ts', import.meta.url), 'utf8'),
+      ]);
     expect(routeSrc.includes("'/api/tournaments'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/standings'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/register'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/claim'")).toBe(true);
     expect(routeSrc.includes('for update')).toBe(true);
+    expect(routeSrc.includes('tournament_full')).toBe(false);
     expect(indexSrc.includes('handleTournamentRoutes')).toBe(true);
     expect(typesSrc.includes("'tournaments'")).toBe(true);
     expect(saveSrc.includes("'tournaments'")).toBe(true);
     expect(navSrc.includes("data-tour=\"nav-tournaments\"")).toBe(true);
     expect(routerSrc.includes("state.activeTab === 'tournaments'")).toBe(true);
     expect(panelSrc.includes('TournamentsPanel')).toBe(true);
+    expect(panelSrc.includes('SwipeSheet')).toBe(true);
+    expect(clientApiSrc.includes('authJsonHeaders()')).toBe(true);
   });
 });
