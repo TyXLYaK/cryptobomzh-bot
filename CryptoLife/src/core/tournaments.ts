@@ -415,3 +415,41 @@ export interface TournamentsListResponseDto {
   finished: TournamentSummaryDto[];
   claimableCount: number;
 }
+
+export interface ClanTournamentMemberContributionDto {
+  userId: string;
+  nick: string;
+  avatar: string;
+  role: string;
+  isMe: boolean;
+  isOnline: boolean;
+  inBaseline: boolean;
+  exchangeProfit: number;
+  sharePct: number;
+}
+
+export interface ClanActiveTournamentResponseDto {
+  ok: true;
+  inClan: boolean;
+  clanTag: string;
+  registered: boolean;
+  tournament: {
+    id: number;
+    tier: TournamentTier;
+    titleRu: string;
+    titleEn: string;
+    badgeRu: string;
+    badgeEn: string;
+    minWorth: number;
+    maxWorthExclusive: number | null;
+    startsAt: string;
+    endsAt: string;
+    filledCount: number;
+    rank: number | null;
+    startWorth: number;
+    exchangeProfit: number;
+    roiPct: number;
+    rewards: readonly TournamentRewardTierDef[];
+  } | null;
+  members: ClanTournamentMemberContributionDto[];
+}

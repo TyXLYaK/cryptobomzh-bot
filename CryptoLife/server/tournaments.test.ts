@@ -119,7 +119,7 @@ describe('Tournaments domain rules and security invariants', () => {
   });
 
   test('server routes, anti-cheat, and client tab wiring are complete', async () => {
-    const [routeSrc, indexSrc, typesSrc, saveSrc, navSrc, routerSrc, panelSrc, clientApiSrc, antiCheatSrc] =
+    const [routeSrc, indexSrc, typesSrc, saveSrc, navSrc, routerSrc, panelSrc, clientApiSrc, antiCheatSrc, clanWarSrc] =
       await Promise.all([
         readFile(new URL('./routes/tournamentRoutes.ts', import.meta.url), 'utf8'),
         readFile(new URL('./index.ts', import.meta.url), 'utf8'),
@@ -130,9 +130,11 @@ describe('Tournaments domain rules and security invariants', () => {
         readFile(new URL('../src/components/TournamentsPanel.tsx', import.meta.url), 'utf8'),
         readFile(new URL('../src/utils/api/tournamentsApi.ts', import.meta.url), 'utf8'),
         readFile(new URL('../src/core/antiCheat.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/clan/ClanWarView.tsx', import.meta.url), 'utf8'),
       ]);
     expect(routeSrc.includes("'/api/tournaments'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/standings'")).toBe(true);
+    expect(routeSrc.includes("'/api/tournaments/clan-active'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/register'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/claim'")).toBe(true);
     expect(routeSrc.includes('for update')).toBe(true);
@@ -147,7 +149,13 @@ describe('Tournaments domain rules and security invariants', () => {
     expect(routerSrc.includes("state.activeTab === 'tournaments'")).toBe(true);
     expect(panelSrc.includes('TournamentsPanel')).toBe(true);
     expect(panelSrc.includes('createPortal')).toBe(true);
+    expect(panelSrc.includes('AvatarDisplay')).toBe(true);
     expect(clientApiSrc.includes('authJsonHeaders()')).toBe(true);
+    expect(clientApiSrc.includes('fetchClanActiveTournament')).toBe(true);
     expect(antiCheatSrc.includes('exchangeProfitTotal')).toBe(true);
+    expect(clanWarSrc.includes('fetchClanActiveTournament')).toBe(true);
+    expect(clanWarSrc.includes('AvatarDisplay')).toBe(true);
+    expect(clanWarSrc.includes('dailyTournamentTitle')).toBe(false);
+    expect(clanWarSrc.includes('whalePanelTitle')).toBe(false);
   });
 });

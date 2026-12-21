@@ -77,8 +77,6 @@ import {
   getPlayerClanRoleId,
   getPlayerSyndicateInfo,
   getSyndicateLeaderboard,
-  getUtcDayCountdown,
-  getWhaleWaveState,
   hasClan,
   hasUnreadClanAnnouncement,
   markClanAnnouncementRead,
@@ -109,6 +107,7 @@ interface ClanPanelProps {
   onSendGlobalClanRecruitment?: (customText: string) => boolean;
   onOpenClanChat: () => void;
   onJumpToWhale: (coinId: CoinId) => void;
+  onOpenTournaments?: () => void;
   onInspectPlayer?: (player: {
     id: string;
     nick: string;
@@ -149,7 +148,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   onResetClanResearch,
   onSendGlobalClanRecruitment,
   onOpenClanChat,
-  onJumpToWhale,
+  onOpenTournaments,
   onInspectPlayer,
   onRespondClanInvite,
   onUpdateClanMotto,
@@ -278,9 +277,6 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
           totalPoints: 0,
           createdAt: new Date().toISOString(),
         }));
-
-  const utcDaily = getUtcDayCountdown(nowMs);
-  const whale = getWhaleWaveState(nowMs);
 
   const handleStartEditMotto = () => {
     setMottoDraft(state.customSyndicate?.motto || '');
@@ -667,7 +663,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             >
               <Swords className={`w-4 h-4 shrink-0 ${clanView === 'war' ? 'text-emerald-400' : ''}`} />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
-                {isEn ? 'Wars' : 'Битвы'}
+                {isEn ? 'Cups' : 'Турниры'}
               </span>
             </button>
             <button
@@ -708,8 +704,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Swords className={`w-4 h-4 shrink-0 ${clanView === 'war' ? 'text-rose-300' : ''}`} />
-              <span>{isEn ? 'Daily Tournament' : 'Турнир дня'}</span>
+              <Swords className={`w-4 h-4 shrink-0 ${clanView === 'war' ? 'text-emerald-300' : ''}`} />
+              <span>{isEn ? 'Tournaments' : 'Турниры'}</span>
             </button>
           </>
         )}
@@ -1617,17 +1613,14 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
       )}
 
       {/* =====================================================================
-          SUBVIEW 4: WAR & DAILY TOURNAMENT
+          SUBVIEW 4: CLAN TOURNAMENTS & CONTRIBUTIONS
          ===================================================================== */}
       {clanView === 'war' && (
         <ClanWarView
           state={state}
           inClan={inClan}
-          mySyndicate={mySyndicate}
-          whale={whale}
-          utcDaily={utcDaily}
-          directoryClans={directoryClans}
-          onJumpToWhale={onJumpToWhale}
+          onOpenTournaments={onOpenTournaments}
+          onInspectPlayer={onInspectPlayer}
         />
       )}
 

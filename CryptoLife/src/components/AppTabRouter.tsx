@@ -745,6 +745,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             onResetClanResearch={social.handleResetClanResearch}
             onOpenClanChat={social.handleOpenClanChat}
             onJumpToWhale={actions.handleJumpToWhale}
+            onOpenTournaments={() => actions.handleSwitchTab('tournaments')}
             onInspectPlayer={social.handleInspectPlayer}
             onRespondClanInvite={social.handleRespondClanInvite}
             onUpdateClanMotto={social.handleUpdateClanMotto}

@@ -7,6 +7,7 @@ import {
   getTournamentRewardForRank,
   getTournamentTierConfig,
   resolveEligibleTierForWorth,
+  type ClanTournamentMemberContributionDto,
   type TournamentRewardTierDef,
   type TournamentScope,
   type TournamentStandingRowDto,
@@ -813,6 +814,167 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         : await computeLiveClanStandings(t.id, tier, status, viewerClanTag);
 
     return sendJson({ ok: true, tournamentId: t.id, scope, tier, status, rows });
+  }
+
+  if (path === '/api/tournaments/clan-active' && req.method === 'GET') {
+    const nowMs = Date.now();
+    await ensureActiveTournamentsAndFinalize(nowMs);
+    const uid = authUserId(req);
+    if (!uid) {
+      return sendJson({
+        ok: true,
+        inClan: false,
+        clanTag: '',
+        registered: false,
+        tournament: null,
+        members: [],
+      });
+    }
+
+    const pRes = await db.query<{ syndicate_tag: string | null }>(
+      `select syndicate_tag from players where user_id = $1`,
+      [uid]
+    );
+    const clanTag = String(pRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+    if (!clanTag) {
+      return sendJson({
+        ok: true,
+        inClan: false,
+        clanTag: '',
+        registered: false,
+        tournament: null,
+        members: [],
+      });
+    }
+
+    const activeEntryRes = await db.query<{
+      tournament_id: number;
+      start_total_worth: number;
+      member_baselines: unknown;
+      tier: string;
+      title_ru: string;
+      title_en: string;
+      starts_at: string;
+      ends_at: string;
+      status: string;
+    }>(
+      `select e.tournament_id, e.start_total_worth, e.member_baselines,
+              t.tier, t.title_ru, t.title_en, t.starts_at, t.ends_at, t.status
+       from tournament_clan_entries e
+       join tournaments t on t.id = e.tournament_id
+       where e.clan_tag = $1 and t.scope = 'clan' and t.status in ('open', 'active')
+       order by t.ends_at asc
+       limit 1`,
+      [clanTag]
+    );
+    const entry = activeEntryRes.rows[0];
+    if (!entry) {
+      return sendJson({
+        ok: true,
+        inClan: true,
+        clanTag,
+        registered: false,
+        tournament: null,
+        members: [],
+      });
+    }
+
+    const tId = Number(entry.tournament_id);
+    const tier = asTier(entry.tier);
+    const status = asStatus(entry.status);
+    const cfg = getTournamentTierConfig('clan', tier);
+    const baselines = parseMemberBaselines(entry.member_baselines);
+
+    const [standings, clanMetaRes, membersRes] = await Promise.all([
+      computeLiveClanStandings(tId, tier, status, clanTag),
+      db.query<{ founder_user_id: string; member_roles: unknown }>(
+        `select founder_user_id, member_roles from clans where tag = $1`,
+        [clanTag]
+      ),
+      db.query<{
+        user_id: string;
+        display_name: string | null;
+        avatar: string | null;
+        updated_at: string | null;
+        state: Record<string, unknown> | null;
+      }>(
+        `select p.user_id, p.display_name, p.avatar, p.updated_at, s.state
+         from players p
+         left join saves s on s.user_id = p.user_id
+         where p.syndicate_tag = $1 and p.is_banned = false`,
+        [clanTag]
+      ),
+    ]);
+
+    const mine = standings.find((s) => s.isMe);
+    const founderId = String(clanMetaRes.rows[0]?.founder_user_id || '');
+    const memberRoles = clanMetaRes.rows[0]?.member_roles;
+    const onlineCutoffMs = nowMs - 5 * 60_000;
+
+    const rawMembers = membersRes.rows.map((m) => {
+      const uidStr = String(m.user_id);
+      const inBaseline = Object.prototype.hasOwnProperty.call(baselines, uidStr);
+      const exchangeProfit = inBaseline
+        ? round2(extractExchangeProfit(m.state) - (baselines[uidStr] ?? 0))
+        : 0;
+      const updatedMs = m.updated_at ? Date.parse(m.updated_at) || 0 : 0;
+      return {
+        userId: uidStr,
+        nick: String(m.display_name || 'CryptoBum'),
+        avatar: String(m.avatar || '👤'),
+        role: getMemberRoleFromClan(founderId, memberRoles, uidStr),
+        isMe: uidStr === String(uid),
+        isOnline: updatedMs >= onlineCutoffMs,
+        inBaseline,
+        exchangeProfit,
+      };
+    });
+
+    const positiveSum = rawMembers.reduce(
+      (sum, m) => sum + (m.exchangeProfit > 0 ? m.exchangeProfit : 0),
+      0
+    );
+
+    const members: ClanTournamentMemberContributionDto[] = rawMembers
+      .map((m) => ({
+        ...m,
+        sharePct:
+          positiveSum > 0 && m.exchangeProfit > 0
+            ? round2((m.exchangeProfit / positiveSum) * 100)
+            : 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.exchangeProfit - a.exchangeProfit ||
+          Number(b.inBaseline) - Number(a.inBaseline) ||
+          a.nick.localeCompare(b.nick)
+      );
+
+    return sendJson({
+      ok: true,
+      inClan: true,
+      clanTag,
+      registered: true,
+      tournament: {
+        id: tId,
+        tier,
+        titleRu: entry.title_ru,
+        titleEn: entry.title_en,
+        badgeRu: cfg.badgeRu,
+        badgeEn: cfg.badgeEn,
+        minWorth: cfg.minWorth,
+        maxWorthExclusive: cfg.maxWorthExclusive,
+        startsAt: entry.starts_at,
+        endsAt: entry.ends_at,
+        filledCount: standings.length,
+        rank: mine?.rank ?? null,
+        startWorth: mine?.startWorth ?? safeWorth(entry.start_total_worth),
+        exchangeProfit: mine?.exchangeProfit ?? 0,
+        roiPct: mine?.roiPct ?? 0,
+        rewards: cfg.rewards,
+      },
+      members,
+    });
   }
 
   if (path === '/api/tournaments/register' && req.method === 'POST') {

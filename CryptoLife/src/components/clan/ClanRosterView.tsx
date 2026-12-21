@@ -69,8 +69,8 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
         </div>
         <p className="text-xs text-slate-400">
           {isEn
-            ? 'Join a player clan or found your own to see teammates and their daily tournament PnL.'
-            : 'Вступи в клан или создай свой, чтобы видеть соклановцев и их вклад в турнир дня.'}
+            ? 'Join a player clan or found your own to see teammates and their tournament contributions.'
+            : 'Вступи в клан или создай свой, чтобы видеть соклановцев и их вклад в турниры.'}
         </p>
       </div>
     );

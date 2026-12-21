@@ -1,4 +1,5 @@
 import type {
+  ClanActiveTournamentResponseDto,
   TournamentRewardTierDef,
   TournamentScope,
   TournamentStandingRowDto,
@@ -112,5 +113,20 @@ export async function claimTournamentReward(
     return { ...data, ok: true };
   } catch {
     return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchClanActiveTournament(): Promise<ClanActiveTournamentResponseDto | null> {
+  try {
+    const res = await apiFetch('/tournaments/clan-active', {
+      method: 'GET',
+      headers: authJsonHeaders(),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as ClanActiveTournamentResponseDto;
+    if (!data?.ok) return null;
+    return data;
+  } catch {
+    return null;
   }
 }
