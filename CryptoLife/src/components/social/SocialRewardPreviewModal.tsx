@@ -54,7 +54,7 @@ export const SocialRewardPreviewModal: React.FC<SocialRewardPreviewModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[70] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       onClick={() => setPreviewModal(null)}
@@ -382,11 +382,11 @@ export const SocialRewardPreviewModal: React.FC<SocialRewardPreviewModalProps> =
               <p className="text-[11px] text-slate-400 leading-relaxed text-center">
                 {board === 'players'
                   ? isEn
-                    ? `Awarded automatically when Season #${seasonClock.seasonNumber} ends if you finish in ${tier.enRankLabel}.`
-                    : `Начислится автоматически по итогам Сезона #${seasonClock.seasonNumber} за финиш в «${tier.ruRankLabel}».`
+                    ? `Awarded automatically when Season ${seasonClock.seasonNumber} ends if you finish in ${tier.enRankLabel}.`
+                    : `Начислится автоматически по итогам Сезона ${seasonClock.seasonNumber} за финиш в «${tier.ruRankLabel}».`
                   : isEn
-                    ? `Awarded to every member of a clan that finishes in ${tier.enRankLabel} of Season #${seasonClock.seasonNumber}.`
-                    : `Получит каждый участник клана, завершившего Сезон #${seasonClock.seasonNumber} в «${tier.ruRankLabel}».`}
+                    ? `Awarded to every member of a clan that finishes in ${tier.enRankLabel} of Season ${seasonClock.seasonNumber}.`
+                    : `Получит каждый участник клана, завершившего Сезон ${seasonClock.seasonNumber} в «${tier.ruRankLabel}».`}
               </p>
 
               <button

@@ -45,7 +45,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className={`fixed inset-0 z-[220] bg-[#070910] text-slate-100 flex flex-col items-center justify-between px-6 py-8 safe-pt safe-pb-compact transition-all duration-300 ease-out ${
+      className={`fixed inset-0 z-[220] bg-[#070910] text-slate-100 flex flex-col items-center justify-between px-6 py-8 safe-pt safe-pb-compact transition-opacity duration-300 ease-out ${
         exiting ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >

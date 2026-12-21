@@ -5,6 +5,7 @@ import type { FriendEntry } from '../utils/api/socialApi';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
 import { MinigameTabIcon } from './art/MinigameTabIcon';
+import { Award, Crown, Medal, Shield } from 'lucide-react';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 
 const BattleshipPanel = lazyRetry(() =>
@@ -177,12 +178,12 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         const litSegments = streak === 0 ? 0 : streak % 3 === 0 ? 3 : streak % 3;
         const arenaTier =
           seasonWins >= 15
-            ? { icon: '💎', ru: 'Чемпион', en: 'Champion', cls: 'text-cyan-300' }
+            ? { icon: <Crown className="w-3.5 h-3.5 shrink-0 text-cyan-300" />, ru: 'Чемпион', en: 'Champion', cls: 'text-cyan-300' }
             : seasonWins >= 8
-              ? { icon: '🥇', ru: 'Мастер', en: 'Master', cls: 'text-amber-300' }
+              ? { icon: <Award className="w-3.5 h-3.5 shrink-0 text-amber-300" />, ru: 'Мастер', en: 'Master', cls: 'text-amber-300' }
               : seasonWins >= 3
-                ? { icon: '🥈', ru: 'Боец', en: 'Contender', cls: 'text-slate-200' }
-                : { icon: '🥉', ru: 'Новичок', en: 'Rookie', cls: 'text-amber-600/90' };
+                ? { icon: <Medal className="w-3.5 h-3.5 shrink-0 text-slate-200" />, ru: 'Боец', en: 'Contender', cls: 'text-slate-200' }
+                : { icon: <Shield className="w-3.5 h-3.5 shrink-0 text-amber-500/90" />, ru: 'Новичок', en: 'Rookie', cls: 'text-amber-500/90' };
         return (
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11px]">
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -219,8 +220,9 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0 font-mono-num whitespace-nowrap">
-              <span className={`font-extrabold ${arenaTier.cls}`}>
-                {arenaTier.icon} {isEn ? arenaTier.en : arenaTier.ru}
+              <span className={`font-extrabold inline-flex items-center gap-1 ${arenaTier.cls}`}>
+                {arenaTier.icon}
+                <span>{isEn ? arenaTier.en : arenaTier.ru}</span>
               </span>
               <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-slate-300 font-bold">

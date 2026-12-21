@@ -52,7 +52,7 @@ export const TradeProfitToast: React.FC<TradeProfitToastProps> = ({
       className="fixed left-1/2 -translate-x-1/2 z-50 w-[min(92vw,376px)] pointer-events-auto animate-in fade-in slide-in-from-top-3 duration-200"
       style={{ top: 'max(68px, calc(env(safe-area-inset-top, 0px) + 64px))' }}
     >
-      <div className="relative overflow-hidden rounded-2xl bg-[#0b131f]/95 backdrop-blur-md border border-emerald-400/50 shadow-[0_14px_38px_rgba(6,78,59,0.45),inset_0_1px_0_rgba(110,231,183,0.18)] p-3 space-y-2.5">
+      <div className="relative overflow-hidden rounded-2xl bg-[#0b131f]/95 sm:backdrop-blur-md border border-emerald-400/50 shadow-[0_14px_38px_rgba(6,78,59,0.45),inset_0_1px_0_rgba(110,231,183,0.18)] p-3 space-y-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/45 flex items-center justify-center text-emerald-300 shrink-0 shadow-[0_0_14px_rgba(16,185,129,0.22)]">

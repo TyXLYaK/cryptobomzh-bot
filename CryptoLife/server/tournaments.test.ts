@@ -138,7 +138,11 @@ describe('Tournaments domain rules and security invariants', () => {
       readFile(new URL('../src/core/save.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/AppTabRouter.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/TournamentsPanel.tsx', import.meta.url), 'utf8'),
+      Promise.all([
+        readFile(new URL('../src/components/TournamentsPanel.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/tournaments/TournamentDetailModal.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/tournaments/tournamentUiHelpers.tsx', import.meta.url), 'utf8'),
+      ]).then((parts) => parts.join('\n')),
       readFile(new URL('../src/utils/api/tournamentsApi.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/core/antiCheat.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/clan/ClanWarView.tsx', import.meta.url), 'utf8'),

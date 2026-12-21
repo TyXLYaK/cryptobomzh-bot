@@ -297,7 +297,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   <div className="relative h-14 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500/12 via-emerald-950/28 to-[#070b14] border border-emerald-500/20 flex items-center justify-center">
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute w-11 h-11 rounded-full bg-emerald-400/10 blur-md"
+                      className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(52,211,153,0.16),transparent_62%)]"
                     />
                     <ConsumableItemArt
                       itemId={item.id}
@@ -428,8 +428,10 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                     >
                       <div
                         aria-hidden="true"
-                        className={`pointer-events-none absolute w-11 h-11 rounded-full blur-md ${
-                          owned ? 'bg-emerald-400/10' : 'bg-indigo-400/10'
+                        className={`pointer-events-none absolute inset-0 ${
+                          owned
+                            ? 'bg-[radial-gradient(circle_at_50%_50%,rgba(52,211,153,0.16),transparent_62%)]'
+                            : 'bg-[radial-gradient(circle_at_50%_50%,rgba(129,140,248,0.16),transparent_62%)]'
                         }`}
                       />
                       <UpgradeItemArt
@@ -506,7 +508,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
           </div>
           <div className="h-[2px] w-full bg-slate-900">
             <div
-              className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
+              className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-300"
               style={{ width: `${Math.round(((activeHomeIdx + 1) / HOUSING.length) * 100)}%` }}
             />
           </div>
@@ -589,7 +591,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       #{idx + 1}
                     </span>
                     {(isCurrent || isPassed) && (
-                      <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-sky-500/35 backdrop-blur-sm border border-sky-300/60 text-white flex items-center justify-center">
+                      <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-sky-500/35 sm:backdrop-blur-sm border border-sky-300/60 text-white flex items-center justify-center">
                         <Check className="w-3 h-3" />
                       </span>
                     )}
@@ -702,7 +704,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
           </div>
           <div className="h-[2px] w-full bg-slate-900">
             <div
-              className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-300"
+              className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-[width] duration-300"
               style={{ width: `${Math.round(((activeCarIdx + 1) / CARS.length) * 100)}%` }}
             />
           </div>
@@ -884,7 +886,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
           </div>
           <div className="h-[2px] w-full bg-slate-900">
             <div
-              className="h-full bg-gradient-to-r from-sky-500 to-indigo-300 transition-all duration-300"
+              className="h-full bg-gradient-to-r from-sky-500 to-indigo-300 transition-[width] duration-300"
               style={{ width: `${Math.round(((maxClothIdx + 1) / CLOTHES.length) * 100)}%` }}
             />
           </div>
@@ -932,7 +934,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   >
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute w-11 h-11 rounded-full bg-sky-400/10 blur-md"
+                      className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(56,189,248,0.16),transparent_62%)]"
                     />
                     <span className="absolute top-1 left-2 text-[10px] font-mono-num font-bold text-slate-400">
                       #{idx + 1}

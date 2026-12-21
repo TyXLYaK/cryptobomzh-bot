@@ -704,19 +704,19 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
       {hole ? (
         <>
           <div
-            className="fixed left-0 right-0 top-0 bg-black/72 backdrop-blur-[1px] pointer-events-auto touch-none"
+            className="fixed left-0 right-0 top-0 bg-black/72 sm:backdrop-blur-[1px] pointer-events-auto touch-none"
             style={{ height: hole.top }}
           />
           <div
-            className="fixed left-0 right-0 bottom-0 bg-black/72 backdrop-blur-[1px] pointer-events-auto touch-none"
+            className="fixed left-0 right-0 bottom-0 bg-black/72 sm:backdrop-blur-[1px] pointer-events-auto touch-none"
             style={{ top: hole.bottom }}
           />
           <div
-            className="fixed left-0 bg-black/72 backdrop-blur-[1px] pointer-events-auto touch-none"
+            className="fixed left-0 bg-black/72 sm:backdrop-blur-[1px] pointer-events-auto touch-none"
             style={{ top: hole.top, height: hole.height, width: hole.left }}
           />
           <div
-            className="fixed right-0 bg-black/72 backdrop-blur-[1px] pointer-events-auto touch-none"
+            className="fixed right-0 bg-black/72 sm:backdrop-blur-[1px] pointer-events-auto touch-none"
             style={{ top: hole.top, height: hole.height, left: hole.right }}
           />
 
@@ -772,7 +772,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
           })()}
         </>
       ) : (
-        <div className="fixed inset-0 bg-black/68 backdrop-blur-[1px] pointer-events-auto touch-none" />
+        <div className="fixed inset-0 bg-black/68 sm:backdrop-blur-[1px] pointer-events-auto touch-none" />
       )}
 
       {/* Non-Overlapping Smart Tooltip Card */}
@@ -975,7 +975,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                   <span
                     key={idx}
                     aria-hidden="true"
-                    className={`h-1.5 rounded-full transition-all ${
+                    className={`h-1.5 rounded-full transition-[width,background-color] ${
                       idx === activeIdx
                         ? 'w-4 bg-emerald-400'
                         : idx < activeIdx

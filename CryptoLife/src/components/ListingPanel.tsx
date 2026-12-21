@@ -268,7 +268,7 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
         {/* Phase progress bar */}
         <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
           <div
-            className={`h-full rounded-full transition-all duration-300 ${
+            className={`h-full rounded-full transition-[width] duration-300 ${
               round.phase === 'subscription'
                 ? 'bg-indigo-400'
                 : round.phase === 'trading'

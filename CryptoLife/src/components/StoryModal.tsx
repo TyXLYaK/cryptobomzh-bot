@@ -279,7 +279,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[95] bg-black/84 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[95] bg-black/84 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="relative w-full sm:max-w-lg max-h-[94vh] rounded-t-3xl sm:rounded-2xl bg-[#0b101c] border border-amber-400/55 shadow-2xl flex flex-col overflow-hidden screen-enter">
         {/* Header with Chapters Toggle & Skip Story Warning Button */}
@@ -436,14 +436,14 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-[#070a12] via-[#070a12]/35 to-[#070a12]/30" />
               <div
-                className={`pointer-events-none absolute inset-0 bg-gradient-to-t ${activePortrait.auraClass} opacity-65 transition-all duration-500`}
+                className={`pointer-events-none absolute inset-0 bg-gradient-to-t ${activePortrait.auraClass} opacity-65 transition-opacity duration-500`}
               />
 
               {/* Dimmed Listening Companion Cutout (Opposite Side, zero box background) */}
               {companionPortrait && (
                 <div
                   key={`comp-${companionPortrait.character}`}
-                  className="pointer-events-none absolute right-2 sm:right-5 bottom-8 w-28 h-32 sm:w-32 sm:h-36 opacity-55 brightness-[0.68] saturate-75 scale-[0.86] origin-bottom transition-all duration-500 ease-out"
+                  className="pointer-events-none absolute right-2 sm:right-5 bottom-8 w-28 h-32 sm:w-32 sm:h-36 opacity-55 brightness-[0.68] saturate-75 scale-[0.86] origin-bottom transition-[opacity,transform] duration-500 ease-out"
                 >
                   <StoryCharacterSprite
                     character={companionPortrait.character}
@@ -459,7 +459,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               {fadingSpeaker && (
                 <div
                   key={`fade-${fadingSpeaker.id}`}
-                  className="pointer-events-none absolute left-2 sm:left-5 bottom-8 w-32 h-36 sm:w-36 sm:h-40 opacity-0 scale-95 origin-bottom transition-all duration-300 ease-out"
+                  className="pointer-events-none absolute left-2 sm:left-5 bottom-8 w-32 h-36 sm:w-36 sm:h-40 opacity-0 scale-95 origin-bottom transition-[opacity,transform] duration-300 ease-out"
                 >
                   <StoryCharacterSprite
                     character={fadingSpeaker.character}
@@ -473,10 +473,10 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               {/* Highlighted Active Speaking Character Cutout (no rectangular border/card) */}
               <div
                 key={`active-${activePortrait.id}`}
-                className="pointer-events-none absolute left-2 sm:left-5 bottom-8 w-32 h-36 sm:w-36 sm:h-40 origin-bottom transition-all duration-500 ease-out story-portrait-enter"
+                className="pointer-events-none absolute left-2 sm:left-5 bottom-8 w-32 h-36 sm:w-36 sm:h-40 origin-bottom transition-[opacity,transform] duration-500 ease-out story-portrait-enter"
               >
                 <div
-                  className="absolute inset-x-4 bottom-2 top-5 rounded-full blur-2xl opacity-55 pointer-events-none transition-all duration-500"
+                  className="absolute inset-x-4 bottom-2 top-5 rounded-full blur-2xl opacity-55 pointer-events-none transition-opacity duration-500"
                   style={{ background: activePortrait.glowColor }}
                 />
                 <StoryCharacterSprite
@@ -490,7 +490,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               {/* Top Overlay: Location + Floating Comic SFX */}
               <div className="absolute top-2 inset-x-2.5 flex items-start justify-between gap-2">
                 {locationText ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950/85 border border-slate-700/80 text-[10px] font-bold text-slate-200 backdrop-blur-sm max-w-[60%] truncate">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950/85 border border-slate-700/80 text-[10px] font-bold text-slate-200 sm:backdrop-blur-sm max-w-[60%] truncate">
                     <MapPin className="w-3 h-3 text-amber-300 shrink-0" />
                     <span className="truncate">{locationText}</span>
                   </span>
@@ -533,7 +533,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   type="button"
                   onClick={() => setSlideIdx(idx)}
                   aria-label={`Slide ${idx + 1}`}
-                  className={`h-1.5 rounded-full transition-all ${
+                  className={`h-1.5 rounded-full transition-[width,background-color] ${
                     idx < safeSlideIdx
                       ? 'bg-amber-400/80'
                       : idx === safeSlideIdx
@@ -547,7 +547,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
             {/* Active Speaker Dialogue Box + Reliable Skip-Typing Control */}
             <div
               onClick={handleTapDialogue}
-              className={`rounded-2xl bg-gradient-to-br ${moodStyle.bg} border ${moodStyle.ring} p-3 space-y-2.5 cursor-pointer select-none transition-all duration-300`}
+              className={`rounded-2xl bg-gradient-to-br ${moodStyle.bg} border ${moodStyle.ring} p-3 space-y-2.5 cursor-pointer select-none transition-colors duration-300`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -698,7 +698,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
         {skipConfirmOpen && (
           <div
             onClick={(e) => e.target === e.currentTarget && setSkipConfirmOpen(false)}
-            className="absolute inset-0 z-20 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4"
+            className="absolute inset-0 z-20 bg-black/82 sm:backdrop-blur-sm flex items-center justify-center p-4"
             role="alertdialog"
             aria-modal="true"
           >

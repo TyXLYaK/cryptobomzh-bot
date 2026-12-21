@@ -105,7 +105,7 @@ export const WelcomePlaqueModal: React.FC<WelcomePlaqueModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onContinue()}
-      className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[140] bg-black/80 sm:backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-slate-700/90 shadow-2xl overflow-hidden">
         <div className="p-6 text-center space-y-4">
@@ -234,7 +234,7 @@ export const NicknameChangeModal: React.FC<NicknameChangeModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
-      className="fixed inset-0 z-[145] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[145] bg-black/80 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 shadow-2xl overflow-hidden">
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">

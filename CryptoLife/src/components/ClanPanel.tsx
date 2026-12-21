@@ -20,7 +20,6 @@ import {
   Megaphone,
   Trash2,
   Bell,
-  AlertTriangle,
   X,
   Plus,
   FlaskConical,
@@ -40,11 +39,11 @@ import {
   I18N,
 } from '../data/gameData';
 import { getNameStyleClass } from '../core/nameStyles';
-import { ConfirmDialog } from './ConfirmDialog';
 import { AvatarDisplay } from './AvatarDisplay';
-import { InfoNotePopover } from './InfoNotePopover';
 import { SwipeSheet } from './SwipeSheet';
 import { ClanBrowseView } from './clan/ClanBrowseView';
+import { ClanContractsView } from './clan/ClanContractsView';
+import { ClanModals } from './clan/ClanModals';
 import { ClanResearchView } from './clan/ClanResearchView';
 import { ClanRosterView } from './clan/ClanRosterView';
 import { ClanWarView } from './clan/ClanWarView';
@@ -202,7 +201,6 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   const [selectedBranch, setSelectedBranch] = useState<ClanResearchBranchId>('trading');
   const [boostsExpanded, setBoostsExpanded] = useState(false);
   const [confirmResetResearchOpen, setConfirmResetResearchOpen] = useState(false);
-  const [claimingContractId, setClaimingContractId] = useState<ClanWeeklyContractId | null>(null);
 
   // Roster & invites state
   const [transferTarget, setTransferTarget] = useState<{ id: string; nick: string } | null>(null);
@@ -574,7 +572,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             </div>
             <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all"
+                className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width]"
                 style={{ width: `${clanLv.progressPct}%` }}
               />
             </div>
@@ -1080,7 +1078,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
               {manageExpanded && (
                 <div
                   onClick={(e) => e.target === e.currentTarget && setManageExpanded(false)}
-                  className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                  className="fixed inset-0 z-[65] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
                 >
                   <SwipeSheet
                     onClose={() => setManageExpanded(false)}
@@ -1373,168 +1371,14 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
               )}
             </div>
 
-            {/* RIGHT COLUMN: SHARED WEEKLY CLAN CONTRACTS (Restrained Header + Distinct Contract Rows) */}
-            <div className="lg:col-span-6">
-              <div className="rounded-2xl bg-[#0a0e18] border border-slate-800/90 overflow-hidden">
-                <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
-                      <Swords className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-[13px] font-bold text-emerald-200 tracking-tight truncate">
-                      {isEn ? 'Weekly Contracts' : 'Контракты недели'}
-                    </span>
-                    <span className="text-[11px] font-mono-num font-semibold text-emerald-300/80 shrink-0">
-                      {doneContractsCount}/{CLAN_WEEKLY_CONTRACTS.length}
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-mono-num text-emerald-200/75 flex items-center gap-1 whitespace-nowrap shrink-0">
-                    <Clock className="w-3 h-3 text-emerald-300/80" />
-                    {weekResetLabel}
-                  </span>
-                </div>
-
-                <div className="divide-y divide-slate-800/70">
-                {CLAN_WEEKLY_CONTRACTS.map((def) => {
-                  const rawVal = Number(wc[def.metric] || 0);
-                  const val = def.metric === 'treasuryUsd' ? Math.round(rawVal) : Math.floor(rawVal);
-                  const cappedVal = Math.min(def.target, val);
-                  const pct = Math.min(100, Math.round((cappedVal / def.target) * 100));
-                  const completed = rawVal >= def.target;
-                  const claimed = wc.claimedContractIds.includes(def.id);
-                  const busy = claimingContractId === def.id;
-                  const progText =
-                    def.metric === 'treasuryUsd'
-                      ? `$${cappedVal}/$${def.target}`
-                      : `${cappedVal}/${def.target}`;
-                  const exactHint =
-                    def.id === 'cw_trades'
-                      ? isEn
-                        ? 'Counts closed Spot, Limit, and Futures trades from all clan members this week. Reward can be claimed once per member.'
-                        : 'Считаются закрытые сделки на Споте, Лимитных ордерах и Фьючерсах от всех участников клана за неделю. Забрать награду может каждый участник.'
-                      : def.id === 'cw_minigames'
-                        ? isEn
-                          ? 'Counts online wins by clan members in Mafia, Battleship, and Crypto Racing in the Games tab.'
-                          : 'Считаются победы соклановцев в онлайн-Мафии, Морском бое и Крипто-Гонках во вкладке «Игры».'
-                        : isEn
-                          ? 'Counts all cash donations made by clan members to the Clan Treasury ($25–$5,000 slider in HQ) this week.'
-                          : 'Считаются любые пополнения казны клана участниками (ползунок $25–$5,000 в Штабе) за текущую неделю.';
-
-                  return (
-                    <div
-                      key={def.id}
-                      className={`px-3.5 py-4 space-y-3 ${
-                        completed && !claimed ? 'bg-amber-500/[0.04]' : ''
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div
-                            className={`relative w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 text-lg leading-none ${
-                              claimed
-                                ? 'bg-emerald-500/12 border-emerald-400/40'
-                                : completed
-                                  ? 'bg-amber-500/15 border-amber-400/45'
-                                  : 'bg-[#070a12] border-slate-800/90'
-                            }`}
-                            aria-hidden="true"
-                          >
-                            <span>{def.icon}</span>
-                            {claimed && (
-                              <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border border-[#0a0e18] text-slate-950 flex items-center justify-center">
-                                <Check className="w-2.5 h-2.5 stroke-[3]" />
-                              </span>
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-white leading-snug">
-                              {isEn ? def.enTitle : def.ruTitle}
-                            </div>
-                            <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                              {isEn ? def.enDesc : def.ruDesc}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-xs font-mono-num font-bold text-slate-200 whitespace-nowrap">
-                            {progText}
-                          </span>
-                          <InfoNotePopover
-                            title={`${def.icon} ${isEn ? def.enTitle : def.ruTitle}`}
-                            body={exactHint}
-                            ariaLabel={isEn ? 'Contract details' : 'Подробнее о контракте'}
-                            tone="amber"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            claimed
-                              ? 'bg-emerald-400'
-                              : completed
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400/70'
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-slate-400">
-                          <span className="text-amber-300 font-semibold">+${def.clanTreasuryReward}</span>
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-slate-300">+{def.clanXpReward} XP</span>
-                          {'memberVaultEnergy' in def && def.memberVaultEnergy ? (
-                            <>
-                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                              <span className="text-emerald-300">+{def.memberVaultEnergy}⚡</span>
-                            </>
-                          ) : null}
-                          {'memberVaultStress' in def && def.memberVaultStress ? (
-                            <>
-                              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                              <span className="text-emerald-300">+{def.memberVaultStress}🧠</span>
-                            </>
-                          ) : null}
-                          <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                          <span className="text-slate-300">+{def.memberSeasonPts} pts</span>
-                        </div>
-
-                        {claimed ? (
-                          <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 whitespace-nowrap shrink-0">
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{isEn ? 'Claimed' : 'Получено'}</span>
-                          </span>
-                        ) : completed && onClaimWeeklyContract ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              setClaimingContractId(def.id);
-                              try {
-                                await onClaimWeeklyContract(def.id);
-                              } finally {
-                                setClaimingContractId(null);
-                              }
-                            }}
-                            className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/60 text-amber-100 text-xs font-extrabold transition active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
-                          >
-                            {busy ? '...' : isEn ? 'Claim' : 'Забрать'}
-                          </button>
-                        ) : (
-                          <span className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap shrink-0">
-                            {pct}%
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-                </div>
-              </div>
-            </div>
+            {/* RIGHT COLUMN: SHARED WEEKLY CLAN CONTRACTS */}
+            <ClanContractsView
+              lang={state.lang}
+              weeklyContracts={wc}
+              doneContractsCount={doneContractsCount}
+              weekResetLabel={weekResetLabel}
+              onClaimWeeklyContract={onClaimWeeklyContract}
+            />
           </div>
         ) : (
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-6 text-center space-y-3">
@@ -1643,201 +1487,33 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
         />
       )}
 
-      {/* CONFIRMATION DIALOGS */}
-      <ConfirmDialog
-        open={confirmLeaveOpen}
-        title={isEn ? 'Leave current clan?' : 'Выйти из текущего клана?'}
-        body={
-          myRoleId === 'leader'
-            ? isEn
-              ? 'Leadership will automatically pass to the Deputy who has been in the clan the longest (or the highest-ranked longest-serving member). The clan level, XP, and treasury stay intact; the clan only closes if you are the last member. You will get a 24-hour cooldown before joining or creating another clan.'
-              : 'Лидерство автоматически перейдёт к Заместителю, который состоит в клане дольше всех (или к старшему по званию и стажу участнику). Уровень, опыт и казна клана полностью сохранятся — клан закроется, только если в нём никого не останется. После выхода будет кд 24 часа на вступление в новый клан.'
-            : isEn
-              ? 'You will lose active clan perks and receive a 24-hour cooldown before joining or founding a new clan. The clan’s level, XP, and treasury remain intact.'
-              : 'Ты потеряешь активные бонусы клана и получишь кд 24 часа на вступление или создание нового клана. Уровень, опыт и казна клана при твоём выходе не снизятся.'
-        }
-        confirmLabel={isEn ? 'Leave clan' : 'Выйти из клана'}
-        cancelLabel={t.cancelBtn}
-        onConfirm={() => {
-          setConfirmLeaveOpen(false);
-          onLeaveSyndicate();
-          onSetClanView('browse');
-        }}
-        onCancel={() => setConfirmLeaveOpen(false)}
+      {/* CONFIRMATION DIALOGS & DISBAND MODAL */}
+      <ClanModals
+        lang={state.lang}
+        myRoleId={myRoleId}
+        clanTag={mySyndicate.tag || ''}
+        confirmLeaveOpen={confirmLeaveOpen}
+        onCloseLeaveConfirm={() => setConfirmLeaveOpen(false)}
+        onLeaveSyndicate={onLeaveSyndicate}
+        transferTarget={transferTarget}
+        transferring={transferring}
+        onSetTransferring={setTransferring}
+        onCloseTransferConfirm={() => setTransferTarget(null)}
+        onTransferClanLeader={onTransferClanLeader}
+        confirmResetResearchOpen={confirmResetResearchOpen}
+        boughtUpgradesCount={boughtUpgradesCount}
+        researchRefundAmount={researchRefundAmount}
+        onCloseResetResearchConfirm={() => setConfirmResetResearchOpen(false)}
+        onResetClanResearch={onResetClanResearch}
+        disbandModalOpen={disbandModalOpen}
+        disbandTagInput={disbandTagInput}
+        disbanding={disbanding}
+        onChangeDisbandTagInput={setDisbandTagInput}
+        onSetDisbanding={setDisbanding}
+        onCloseDisbandModal={() => setDisbandModalOpen(false)}
+        onDisbandClan={onDisbandClan}
+        onSetClanView={onSetClanView}
       />
-
-      <ConfirmDialog
-        open={Boolean(transferTarget)}
-        title={isEn ? 'Transfer Leadership?' : 'Передать пост лидера клана?'}
-        body={
-          isEn
-            ? `Are you sure you want to transfer clan leadership to ${transferTarget?.nick}? You will step down to Deputy, and they will become the Clan Leader.`
-            : `Ты действительно хочешь передать пост лидера клана игроку ${transferTarget?.nick}? Ты перейдёшь на роль Заместителя, а он станет полноправным лидером клана.`
-        }
-        confirmLabel={
-          transferring
-            ? isEn
-              ? 'Transferring...'
-              : 'Передаём...'
-            : isEn
-              ? 'Transfer Leader'
-              : 'Передать лидерство'
-        }
-        cancelLabel={t.cancelBtn}
-        onConfirm={async () => {
-          if (!transferTarget || !onTransferClanLeader || transferring) return;
-          setTransferring(true);
-          await onTransferClanLeader(transferTarget.id, transferTarget.nick);
-          setTransferring(false);
-          setTransferTarget(null);
-        }}
-        onCancel={() => {
-          if (!transferring) setTransferTarget(null);
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmResetResearchOpen}
-        title={isEn ? 'Reset Clan Research Tree?' : 'Сбросить древо исследований?'}
-        body={
-          isEn
-            ? `All ${boughtUpgradesCount} researched technologies will be reset so you can choose a new specialization. The clan treasury will receive a 50% refund ($${researchRefundAmount}).`
-            : `Все изученные технологии (${boughtUpgradesCount} шт.) будут сброшены, чтобы выбрать новую специализацию клана. В казну вернётся 50% стоимости ($${researchRefundAmount}).`
-        }
-        confirmLabel={
-          isEn
-            ? `Reset (+$${researchRefundAmount})`
-            : `Сбросить (+$${researchRefundAmount})`
-        }
-        cancelLabel={t.cancelBtn}
-        onConfirm={() => {
-          setConfirmResetResearchOpen(false);
-          onResetClanResearch?.();
-        }}
-        onCancel={() => setConfirmResetResearchOpen(false)}
-      />
-
-      {disbandModalOpen && myRoleId === 'leader' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          onClick={() => {
-            if (!disbanding) setDisbandModalOpen(false);
-          }}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-[#0d1220] border border-rose-500/45 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3.5 bg-rose-950/35 border-b border-rose-500/30 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/45 flex items-center justify-center text-rose-300 shrink-0">
-                  <AlertTriangle className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold text-white truncate">
-                    {isEn ? `Disband [${mySyndicate.tag}]?` : `Распустить клан [${mySyndicate.tag}]?`}
-                  </h3>
-                  <div className="text-[11px] text-rose-200/80 truncate">
-                    {isEn ? 'Irreversible leader action' : 'Необратимое действие лидера'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={disbanding}
-                onClick={() => setDisbandModalOpen(false)}
-                aria-label={isEn ? 'Close' : 'Закрыть'}
-                className="w-8 h-8 rounded-xl bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-4">
-              <div className="rounded-xl bg-rose-950/25 border border-rose-500/30 p-3 text-xs text-rose-100/90 leading-relaxed space-y-1.5">
-                <p>
-                  {isEn
-                    ? `Disbanding [${mySyndicate.tag}] will immediately remove all members, delete the clan chat, and permanently wipe all clan XP, treasury, and researched technologies.`
-                    : `Роспуск клана [${mySyndicate.tag}] немедленно исключит всех участников, удалит клановый чат и навсегда сотрёт опыт, казну и все исследования клана.`}
-                </p>
-                <p className="text-rose-200/80 text-[11px]">
-                  {isEn
-                    ? 'Tip: If you only want to step down while keeping the clan alive, use "Leave" instead — leadership will pass to your longest-serving Deputy.'
-                    : 'Совет: если хочешь просто уйти и сохранить клан, используй «Выйти» — лидерство автоматически перейдёт заму со стажем.'}
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-200">
-                  {isEn ? (
-                    <>
-                      Type clan tag <span className="font-mono-num text-rose-300 font-bold">{mySyndicate.tag}</span> to confirm:
-                    </>
-                  ) : (
-                    <>
-                      Введи тег клана <span className="font-mono-num text-rose-300 font-bold">{mySyndicate.tag}</span> для подтверждения:
-                    </>
-                  )}
-                </label>
-                <input
-                  type="text"
-                  value={disbandTagInput}
-                  disabled={disbanding}
-                  onChange={(e) => setDisbandTagInput(e.target.value.toUpperCase().slice(0, 8))}
-                  placeholder={mySyndicate.tag}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="w-full min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 focus:border-rose-400 px-3.5 text-sm font-mono-num font-bold tracking-wider text-white uppercase placeholder:text-slate-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={disbanding}
-                  onClick={() => setDisbandModalOpen(false)}
-                  className="min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition disabled:opacity-50"
-                >
-                  {t.cancelBtn}
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    disbanding ||
-                    !onDisbandClan ||
-                    disbandTagInput.trim().toUpperCase() !== (mySyndicate.tag || '').trim().toUpperCase()
-                  }
-                  onClick={async () => {
-                    if (!onDisbandClan || disbanding) return;
-                    const expected = (mySyndicate.tag || '').trim().toUpperCase();
-                    if (!expected || disbandTagInput.trim().toUpperCase() !== expected) return;
-                    setDisbanding(true);
-                    const ok = await onDisbandClan(disbandTagInput.trim().toUpperCase());
-                    setDisbanding(false);
-                    if (ok) {
-                      setDisbandModalOpen(false);
-                      setDisbandTagInput('');
-                      onSetClanView('browse');
-                    }
-                  }}
-                  className="min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-rose-950/40 disabled:text-rose-300/40 disabled:border-rose-900/50 border border-rose-400/60 text-white text-xs font-extrabold transition flex items-center justify-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>
-                    {disbanding
-                      ? isEn
-                        ? 'Disbanding...'
-                        : 'Распускаем...'
-                      : isEn
-                        ? 'Disband Clan'
-                        : 'Распустить клан'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

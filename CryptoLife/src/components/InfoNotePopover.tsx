@@ -199,7 +199,7 @@ export const InfoNotePopover: React.FC<InfoNotePopoverProps> = ({
               zIndex: 140,
               opacity: coords.ready ? 1 : 0,
             }}
-            className={`rounded-xl bg-[#0e1424]/98 backdrop-blur-md border ${popoverBorderCls} px-3 py-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.72)] text-[11.5px] leading-snug text-slate-200 transition-opacity duration-100`}
+            className={`rounded-xl bg-[#0e1424]/98 sm:backdrop-blur-md border ${popoverBorderCls} px-3 py-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.72)] text-[11.5px] leading-snug text-slate-200 transition-opacity duration-100`}
           >
             {/* Caret arrow pointing at the (!) trigger */}
             <span

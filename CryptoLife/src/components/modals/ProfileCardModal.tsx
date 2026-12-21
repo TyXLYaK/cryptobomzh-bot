@@ -630,7 +630,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                         </div>
                         <div className="h-2 rounded-full bg-rose-500/35 overflow-hidden">
                           <div
-                            className="h-full bg-emerald-400 transition-all"
+                            className="h-full bg-emerald-400 transition-[width]"
                             style={{ width: `${Math.max(4, Math.min(100, traderStats.winRatePct))}%` }}
                           />
                         </div>
@@ -967,7 +967,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
               e.stopPropagation();
               if (e.target === e.currentTarget) setCustomizeOpen(false);
             }}
-            className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            className="fixed inset-0 z-[90] bg-black/80 sm:backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           >
             <div className="w-full max-w-[390px] max-h-[84dvh] rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden">
               {/* Overlay Header */}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Send } from 'lucide-react';
+import { Send, Timer, Zap } from 'lucide-react';
 import {
   formatLapTimeMs,
   RACE_CAR_SPECS,
@@ -47,9 +47,9 @@ export const RaceStandingsList: React.FC<RaceStandingsListProps> = ({ room, isEn
                 {r.position}
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-extrabold text-white truncate">
-                  {r.nick}
-                  {r.ersBoostTicks > 0 && ' ⚡'}
+                <div className="text-xs font-extrabold text-white truncate flex items-center gap-1">
+                  <span className="truncate">{r.nick}</span>
+                  {r.ersBoostTicks > 0 && <Zap className="w-3 h-3 text-amber-300 shrink-0" />}
                   {(r.ersDefendTicks || 0) > 0 && ' 🛡️'}
                   {r.inSlipstream && ' 💨'}
                   {r.punctured && ' 💥'}
@@ -59,10 +59,14 @@ export const RaceStandingsList: React.FC<RaceStandingsListProps> = ({ room, isEn
                   {carSpec ? (isEn ? carSpec.enName : carSpec.ruName) : r.carId} |{' '}
                   <span className={tempMeta.cls}>{tempMeta.text}</span>
                   {r.bestLapMs != null && (
-                    <span className={hasFastestLap ? ' text-amber-300 font-bold' : ''}>
+                    <span className={`inline-flex items-center gap-0.5 align-middle ${hasFastestLap ? 'text-amber-300 font-bold' : ''}`}>
                       {' | '}
-                      {hasFastestLap ? '⚡' : '⏱️'}
-                      {formatLapTimeMs(r.bestLapMs)}
+                      {hasFastestLap ? (
+                        <Zap className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <Timer className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>{formatLapTimeMs(r.bestLapMs)}</span>
                     </span>
                   )}
                 </div>
@@ -90,7 +94,7 @@ export const RaceStandingsList: React.FC<RaceStandingsListProps> = ({ room, isEn
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-0.5">
                   <div
-                    className="h-full rounded-full transition-all"
+                    className="h-full rounded-full transition-[width]"
                     style={{
                       width: `${Math.max(4, Math.min(100, r.tireWear))}%`,
                       backgroundColor: r.tireWear <= 25 ? '#f43f5e' : tMeta.dot,

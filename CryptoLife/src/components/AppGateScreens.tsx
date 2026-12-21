@@ -28,7 +28,7 @@ const GateToastList: React.FC<{ toasts: ToastItem[]; onDismiss: (id: number) => 
         <div
           key={item.id}
           onClick={() => onDismiss(item.id)}
-          className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border flex items-center gap-2 ${
+          className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl sm:backdrop-blur-md text-center border flex items-center gap-2 ${
             item.tone === 'rose'
               ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
               : item.tone === 'amber'

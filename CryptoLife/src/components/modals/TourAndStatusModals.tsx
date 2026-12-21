@@ -53,8 +53,8 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
       aria-live="polite"
       aria-label={titleText}
     >
-      <div className="absolute inset-x-0 px-2.5 sm:px-4 flex justify-center transition-all duration-200 bottom-[72px] sm:bottom-5">
-        <div className="pointer-events-auto w-full sm:max-w-md rounded-2xl bg-[#0c101b]/95 backdrop-blur-md border border-emerald-500/45 shadow-[0_12px_32px_rgba(0,0,0,0.65)] overflow-hidden unlock-enter">
+      <div className="absolute inset-x-0 px-2.5 sm:px-4 flex justify-center transition-[bottom,transform] duration-200 bottom-[72px] sm:bottom-5">
+        <div className="pointer-events-auto w-full sm:max-w-md rounded-2xl bg-[#0c101b]/95 sm:backdrop-blur-md border border-emerald-500/45 shadow-[0_12px_32px_rgba(0,0,0,0.65)] overflow-hidden unlock-enter">
           <div className="px-3 py-2 bg-emerald-950/40 border-b border-emerald-500/25 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
@@ -94,7 +94,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 {TUTORIAL_CONTENT.map((_, i) => (
                   <span
                     key={i}
-                    className={`h-1.5 rounded-full transition-all ${
+                    className={`h-1.5 rounded-full transition-[width,background-color] ${
                       i === step ? 'w-5 bg-emerald-400' : i < step ? 'w-2 bg-emerald-500/50' : 'w-2 bg-slate-700'
                     }`}
                   />
@@ -145,7 +145,7 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[65] bg-black/80 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
@@ -280,7 +280,7 @@ export const TabTour: React.FC<TabTourProps> = ({ state, contextId, onClose, onO
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[60] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
@@ -379,7 +379,7 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
   useEffect(() => {
     if (!activeJob) return;
     setSmoothNowMs(Date.now());
-    const id = window.setInterval(() => setSmoothNowMs(Date.now()), 100);
+    const id = window.setInterval(() => setSmoothNowMs(Date.now()), 300);
     return () => window.clearInterval(id);
   }, [activeJob]);
 
@@ -397,7 +397,7 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
     state.unreadChat || (hasClan(state) && state.unreadClanChat) || unreadDmCount > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 sm:backdrop-blur-md flex items-center justify-center p-4">
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-amber-400/40 p-6 text-center space-y-4 shadow-2xl">
         <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center mx-auto text-2xl">
           {jobMeta?.icon ?? '💼'}
@@ -463,7 +463,7 @@ export const SleepOverlay: React.FC<SleepOverlayProps> = ({ state }) => {
   const stressRelief = 25 + sb.sleepStressRelief;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 sm:backdrop-blur-md flex items-center justify-center p-4">
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-sky-400/40 p-6 text-center space-y-3 shadow-2xl">
         <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/35 text-sky-300 flex items-center justify-center mx-auto">
           <Moon className="w-6 h-6" />
@@ -504,7 +504,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({ state, onRestart, 
   const achCount = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-md flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-[#0c101b] border border-rose-500/45 p-5 space-y-4 shadow-2xl text-center">
         <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center mx-auto">
           <Skull className="w-6 h-6" />

@@ -64,7 +64,7 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
   useEffect(() => {
     if (!activeJob) return;
     setSmoothMs(Date.now());
-    const id = window.setInterval(() => setSmoothMs(Date.now()), 100);
+    const id = window.setInterval(() => setSmoothMs(Date.now()), 300);
     return () => window.clearInterval(id);
   }, [activeJob]);
 
@@ -120,7 +120,7 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
         <div className="space-y-1">
           <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all ${
+              className={`h-full rounded-full transition-[width] ${
                 jobsUnlocked
                   ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
                   : 'bg-amber-500'

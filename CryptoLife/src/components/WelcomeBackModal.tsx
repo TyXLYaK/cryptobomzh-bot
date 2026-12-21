@@ -59,7 +59,7 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onContinue()}
-      className="fixed inset-0 z-[122] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[122] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
     >
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-emerald-400/35 shadow-2xl overflow-hidden">
         <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">

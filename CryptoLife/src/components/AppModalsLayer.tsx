@@ -1391,8 +1391,8 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
               if (res.ok) {
                 notify(
                   state.lang === 'en'
-                    ? '⚡ Energy declined — futures closed at current price'
-                    : '⚡ Отказ от энергии — фьючерс закрыт по текущему курсу'
+                    ? 'Energy declined — futures closed at current price'
+                    : 'Отказ от энергии — фьючерс закрыт по текущему курсу'
                 );
               }
             }}

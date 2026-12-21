@@ -54,7 +54,7 @@ const ActiveFuturesStripInner: React.FC<ActiveFuturesStripProps> = ({
     return (
       <div className="fixed right-2.5 bottom-[calc(62px+env(safe-area-inset-bottom))] lg:static z-[25] flex justify-end pointer-events-none">
         <div
-          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#0b101d]/96 backdrop-blur-md border px-2.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.65)] ${
+          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#0b101d]/96 sm:backdrop-blur-md border px-2.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.65)] ${
             isDanger
               ? 'border-rose-400/70 shadow-[0_0_18px_rgba(244,63,94,0.3)]'
               : isProfit
@@ -101,7 +101,7 @@ const ActiveFuturesStripInner: React.FC<ActiveFuturesStripProps> = ({
   return (
     <div className="fixed inset-x-2.5 bottom-[calc(60px+env(safe-area-inset-bottom))] lg:static lg:inset-x-auto lg:bottom-auto z-[25] pointer-events-none">
       <div
-        className={`pointer-events-auto rounded-2xl bg-[#0b101d]/96 backdrop-blur-md border px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.68)] flex items-center justify-between gap-2 ${
+        className={`pointer-events-auto rounded-2xl bg-[#0b101d]/96 sm:backdrop-blur-md border px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.68)] flex items-center justify-between gap-2 ${
           isDanger
             ? 'border-rose-400/75 shadow-[0_0_20px_rgba(244,63,94,0.28)]'
             : isProfit

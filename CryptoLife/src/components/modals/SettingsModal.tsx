@@ -622,7 +622,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           else onClose();
         }
       }}
-      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm safe-pt flex items-end sm:items-center justify-center p-0 sm:p-3"
+      className="fixed inset-0 z-[120] bg-black/80 sm:backdrop-blur-sm safe-pt flex items-end sm:items-center justify-center p-0 sm:p-3"
     >
       {/* Main Compact Settings Hub */}
       <SwipeSheet

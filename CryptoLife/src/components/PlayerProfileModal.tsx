@@ -133,7 +133,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[70] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
@@ -209,7 +209,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 </span>
               </div>
               <div className="pt-2 text-xs font-mono-num text-slate-400">
-                {isEn ? `Season #${profile.seasonNumber}` : `Сезон #${profile.seasonNumber}`} |{' '}
+                {isEn ? `Season ${profile.seasonNumber}` : `Сезон ${profile.seasonNumber}`} |{' '}
                 <span className="text-emerald-400 font-bold">
                   {profile.seasonPoints.toLocaleString('en-US')} pts
                 </span>
@@ -318,7 +318,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
                     <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
                       <div className="text-[11px] text-slate-400">
-                        {isEn ? `Season #${profile.seasonNumber}` : `Сезон #${profile.seasonNumber}`}
+                        {isEn ? `Season ${profile.seasonNumber}` : `Сезон ${profile.seasonNumber}`}
                       </div>
                       <div className="text-base font-extrabold text-sky-300">
                         {profile.seasonPoints.toLocaleString('en-US')} pts

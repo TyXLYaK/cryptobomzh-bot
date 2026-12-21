@@ -33,7 +33,7 @@ export const FeatureUnlockToast: React.FC<FeatureUnlockToastProps> = ({
       aria-live="polite"
       className="fixed top-[calc(env(safe-area-inset-top,0px)+10px)] left-1/2 -translate-x-1/2 z-[62] w-[min(94vw,416px)] pointer-events-auto animate-in"
     >
-      <div className="rounded-2xl bg-[#0d1322]/95 border border-amber-400/60 backdrop-blur-md shadow-[0_14px_38px_rgba(0,0,0,0.68)] px-3 py-2.5 space-y-2">
+      <div className="rounded-2xl bg-[#0d1322]/95 border border-amber-400/60 sm:backdrop-blur-md shadow-[0_14px_38px_rgba(0,0,0,0.68)] px-3 py-2.5 space-y-2">
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">

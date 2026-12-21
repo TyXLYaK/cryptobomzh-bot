@@ -1144,7 +1144,7 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
             alt={en ? currentHome.enName : currentHome.ruName}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed((prev) => ({ ...prev, [currentHome.id]: true }))}
-            className="w-full h-full object-cover object-center transition-all duration-500"
+            className="w-full h-full object-cover object-center transition-opacity duration-500"
           />
         )}
 
@@ -1197,12 +1197,12 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
 
         {/* Quiet top-left mood caption — clean translucent scrim, far from Hero, Cat & Car */}
         <div className="absolute top-2 left-2.5 z-10 pointer-events-none flex items-center gap-1.5 max-w-[calc(100%-20px)]">
-          <div className="px-2.5 py-1 rounded-lg bg-[#070a12]/72 border border-white/[0.06] backdrop-blur-sm text-[11px] font-bold flex items-center gap-1.5 truncate">
+          <div className="px-2.5 py-1 rounded-lg bg-[#070a12]/72 border border-white/[0.06] sm:backdrop-blur-sm text-[11px] font-bold flex items-center gap-1.5 truncate">
             <span>{moodDef.emoji}</span>
             <span className={`${moodDef.textCls} truncate`}>{en ? moodDef.en : moodDef.ru}</span>
           </div>
           {prestigeTier && (
-            <div className="sm:hidden px-2 py-1 rounded-lg bg-[#070a12]/72 border border-amber-400/35 backdrop-blur-sm text-[10.5px] font-extrabold text-amber-300 flex items-center gap-1 shrink-0">
+            <div className="sm:hidden px-2 py-1 rounded-lg bg-[#070a12]/72 border border-amber-400/35 sm:backdrop-blur-sm text-[10.5px] font-extrabold text-amber-300 flex items-center gap-1 shrink-0">
               <PrestigeTierIcon tierId={prestigeTier.id} className="w-3.5 h-3.5 shrink-0" />
               <span>{en ? prestigeTier.enTitle : prestigeTier.ruTitle}</span>
             </div>

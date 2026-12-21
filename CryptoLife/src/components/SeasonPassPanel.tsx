@@ -501,8 +501,8 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
             <div className="min-w-0 space-y-1">
               <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight leading-tight">
                 {isEn
-                  ? `Season Pass #${seasonClock.seasonNumber}`
-                  : `Сезонный пропуск #${seasonClock.seasonNumber}`}
+                  ? `Season Pass ${seasonClock.seasonNumber}`
+                  : `Сезонный пропуск ${seasonClock.seasonNumber}`}
               </h2>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-200 font-mono-num">
                 <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
@@ -584,7 +584,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
             </div>
             <div className="h-2.5 rounded-full bg-black/50 border border-amber-400/30 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-emerald-300 transition-all duration-300"
+                className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-emerald-300 transition-[width] duration-300"
                 style={{ width: `${tierProgressPct}%` }}
               />
             </div>

@@ -202,7 +202,7 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
           {/* Session Progress Bar */}
           <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
             <div
-              className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+              className="h-full rounded-full bg-emerald-400 transition-[width] duration-300"
               style={{
                 width: `${Math.max(
                   6,

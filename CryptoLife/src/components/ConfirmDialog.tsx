@@ -24,7 +24,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onCancel()}
-      className="fixed inset-0 z-[105] bg-black/70 backdrop-blur-sm flex items-center justify-center px-4"
+      className="fixed inset-0 z-[105] bg-black/70 sm:backdrop-blur-sm flex items-center justify-center px-4"
     >
       <div className="w-full max-w-sm rounded-2xl bg-[#0c101b] border border-amber-400/40 p-4 space-y-3 screen-enter">
         <div className="flex items-start gap-2.5">

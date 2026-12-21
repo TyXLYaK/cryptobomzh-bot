@@ -645,7 +645,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-2 rounded-full bg-slate-800/90 overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all ${
+                    className={`h-full rounded-full transition-[width] ${
                       activeGoal.canBuy
                         ? 'bg-emerald-400'
                         : 'bg-gradient-to-r from-sky-500 to-emerald-400'
@@ -702,7 +702,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
                 <div className="flex items-center gap-2">
                   <div className="flex-1 h-2 rounded-full bg-slate-800/90 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
+                      className={`h-full rounded-full transition-[width] ${
                         canBuyPrestige ? 'bg-amber-400' : 'bg-gradient-to-r from-amber-500 to-yellow-300'
                       }`}
                       style={{ width: `${pPct}%` }}
@@ -781,7 +781,7 @@ const HomePanelInner: React.FC<HomePanelProps> = ({
                     </div>
                     <div className="h-1 w-full rounded-full bg-slate-900 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-emerald-500/75 transition-all"
+                        className="h-full rounded-full bg-emerald-500/75 transition-[width]"
                         style={{ width: `${rowPct}%` }}
                       />
                     </div>

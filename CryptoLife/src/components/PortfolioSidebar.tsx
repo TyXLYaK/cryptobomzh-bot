@@ -137,7 +137,7 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
               </div>
               <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                  className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-[width]"
                   style={{ width: `${career.progressPct}%` }}
                 />
               </div>

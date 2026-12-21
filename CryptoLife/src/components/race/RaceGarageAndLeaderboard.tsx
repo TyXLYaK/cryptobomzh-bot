@@ -380,8 +380,9 @@ export const RaceLeaderboardTab: React.FC<RaceLeaderboardTabProps> = ({
                     </div>
                   </div>
                   <div className="text-right font-mono-num shrink-0">
-                    <div className="text-xs font-extrabold text-amber-300">
-                      ⚡ {formatLapTimeMs(row.bestLapMs)}
+                    <div className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1">
+                      <Timer className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formatLapTimeMs(row.bestLapMs)}</span>
                     </div>
                   </div>
                 </div>

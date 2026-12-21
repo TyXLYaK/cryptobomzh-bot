@@ -38,7 +38,7 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
   return (
     <>
       {reviewDeal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 sm:backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-sky-400/45 p-4 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-black text-white flex items-center gap-1.5">
@@ -140,7 +140,7 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
       )}
 
       {reviewsModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 sm:backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-slate-700 p-4 space-y-3 shadow-2xl max-h-[80vh] flex flex-col">
             <div className="flex items-center justify-between gap-2 shrink-0">
               <div className="text-sm font-black text-white flex items-center gap-1.5 truncate">

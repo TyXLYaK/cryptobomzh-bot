@@ -67,7 +67,7 @@ export const AppFeedbackOverlays: React.FC<AppFeedbackOverlaysProps> = ({
           <div
             key={item.id}
             onClick={() => onDismissToast(item.id)}
-            className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xl backdrop-blur-md text-center border transition flex items-center gap-2 ${
+            className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xl sm:backdrop-blur-md text-center border transition flex items-center gap-2 ${
               item.tone === 'rose'
                 ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
                 : item.tone === 'amber'
@@ -143,7 +143,7 @@ export const AppFeedbackOverlays: React.FC<AppFeedbackOverlaysProps> = ({
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[115] pointer-events-auto max-w-[94vw] w-max">
           <div
             key={stressShakeSeq}
-            className="stress-fade-banner px-3.5 py-2 rounded-xl bg-rose-950/95 border border-rose-400/70 text-xs sm:text-sm font-extrabold text-rose-100 shadow-2xl backdrop-blur-md flex items-center gap-2.5"
+            className="stress-fade-banner px-3.5 py-2 rounded-xl bg-rose-950/95 border border-rose-400/70 text-xs sm:text-sm font-extrabold text-rose-100 shadow-2xl sm:backdrop-blur-md flex items-center gap-2.5"
           >
             <span className="shrink-0">🫨</span>
             <span className="truncate">

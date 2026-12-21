@@ -100,7 +100,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
           </div>
           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-300 ${
+              className={`h-full rounded-full transition-[width] duration-300 ${
                 isDangerDebt ? 'bg-rose-500' : state.debt > 0 ? 'bg-amber-400' : 'bg-emerald-500/40'
               }`}
               style={{ width: `${Math.max(state.debt > 0 ? 4 : 0, Math.max(creditUsagePct, bankruptcyPct))}%` }}
@@ -283,7 +283,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
             </div>
             <div className="h-[2px] w-full bg-slate-900">
               <div
-                className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
+                className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-300"
                 style={{ width: `${Math.round((ownedList.length / PRESTIGE_TIERS.length) * 100)}%` }}
               />
             </div>

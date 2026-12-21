@@ -72,7 +72,7 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <SwipeSheet
         onClose={onClose}
@@ -160,7 +160,7 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
             </div>
             <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-[width]"
                 style={{ width: `${career.progressPct}%` }}
               />
             </div>

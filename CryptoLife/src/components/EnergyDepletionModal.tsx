@@ -60,7 +60,7 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
   const adReadyNow = showRewardedAdRescue && adCooldownSec <= 0 && !adBusy;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 sm:backdrop-blur-sm flex items-center justify-center p-3">
       <div
         role="dialog"
         aria-modal="true"
@@ -93,7 +93,7 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
         {/* Countdown Progress Bar */}
         <div className="h-1.5 rounded-full bg-[#070a12] border border-slate-800/80 overflow-hidden">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-300"
+            className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-[width] duration-300"
             style={{ width: `${pct}%` }}
           />
         </div>

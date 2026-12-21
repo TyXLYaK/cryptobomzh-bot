@@ -416,15 +416,15 @@ export const P2PActiveDealsView: React.FC<P2PActiveDealsViewProps> = ({
                     {deal.status === 'paid'
                       ? deal.amIMaker
                         ? en
-                          ? '⚡ Action required: Verify & Release'
-                          : '⚡ Твой ход: Проверь и отпусти эскроу'
+                          ? '● Action required: Verify & Release'
+                          : '● Твой ход: Проверь и отпусти эскроу'
                         : en
                           ? 'Waiting for creator release'
                           : 'Ждём отпуск от создателя'
                       : !deal.amIMaker
                         ? en
-                          ? '⚡ Action required: Transfer assets'
-                          : '⚡ Твой ход: Переведи активы'
+                          ? '● Action required: Transfer assets'
+                          : '● Твой ход: Переведи активы'
                         : en
                           ? 'Waiting for taker transfer'
                           : 'Ждём перевод контрагента'}

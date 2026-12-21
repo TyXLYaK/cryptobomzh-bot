@@ -149,7 +149,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
 
           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
             <div
-              className={`h-full transition-all duration-300 ${
+              className={`h-full transition-[width] duration-300 ${
                 optIsTie ? 'bg-amber-400' : optWinning ? 'bg-emerald-400' : 'bg-rose-400'
               }`}
               style={{ width: `${optProgressPct}%` }}

@@ -220,7 +220,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
 
         <div className="w-full h-1 rounded-full bg-slate-900/90 border border-slate-800/80 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-amber-500 via-amber-300 to-yellow-200 transition-all"
+            className="h-full bg-gradient-to-r from-amber-500 via-amber-300 to-yellow-200 transition-[width]"
             style={{ width: `${levelStepPct}%` }}
           />
         </div>
@@ -682,7 +682,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
         <>
           <div
             onClick={() => setMoreMenuOpen(false)}
-            className="lg:hidden fixed inset-0 z-30 bg-black/65 backdrop-blur-[2px]"
+            className="lg:hidden fixed inset-0 z-30 bg-black/65 sm:backdrop-blur-[2px]"
           />
           <div
             onTouchStart={(e) => {
@@ -708,7 +708,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                 ? { transform: `translateY(${sheetDragY}px)`, transition: 'none' }
                 : undefined
             }
-            className="lg:hidden fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-50 max-h-[calc(100dvh-82px)] overflow-y-auto rounded-t-3xl bg-[#0c101b]/98 border-t border-x border-slate-700/90 px-3 pt-2 pb-3.5 shadow-[0_-12px_36px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2.5 sheet-enter"
+            className="lg:hidden fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-50 max-h-[calc(100dvh-82px)] overflow-y-auto rounded-t-3xl bg-[#0c101b]/99 border-t border-x border-slate-700/90 px-3 pt-2 pb-3.5 shadow-[0_-12px_36px_rgba(0,0,0,0.75)] space-y-2.5 sheet-enter"
           >
             <div className="flex justify-center pb-0.5">
               <span className="w-10 h-1 rounded-full bg-slate-600/80" aria-hidden="true" />
@@ -732,7 +732,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
         </>
       )}
 
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/98 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav shadow-[0_-4px_24px_rgba(0,0,0,0.7)]">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/99 border-t border-slate-800/90 safe-bottom-nav shadow-[0_-4px_24px_rgba(0,0,0,0.7)]">
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1 px-1.5 pt-1 pb-0.5">
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;

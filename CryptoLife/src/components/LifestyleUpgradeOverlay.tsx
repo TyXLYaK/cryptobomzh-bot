@@ -103,7 +103,7 @@ export const LifestyleUpgradeOverlay: React.FC<LifestyleUpgradeOverlayProps> = (
       onClick={onDismiss}
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-[92] bg-black/55 backdrop-blur-[3px] flex items-center justify-center p-4 animate-[screenEnter_220ms_cubic-bezier(0.22,1,0.36,1)_both]"
+      className="fixed inset-0 z-[92] bg-black/55 sm:backdrop-blur-[3px] flex items-center justify-center p-4 animate-[screenEnter_220ms_cubic-bezier(0.22,1,0.36,1)_both]"
     >
       <div
         onClick={(e) => e.stopPropagation()}

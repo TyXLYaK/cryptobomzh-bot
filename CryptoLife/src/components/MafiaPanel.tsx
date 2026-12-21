@@ -1683,7 +1683,7 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   const createTableModal = createOpen && (
     <div
       onClick={(e) => e.target === e.currentTarget && setCreateOpen(false)}
-      className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[75] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >

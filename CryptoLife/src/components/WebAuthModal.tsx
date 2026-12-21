@@ -545,7 +545,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
       className={
         isScreen
           ? 'min-h-[100dvh] w-full bg-[#070910] bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(14,165,233,0.08),transparent_50%)] text-slate-100 safe-pt safe-pb-compact flex items-center justify-center px-3.5 py-4 sm:p-6 overflow-y-auto'
-          : 'fixed inset-0 z-[125] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center px-3.5 py-4 overflow-y-auto'
+          : 'fixed inset-0 z-[125] bg-black/80 sm:backdrop-blur-sm safe-pt flex items-center justify-center px-3.5 py-4 overflow-y-auto'
       }
     >
       <div className="w-full max-w-[404px] rounded-[22px] bg-[#0d121f] border border-slate-800/90 shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden my-auto">

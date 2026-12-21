@@ -1190,7 +1190,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                 </div>
                 <div className="h-1 rounded-full bg-slate-800/80 overflow-hidden">
                   <div
-                    className="h-full bg-emerald-400/80 transition-all"
+                    className="h-full bg-emerald-400/80 transition-[width]"
                     style={{ width: `${chPct}%` }}
                   />
                 </div>

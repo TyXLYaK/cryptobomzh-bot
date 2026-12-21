@@ -500,28 +500,38 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           className="min-h-[32px] px-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 disabled:bg-slate-900 disabled:text-slate-500 disabled:border-slate-800 border border-sky-400/35 text-sky-200 font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap"
         >
           <Moon className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {state.sleepSecLeft > 0
-              ? `${state.sleepSecLeft}${en ? 's' : 'с'}`
-              : state.sleptToday
-                ? en
-                  ? 'Slept today'
-                  : 'Сон уже был'
-                : en
-                  ? 'Sleep (+⚡ +🧠)'
-                  : 'Сон (+⚡ +🧠)'}
+          <span className="inline-flex items-center gap-1">
+            {state.sleepSecLeft > 0 ? (
+              `${state.sleepSecLeft}${en ? 's' : 'с'}`
+            ) : state.sleptToday ? (
+              en ? 'Slept today' : 'Сон уже был'
+            ) : (
+              <>
+                <span>{en ? 'Sleep' : 'Сон'}</span>
+                <span className="inline-flex items-center gap-0.5 opacity-90">
+                  (+<EnergyIcon className="w-3 h-3 shrink-0" />
+                  +<MentalIcon className="w-3 h-3 shrink-0" />)
+                </span>
+              </>
+            )}
           </span>
         </button>
       </div>
       {vaultInfoOpen && (
         <div className="pt-1.5 border-t border-slate-800/80 text-[11px] leading-snug text-slate-300 space-y-1">
-          <div>
-            <strong className="text-emerald-300">{en ? '⚡ Energy' : '⚡ Энергия'}</strong>
-            {en ? ' — spent on trades (low = wider spread).' : ' — тратится на сделки (низкая = выше спред).'}
+          <div className="flex items-center gap-1 flex-wrap">
+            <strong className="text-emerald-300 inline-flex items-center gap-1">
+              <EnergyIcon className="w-3 h-3 shrink-0" />
+              <span>{en ? 'Energy' : 'Энергия'}</span>
+            </strong>
+            <span>{en ? '— spent on trades (low = wider spread).' : '— тратится на сделки (низкая = выше спред).'}</span>
           </div>
-          <div>
-            <strong className="text-sky-300">{en ? '🧠 Calm' : '🧠 Спокойствие'}</strong>
-            {en ? ' — shields from tilt & extra fees.' : ' — защита от тильта и доп. комиссий.'}
+          <div className="flex items-center gap-1 flex-wrap">
+            <strong className="text-sky-300 inline-flex items-center gap-1">
+              <MentalIcon className="w-3 h-3 shrink-0" />
+              <span>{en ? 'Calm' : 'Спокойствие'}</span>
+            </strong>
+            <span>{en ? '— shields from tilt & extra fees.' : '— защита от тильта и доп. комиссий.'}</span>
           </div>
           <div className="text-slate-400">
             {vault.energyPool > 0 || vault.antistressPool > 0
@@ -705,7 +715,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
         ref={headerRef}
         className={`${
           hiddenOnMobile ? 'hidden lg:block ' : ''
-        }relative lg:sticky lg:top-0 inset-x-0 z-20 lg:z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
+        }relative lg:sticky lg:top-0 inset-x-0 z-20 lg:z-30 w-full bg-[#090d18]/98 border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
       >
         <div className="max-w-6xl mx-auto px-2 sm:px-3 pt-1 pb-1.5 space-y-1">
           {/* Row 1: Character + day/time + quick actions + expand toggle */}
@@ -1040,7 +1050,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
 
             <div className="h-1 w-full rounded-full bg-slate-800/95 ring-1 ring-inset ring-white/5 overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${focusBarClass}`}
+                className={`h-full rounded-full transition-[width] duration-300 ${focusBarClass}`}
                 style={{ width: `${focusBarPct}%` }}
               />
             </div>
@@ -1106,7 +1116,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
 
             <div className="h-1 w-full rounded-full bg-slate-800/95 ring-1 ring-inset ring-white/5 overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${stressBarClass}`}
+                className={`h-full rounded-full transition-[width] duration-300 ${stressBarClass}`}
                 style={{ width: `${stressBarPct}%` }}
               />
             </div>
@@ -1230,7 +1240,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                       </div>
                       <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
+                          className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-[width] duration-300"
                           style={{ width: `${stagePct}%` }}
                         />
                       </div>

@@ -1301,13 +1301,15 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   });
 
   test('500-error Telegram alerts, offline retention pushes, LiveOps analytics, DM in-game highlighting, and lazy splits stay in sync', async () => {
-    const [serverSrc, adminModalSrc, headerSrc, appSrc, socialSyncSrc] = await Promise.all([
+    const [serverSrc, adminModalMain, adminTrafficTab, headerSrc, appSrc, socialSyncSrc] = await Promise.all([
       readAllServerSources(),
       readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/admin/AdminTrafficTab.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
       readAllAppSources(),
       readAllSocialSyncSources(),
     ]);
+    const adminModalSrc = `${adminModalMain}\n${adminTrafficTab}`;
 
     // 1. 500-error Telegram alerts wired on dual-VPS server + INITIAL_COINS imported for /api/market/candles
     expect(serverSrc.includes('[${regionTag} 500 ALERT]')).toBe(true);

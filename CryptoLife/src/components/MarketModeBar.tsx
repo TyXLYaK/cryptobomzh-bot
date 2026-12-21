@@ -90,7 +90,7 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
         <div
           className={`absolute ${
             align === 'left' ? 'left-0' : 'right-0'
-          } top-[calc(100%+6px)] z-40 w-[216px] rounded-2xl bg-[#0c101b]/98 border border-slate-700/90 p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.85)] backdrop-blur-md space-y-1`}
+          } top-[calc(100%+6px)] z-40 w-[216px] rounded-2xl bg-[#0c101b]/98 border border-slate-700/90 p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.85)] sm:backdrop-blur-md space-y-1`}
         >
           {items.map((m) => (
             <button

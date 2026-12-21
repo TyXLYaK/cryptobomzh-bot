@@ -844,14 +844,24 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
               : 0;
             const gap = targetRow ? Math.max(1, targetVal - myVal) : 0;
 
+            const myHidden = Boolean(state.profileHidden);
+            const myCos = getCosmeticDef(state.equippedCosmeticId);
+            const myAvatar = myHidden ? '🕵️' : (activeMyTopRow?.avatar ?? state.avatar);
+
             return (
               <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0c101b] border border-emerald-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <RankBadge rank={activePlayerRank} size="md" />
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-extrabold text-white truncate">
-                      {isEn ? 'Your rank' : 'Твоё место'}
-                      <span className="text-slate-400 font-mono-num font-semibold ml-1">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-xl bg-[#070a12] border overflow-hidden flex items-center justify-center shrink-0 ${
+                      myHidden ? 'border-slate-700' : myCos.ringClass
+                    }`}
+                  >
+                    <AvatarDisplay avatar={myAvatar} emojiClassName="text-base" />
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <RankPill rank={activePlayerRank} />
+                      <span className="text-[11px] text-slate-400 font-mono-num font-semibold shrink-0">
                         / {activeTotalPlayers}
                       </span>
                     </div>
@@ -1013,6 +1023,8 @@ export const SocialPanel = React.memo(SocialPanelInner, (prev, next) => {
     a.seasonMedals === b.seasonMedals &&
     a.seasonPassClaimedFree === b.seasonPassClaimedFree &&
     a.seasonPassClaimedPro === b.seasonPassClaimedPro &&
+    a.avatar === b.avatar &&
+    a.profileHidden === b.profileHidden &&
     a.unlockedCosmetics === b.unlockedCosmetics &&
     a.equippedCosmeticId === b.equippedCosmeticId &&
     a.equippedMessageFrameId === b.equippedMessageFrameId &&

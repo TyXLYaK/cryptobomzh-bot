@@ -24,7 +24,7 @@ export const StoreReviewModal: React.FC<StoreReviewModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onLater()}
-      className="fixed inset-0 z-[125] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[125] bg-black/70 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
     >
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-amber-400/35 shadow-2xl overflow-hidden">
         <div className="px-5 pt-5 pb-4 text-center space-y-3.5 relative">
