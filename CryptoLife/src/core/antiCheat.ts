@@ -1320,6 +1320,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       const oTarget = finiteOrNaN(ord.targetPrice);
       const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
       const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : finiteOrNaN(ord.lockedCoinQty);
+      const oEntry = ord.entryPrice === undefined ? undefined : finiteOrNaN(ord.entryPrice);
       const bounds = VALID_COIN_SET.has(oCoin) ? coinBoundsById.get(oCoin as CoinId) : undefined;
       if (
         !bounds ||
@@ -1331,6 +1332,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         oTarget <= 0 ||
         oTarget < bounds.floor * 0.1 ||
         oTarget > bounds.ceiling * 10 ||
+        (oEntry !== undefined &&
+          (!Number.isFinite(oEntry) || oEntry <= 0 || oEntry < bounds.floor * 0.5 || oEntry > bounds.ceiling * 2)) ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
         oLocked > 1_000_000_000 ||

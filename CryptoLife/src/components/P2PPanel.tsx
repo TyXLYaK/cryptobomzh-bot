@@ -19,6 +19,7 @@ import {
 import {
   formatP2PResponseTime,
   getP2PTrustProfile,
+  isP2PRateWithinCorridor,
   P2P_AUTO_SLEEP_PRESETS_MIN,
   P2P_RULES,
   sanitizeP2PAutoSleepMin,
@@ -88,10 +89,20 @@ function mapP2PError(error: string | undefined, lang: 'ru' | 'en', extra?: P2PMu
       return en ? 'Online session required for player P2P' : 'Для P2P с игроками нужна онлайн-сессия';
     case 'insufficient_balance':
       return en ? 'Not enough USD balance for server escrow' : 'Не хватает USD для заморозки в эскроу';
+    case 'insufficient_scam_collateral':
+      return en
+        ? `Need $${extra?.requiredCollateral ?? P2P_RULES.minScamFineUsd} USD collateral to risk a fake receipt`
+        : `Для фейк-чека нужен залог $${extra?.requiredCollateral ?? P2P_RULES.minScamFineUsd} на балансе`;
     case 'insufficient_coins':
       return en ? 'Not enough coins for server escrow' : 'Не хватает монет для заморозки в эскроу';
     case 'min_order_10_usd':
       return en ? 'Minimum order is $10' : 'Минимальная сумма ордера — $10';
+    case 'rate_out_of_range': {
+      const pct = extra?.maxDeviationPct ?? Math.round(P2P_RULES.maxRateDeviationPct * 100);
+      return en
+        ? `Rate must stay within ±${pct}% of current market price`
+        : `Курс должен быть в пределах ±${pct}% от текущей рыночной цены`;
+    }
     case 'deal_limit_exceeded':
       return en
         ? `Exceeds your trust deal limit ($${extra?.maxDealUsd ?? 150})`
@@ -411,6 +422,17 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
       notify(mapP2PError('deal_limit_exceeded', state.lang, { ok: false, maxDealUsd: myProfile.maxDealUsd }));
       return;
     }
+    const corridor = isP2PRateWithinCorridor(parsedRate, selectedOrderCoin.price);
+    if (!corridor.ok) {
+      playSfx('error');
+      notify(
+        mapP2PError('rate_out_of_range', state.lang, {
+          ok: false,
+          maxDeviationPct: Math.round(corridor.maxDeviationPct * 100),
+        })
+      );
+      return;
+    }
     setBusyAction('create');
     try {
       await syncNow(buildSyncPayload(state, coins));
@@ -491,9 +513,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
     if (busyAction) return;
     setBusyAction(`paid_${deal.id}`);
     try {
-      if (!attemptScam) {
-        await syncNow(buildSyncPayload(state, coins));
-      }
+      await syncNow(buildSyncPayload(state, coins));
       const res = await markP2PDealPaidRemote(deal.id, attemptScam);
       if (!res.ok) {
         playSfx('error');
@@ -501,9 +521,16 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
         return;
       }
       setConfirmScamDealId(null);
-      if (!attemptScam) {
-        onApplyServerDelta(res, en ? `Escrow frozen for deal #${deal.id}` : `Эскроу заморожен по сделке #${deal.id}`);
-      }
+      onApplyServerDelta(
+        res,
+        attemptScam
+          ? en
+            ? `Scam collateral locked for deal #${deal.id}`
+            : `Залог заморожен по сделке #${deal.id}`
+          : en
+            ? `Escrow frozen for deal #${deal.id}`
+            : `Эскроу заморожен по сделке #${deal.id}`
+      );
       playSfx(attemptScam ? 'click' : 'trade');
       notify(
         attemptScam

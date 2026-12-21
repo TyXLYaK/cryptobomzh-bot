@@ -374,6 +374,8 @@ export interface SpotLimitOrder {
   targetPrice: number;
   lockedUsd: number;
   lockedCoinQty: number;
+  /** Snapshot of avgEntryPrices[coinId] when a sell limit order was placed. */
+  entryPrice?: number;
   createdAtMs: number;
 }
 

@@ -163,6 +163,10 @@ export interface P2PMutationResponse {
   reasons?: string[];
   autoSleepMin?: number;
   manualOffline?: boolean;
+  minRate?: number;
+  maxRate?: number;
+  maxDeviationPct?: number;
+  requiredCollateral?: number;
 }
 
 async function p2pPost(path: string, body: Record<string, unknown> = {}): Promise<P2PMutationResponse> {

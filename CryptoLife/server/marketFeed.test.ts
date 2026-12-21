@@ -6,6 +6,8 @@ import {
   getGlobalMarketNews,
 } from '../src/core/marketFeed';
 import { matchSpotLimitOrders } from '../src/core/limitOrders';
+import { applyCommand } from '../src/core/commands';
+import { isP2PRateWithinCorridor } from '../src/core/p2pTrust';
 import { settleFuturesPositionAtPrice } from '../src/core/futuresSettlement';
 import { getPrestigeGameplayBonuses } from '../src/core/prestige';
 import { buildCandleBuckets, CANDLE_TICKS, PRICE_TICK_MS } from '../src/core/world';
@@ -801,6 +803,139 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
     expect(getMaxFocus(whale)).toBe(baseFocus + 10);
     expect(getMaxStress(whale)).toBe(baseStress + 10);
   });
+
+  test('sell limit orders preserve exact entryPrice cost basis across spot sells, new buys, and cancellations', () => {
+    const t0 = 1_750_000_000_000;
+    const coinsAt53k = createInitialCoins().map((c) => (c.id === 'BTC' ? { ...c, price: 53_000 } : c));
+    const coinsAt70k = createInitialCoins().map((c) => (c.id === 'BTC' ? { ...c, price: 70_000 } : c));
+
+    // Scenario A: Buy 1 BTC @ 53k, place sell limit for 0.5 BTC @ 70k, sell remaining 0.5 BTC on spot, then fill limit @ 70k
+    let st = createInitialState();
+    st.selectedCoin = 'BTC';
+    st.balance = 100_000;
+    st.focus = 100;
+    st.holdings = { ...st.holdings, BTC: 1 };
+    st.avgEntryPrices = { ...st.avgEntryPrices, BTC: 53_000 };
+
+    const placedA = applyCommand(
+      st,
+      { type: 'createLimitOrder', side: 'sell', qty: 0.5, targetPrice: 70_000, nowMs: t0 },
+      { coins: coinsAt53k }
+    );
+    expect(placedA.ok).toBe(true);
+    expect(placedA.state.spotLimitOrders[0].entryPrice).toBe(53_000);
+
+    const spotSold = applyCommand(
+      placedA.state,
+      { type: 'spotTrade', side: 'sell', qty: 0.5, nowMs: t0 + 10_000 },
+      { coins: coinsAt70k }
+    );
+    expect(spotSold.ok).toBe(true);
+    expect(spotSold.state.holdings.BTC).toBe(0);
+    // avgEntryPrices.BTC must NOT be wiped while a sell limit is still open
+    expect(spotSold.state.avgEntryPrices.BTC).toBe(53_000);
+
+    const filledA = matchSpotLimitOrders(
+      spotSold.state,
+      () => ({ fillPrice: 70_000, triggeredAtMs: t0 + 20_000 }),
+      t0 + 20_000
+    );
+    expect(filledA.filledCount).toBe(1);
+    expect(filledA.filledOrders[0].pnlUsd).toBeGreaterThan(8_000);
+    expect(filledA.state.avgEntryPrices.BTC).toBeUndefined();
+
+    // Scenario B: Lock 100% of 0.5 BTC (bought @ 53k) in sell limit @ 70k, buy 0.1 BTC @ 70k on spot, then fill limit @ 70k
+    let stB = createInitialState();
+    stB.selectedCoin = 'BTC';
+    stB.balance = 50_000;
+    stB.focus = 100;
+    stB.holdings = { ...stB.holdings, BTC: 0.5 };
+    stB.avgEntryPrices = { ...stB.avgEntryPrices, BTC: 53_000 };
+
+    const placedB = applyCommand(
+      stB,
+      { type: 'createLimitOrder', side: 'sell', qty: 0.5, targetPrice: 70_000, nowMs: t0 },
+      { coins: coinsAt53k }
+    );
+    expect(placedB.ok).toBe(true);
+    expect(placedB.state.holdings.BTC).toBe(0);
+
+    const boughtMore = applyCommand(
+      placedB.state,
+      { type: 'spotTrade', side: 'buy', qty: 0.1, nowMs: t0 + 10_000 },
+      { coins: coinsAt70k }
+    );
+    expect(boughtMore.ok).toBe(true);
+    // Free spot lot reflects its own ~70k cost basis
+    expect(boughtMore.state.avgEntryPrices.BTC).toBeGreaterThan(69_500);
+
+    const filledB = matchSpotLimitOrders(
+      boughtMore.state,
+      () => ({ fillPrice: 70_000, triggeredAtMs: t0 + 20_000 }),
+      t0 + 20_000
+    );
+    expect(filledB.filledCount).toBe(1);
+    // Sell limit still calculates profit against its 53k snapshot (not -89!)
+    expect(filledB.filledOrders[0].pnlUsd).toBeGreaterThan(8_000);
+    // Remaining 0.1 BTC spot lot keeps its ~70k avgEntry
+    expect(filledB.state.avgEntryPrices.BTC).toBeGreaterThan(69_500);
+
+    // Scenario C: Cancelling sell limit merges entryPrice (53k) back with current spot holdings (70k)
+    const cancelled = applyCommand(
+      boughtMore.state,
+      { type: 'cancelLimitOrder', orderId: placedB.state.spotLimitOrders[0].id },
+      { coins: coinsAt70k }
+    );
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.state.holdings.BTC).toBeCloseTo(0.6, 5);
+    // Weighted average of ~0.1 @ ~70k + 0.5 @ 53k ≈ 55.8k
+    expect(cancelled.state.avgEntryPrices.BTC).toBeGreaterThan(54_500);
+    expect(cancelled.state.avgEntryPrices.BTC).toBeLessThan(57_500);
+
+    // Scenario D: Legacy sell limit order (missing entryPrice) is still protected on subsequent spot buy
+    let stLegacy = createInitialState();
+    stLegacy.selectedCoin = 'BTC';
+    stLegacy.balance = 50_000;
+    stLegacy.focus = 100;
+    stLegacy.holdings = { ...stLegacy.holdings, BTC: 0 };
+    stLegacy.avgEntryPrices = { ...stLegacy.avgEntryPrices, BTC: 53_000 };
+    stLegacy.spotLimitOrders = [
+      {
+        id: 'legacy_sell_1',
+        side: 'sell',
+        coinId: 'BTC',
+        qty: 0.5,
+        targetPrice: 70_000,
+        lockedUsd: 0,
+        lockedCoinQty: 0.5,
+        createdAtMs: t0,
+      },
+    ];
+    const boughtLegacy = applyCommand(
+      stLegacy,
+      { type: 'spotTrade', side: 'buy', qty: 0.1, nowMs: t0 + 10_000 },
+      { coins: coinsAt70k }
+    );
+    expect(boughtLegacy.ok).toBe(true);
+    expect(boughtLegacy.state.avgEntryPrices.BTC).toBeLessThan(58_000);
+    const filledLegacy = matchSpotLimitOrders(
+      boughtLegacy.state,
+      () => ({ fillPrice: 70_000, triggeredAtMs: t0 + 20_000 }),
+      t0 + 20_000
+    );
+    expect(filledLegacy.filledOrders[0].pnlUsd).toBeGreaterThan(6_500);
+  });
+
+  test('P2P rate corridor allows normal ±12% spreads and blocks off-market RMT pricing', () => {
+    const btcMarket = 70_000;
+    expect(isP2PRateWithinCorridor(70_000, btcMarket).ok).toBe(true);
+    expect(isP2PRateWithinCorridor(62_000, btcMarket).ok).toBe(true); // -11.4%
+    expect(isP2PRateWithinCorridor(78_000, btcMarket).ok).toBe(true); // +11.4%
+    expect(isP2PRateWithinCorridor(10, btcMarket).ok).toBe(false); // RMT dump
+    expect(isP2PRateWithinCorridor(140_000, btcMarket).ok).toBe(false); // 2x RMT wash
+    expect(isP2PRateWithinCorridor(-5, btcMarket).ok).toBe(false);
+  });
 });
+
 
 

@@ -1,10 +1,13 @@
 import { db, withTransaction, type DbAdapter } from '../db';
 import { INITIAL_COINS, SEASON_DAYS, SEASON_EPOCH_MS } from '../../src/data/gameData';
 import { VALID_COIN_IDS } from '../../src/core/antiCheat';
+import { sharedServerMarket } from '../../src/core/marketFeed';
+import type { CoinId } from '../../src/types/game';
 import {
   calculateSeasonalP2PTrust,
   getP2PTrustProfile,
   isP2PMakerSleeping,
+  isP2PRateWithinCorridor,
   P2P_RULES,
   sanitizeP2PAutoSleepMin,
 } from '../../src/core/p2pTrust';
@@ -246,7 +249,7 @@ async function applyP2PSaveMutation(
   | { ok: false; error: string }
 > {
   const saveRes = await executor.query<{ state: unknown; coins: unknown }>(
-    `select state, coins from saves where user_id = $1`,
+    `select state, coins from saves where user_id = $1 for update`,
     [targetUserId]
   );
   const saveRow = saveRes.rows[0];
@@ -371,9 +374,10 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
     status: string;
     taker_escrow_locked: boolean;
     is_scam_attempt: boolean;
+    scam_collateral_usd: number | null;
   }>(
     `select id, order_id, maker_user_id, taker_user_id, buyer_user_id, coin_id, qty, usd_total,
-            status, taker_escrow_locked, is_scam_attempt
+            status, taker_escrow_locked, is_scam_attempt, scam_collateral_usd
      from p2p_deals
      where status in ('active', 'paid')
        and expires_at < now()
@@ -442,6 +446,24 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
           `Возврат эскроу по истёкшей сделке #${dealId} (создатель не подтвердил за 2ч)`,
         ]
       );
+    } else if (
+      prevStatus === 'paid' &&
+      Boolean(deal.is_scam_attempt) &&
+      Number(deal.scam_collateral_usd) > 0
+    ) {
+      // Maker timed out without confirming or disputing: return locked scam collateral to taker
+      await db.query(
+        `insert into p2p_settlements
+           (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason)
+         values ($1, $2, $3, $4, null, 0, 0, $5)`,
+        [
+          takerId,
+          dealId,
+          Number(deal.order_id),
+          Number(deal.scam_collateral_usd),
+          `Возврат залога по истёкшей сделке #${dealId}`,
+        ]
+      );
     }
 
     await db.query(
@@ -476,10 +498,11 @@ export interface P2PRoutesContext {
   readJson: (req: Request, maxBytes: number) => Promise<Record<string, unknown> | null>;
   botToken: string;
   notifyPlayer: (botToken: string, targetUserId: number, text: string) => Promise<void>;
+  marketSecret?: string;
 }
 
 export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response | null> {
-  const { req, path, url, userId, sendJson, readJson, botToken, notifyPlayer } = ctx;
+  const { req, path, url, userId, sendJson, readJson, botToken, notifyPlayer, marketSecret } = ctx;
   if (!path.startsWith('/api/p2p/')) return null;
 
   if (path === '/api/p2p/board' && req.method === 'GET') {
@@ -873,6 +896,26 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
     const usdTotal = Number((qty * rate).toFixed(2));
     if (!Number.isFinite(usdTotal) || usdTotal < 10) {
       return sendJson({ ok: false, error: 'min_order_10_usd' }, 400);
+    }
+
+    // Prevent extreme off-market pricing / RMT wealth transfers between accounts
+    const marketSnap = sharedServerMarket.getSnapshot(Date.now(), marketSecret || '');
+    const liveCoin =
+      marketSnap.mode === 'full' ? marketSnap.coins.find((c) => c.id === (coinId as CoinId)) : undefined;
+    const marketPrice = Number(liveCoin?.price) || Number(COIN_BASES[coinId]) || 0;
+    const corridor = isP2PRateWithinCorridor(rate, marketPrice);
+    if (!corridor.ok) {
+      return sendJson(
+        {
+          ok: false,
+          error: 'rate_out_of_range',
+          minRate: corridor.minRate,
+          maxRate: corridor.maxRate,
+          marketPrice,
+          maxDeviationPct: Math.round(corridor.maxDeviationPct * 100),
+        },
+        400
+      );
     }
 
     const todayKey = getP2PUtcDateKey();
@@ -1294,7 +1337,23 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
         );
         if (!debitRes.ok) return { ok: false as const, status: 400, error: debitRes.error };
       } else {
-        debitRes = { ok: true, adminRevision: 0, appliedBalanceDelta: 0, appliedCoinDeltas: {} };
+        // Lock real USD collateral up front so zero-balance alt accounts cannot collude to print dispute rewards
+        debitRes = await applyP2PSaveMutation(
+          userId,
+          {
+            balanceDelta: -scamCollateral,
+            requireSufficient: true,
+          },
+          tx
+        );
+        if (!debitRes.ok) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: debitRes.error === 'insufficient_balance' ? 'insufficient_scam_collateral' : debitRes.error,
+            requiredCollateral: scamCollateral,
+          };
+        }
       }
 
       const stage2ExpiresAtIso = new Date(Date.now() + P2P_DEAL_WINDOW_MS).toISOString();
@@ -1333,7 +1392,16 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
     });
 
     if (!markPaidTx.ok) {
-      return sendJson({ ok: false, error: markPaidTx.error }, markPaidTx.status);
+      return sendJson(
+        {
+          ok: false,
+          error: markPaidTx.error,
+          ...('requiredCollateral' in markPaidTx && markPaidTx.requiredCollateral
+            ? { requiredCollateral: markPaidTx.requiredCollateral }
+            : {}),
+        },
+        markPaidTx.status
+      );
     }
     const debitRes = markPaidTx.debitRes;
 
@@ -1437,6 +1505,7 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
         return { ok: true as const, scammed: false as const, makerMutation };
       }
 
+      const lockedCollateral = Math.max(0, Number(deal.scam_collateral_usd) || 0);
       await tx.query(
         `insert into p2p_settlements
            (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason)
@@ -1445,7 +1514,7 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
           takerUserId,
           dealId,
           Number(deal.order_id),
-          makerIsSeller ? 0 : Number(deal.usd_total),
+          Number(((makerIsSeller ? 0 : Number(deal.usd_total)) + lockedCollateral).toFixed(2)),
           makerIsSeller ? coinId : null,
           makerIsSeller ? Number(deal.qty) : 0,
           `Сделка #${dealId} (скам — записан страйк доверия)`,
@@ -1543,11 +1612,10 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
 
     const makerIsBuyer = Number(deal.buyer_user_id) === userId;
     const takerUserId = Number(deal.taker_user_id);
-    const fineUsd = Math.max(
-      P2P_MIN_SCAM_FINE_USD,
-      Number(deal.scam_collateral_usd) || P2P_MIN_SCAM_FINE_USD
-    );
-    const rewardUsd = Number((fineUsd * 0.5).toFixed(2));
+    const lockedCollateral = Math.max(0, Number(deal.scam_collateral_usd) || 0);
+    const fineUsd = Math.max(P2P_MIN_SCAM_FINE_USD, lockedCollateral);
+    // Reward is funded strictly out of the scammer's pre-locked collateral (50% to maker, 50% burned)
+    const rewardUsd = Number((lockedCollateral * 0.5).toFixed(2));
     const coinId = String(deal.coin_id);
 
     const disputeTx = await withTransaction(async (tx) => {
@@ -1577,7 +1645,7 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
         `insert into p2p_settlements
            (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
          values ($1, $2, $3, $4, $5, $6, 0, $7, now()),
-                ($8, $2, $3, $9, null, 0, 0, $10, null)`,
+                ($8, $2, $3, 0, null, 0, 0, $9, now())`,
         [
           userId,
           dealId,
@@ -1585,10 +1653,9 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
           (makerIsBuyer ? Number(deal.usd_total) : 0) + rewardUsd,
           makerIsBuyer ? null : coinId,
           makerIsBuyer ? 0 : Number(deal.qty),
-          `Кидала пойман по сделке #${dealId} (+$${rewardUsd} компенсация)`,
+          `Кидала пойман по сделке #${dealId} (+$${rewardUsd} компенсация из залога)`,
           takerUserId,
-          -fineUsd,
-          `Штраф за попытку кидка по сделке #${dealId}`,
+          `Залог $${fineUsd} списан как штраф за попытку кидка по сделке #${dealId}`,
         ]
       );
 

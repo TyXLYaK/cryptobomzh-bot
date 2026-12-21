@@ -29,6 +29,7 @@ import {
 } from '../../utils/gameEngine';
 import { type GameState } from '../../types/game';
 import { BALANCE } from '../balance';
+import { getLegacySellLimitQty } from '../limitOrders';
 import { type Rng } from '../rng';
 import { rollP2pFillDelayMs } from '../world';
 import {
@@ -114,7 +115,13 @@ export function handleTradingCommand(
         if (boughtQty <= 0) return fail(state, 'invalid');
         const countsAsTrade = cappedSpend >= MIN_COUNTED_TRADE_USD;
         const prevQty = Number(state.holdings[coin.id] || 0);
-        const nextAvg = getUpdatedAvgEntry(prevQty, state.avgEntryPrices[coin.id], boughtQty, effectivePrice);
+        const legacyLockedQty = getLegacySellLimitQty(state.spotLimitOrders, coin.id);
+        const nextAvg = getUpdatedAvgEntry(
+          prevQty + legacyLockedQty,
+          state.avgEntryPrices[coin.id],
+          boughtQty,
+          effectivePrice
+        );
         const tInfo = getTournamentBonusMult(state, 'spot', coin.id, cmd.nowMs);
         const nextUnlocked = [...state.unlockedCosmetics];
         if (countsAsTrade && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
@@ -191,7 +198,10 @@ export function handleTradingCommand(
       const nextAvg = { ...state.avgEntryPrices };
       const nextProtections = { ...(state.spotProtections || {}) };
       if (remQty <= 0) {
-        delete nextAvg[coin.id];
+        const hasOpenSellLimit = state.spotLimitOrders.some((o) => o.side === 'sell' && o.coinId === coin.id);
+        if (!hasOpenSellLimit) {
+          delete nextAvg[coin.id];
+        }
         delete nextProtections[coin.id];
       }
       const nextBalanceSell = round2(state.balance + proceeds);
@@ -341,6 +351,11 @@ export function handleTradingCommand(
       const held = Number(state.holdings[coin.id] || 0);
       const sellQty = Math.min(held, cleanQty);
       if (sellQty <= 0) return fail(state, 'noMoney', noMoneyMsg);
+      const rawEntry = Number(state.avgEntryPrices[coin.id]);
+      const entryPrice =
+        Number.isFinite(rawEntry) && rawEntry > 0
+          ? Number(rawEntry.toFixed(coin.price < 0.01 ? 6 : 4))
+          : Number(coin.price.toFixed(coin.price < 0.01 ? 6 : 4));
       return {
         ok: true,
         sfx: 'trade',
@@ -361,6 +376,7 @@ export function handleTradingCommand(
               targetPrice: cleanPrice,
               lockedUsd: 0,
               lockedCoinQty: sellQty,
+              entryPrice,
               createdAtMs: cmd.nowMs,
             },
             ...state.spotLimitOrders,
@@ -372,6 +388,23 @@ export function handleTradingCommand(
     case 'cancelLimitOrder': {
       const ord = state.spotLimitOrders.find((o) => o.id === cmd.orderId);
       if (!ord) return fail(state, 'invalid');
+      const curHeld = Number(state.holdings[ord.coinId] || 0);
+      const returnedQty = Math.max(0, Number(ord.lockedCoinQty) || 0);
+      const nextAvgEntryPrices = { ...state.avgEntryPrices };
+      if (
+        ord.side === 'sell' &&
+        returnedQty > 0 &&
+        typeof ord.entryPrice === 'number' &&
+        Number.isFinite(ord.entryPrice) &&
+        ord.entryPrice > 0
+      ) {
+        nextAvgEntryPrices[ord.coinId] = getUpdatedAvgEntry(
+          curHeld,
+          nextAvgEntryPrices[ord.coinId],
+          returnedQty,
+          ord.entryPrice
+        );
+      }
       return {
         ok: true,
         sfx: 'cancel',
@@ -381,8 +414,9 @@ export function handleTradingCommand(
           balance: round2(state.balance + ord.lockedUsd),
           holdings: {
             ...state.holdings,
-            [ord.coinId]: Number(((state.holdings[ord.coinId] || 0) + ord.lockedCoinQty).toFixed(6)),
+            [ord.coinId]: Number((curHeld + returnedQty).toFixed(6)),
           },
+          avgEntryPrices: nextAvgEntryPrices,
           spotLimitOrders: state.spotLimitOrders.filter((o) => o.id !== cmd.orderId),
         },
       };

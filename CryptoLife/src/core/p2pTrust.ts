@@ -74,7 +74,26 @@ export const P2P_RULES = {
   defaultAutoSleepMin: 120,
   /** Returning players with >=75% in the prior season keep Standard deal limits during probation. */
   carryoverMinRatingPct: 75,
+  /** Maximum allowed P2P order rate deviation from current authoritative market price (±12%). */
+  maxRateDeviationPct: 0.12,
 } as const;
+
+export function isP2PRateWithinCorridor(
+  rate: number,
+  marketPrice: number,
+  maxDeviationPct: number = P2P_RULES.maxRateDeviationPct
+): { ok: boolean; minRate: number; maxRate: number; maxDeviationPct: number } {
+  if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(marketPrice) || marketPrice <= 0) {
+    return { ok: false, minRate: 0, maxRate: 0, maxDeviationPct };
+  }
+  const precision = marketPrice < 0.01 ? 6 : 4;
+  const minRate = Number((marketPrice * (1 - maxDeviationPct)).toFixed(precision));
+  const maxRate = Number((marketPrice * (1 + maxDeviationPct)).toFixed(precision));
+  // Small epsilon avoids floating-point boundary rejections right on ±12%
+  const eps = marketPrice * 0.0005;
+  const ok = rate >= minRate - eps && rate <= maxRate + eps;
+  return { ok, minRate, maxRate, maxDeviationPct };
+}
 
 export const DEFAULT_P2P_TRUST: P2PTrustSummary = {
   ratingPct: null,

@@ -35,6 +35,29 @@ export interface MatchSpotLimitOrdersResult {
 }
 
 /**
+ * Returns total coin quantity locked in legacy sell limit orders that do not carry their own
+ * `entryPrice` snapshot yet. Used to avoid overwriting `avgEntryPrices[coinId]` on new buys
+ * before legacy orders fill.
+ */
+export function getLegacySellLimitQty(
+  spotLimitOrders: SpotLimitOrder[] | undefined,
+  coinId: CoinId
+): number {
+  if (!Array.isArray(spotLimitOrders) || spotLimitOrders.length === 0) return 0;
+  let sum = 0;
+  for (const ord of spotLimitOrders) {
+    if (
+      ord.side === 'sell' &&
+      ord.coinId === coinId &&
+      !(typeof ord.entryPrice === 'number' && Number.isFinite(ord.entryPrice) && ord.entryPrice > 0)
+    ) {
+      sum += Math.max(0, Number(ord.lockedCoinQty || ord.qty) || 0);
+    }
+  }
+  return sum;
+}
+
+/**
  * Pure deterministic spot limit-order matcher shared by both the live client loop (800ms tick)
  * and the authoritative server offline catch-up / background sweep.
  *
@@ -93,7 +116,13 @@ export function matchSpotLimitOrders(
       limitCashDelta += refund;
       if (actualSpend >= 10) countedLimitTrades += 1;
       const prevQty = Number(nextHoldings[ord.coinId] || 0);
-      nextAvg[ord.coinId] = getUpdatedAvgEntry(prevQty, nextAvg[ord.coinId], filledQty, effectiveBuyPrice);
+      const legacyLockedQty = getLegacySellLimitQty(state.spotLimitOrders, ord.coinId);
+      nextAvg[ord.coinId] = getUpdatedAvgEntry(
+        prevQty + legacyLockedQty,
+        nextAvg[ord.coinId],
+        filledQty,
+        effectiveBuyPrice
+      );
       nextHoldings[ord.coinId] = Number((prevQty + filledQty).toFixed(6));
       const roundedPrice = Number(effectiveBuyPrice.toFixed(fillPrice < 0.01 ? 6 : 4));
       newTradeLogs.unshift({
@@ -129,7 +158,11 @@ export function matchSpotLimitOrders(
       const proceeds = Number((ord.qty * effectiveSellPrice).toFixed(2));
       limitCashDelta += proceeds;
       if (proceeds >= 10) countedLimitTrades += 1;
-      const avgCost = nextAvg[ord.coinId] ?? fillPrice;
+      const storedEntry =
+        typeof ord.entryPrice === 'number' && Number.isFinite(ord.entryPrice) && ord.entryPrice > 0
+          ? ord.entryPrice
+          : undefined;
+      const avgCost = storedEntry ?? nextAvg[ord.coinId] ?? fillPrice;
       const realizedPnl = Number((proceeds - ord.qty * avgCost).toFixed(2));
       const roundedPrice = Number(effectiveSellPrice.toFixed(fillPrice < 0.01 ? 6 : 4));
       newTradeLogs.unshift({

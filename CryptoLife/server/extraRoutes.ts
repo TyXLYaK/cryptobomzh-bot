@@ -446,12 +446,12 @@ function isAllowedOAuthRedirect(rawUrl: string, allowedOrigins: string[]): boole
   try {
     const parsed = new URL(trimmed);
     const origin = parsed.origin;
+    const isProd = process.env.NODE_ENV === 'production';
     if (
-      origin === 'http://localhost:3000' ||
-      origin === 'http://localhost:5173' ||
       origin === 'https://localhost' ||
       origin === 'http://localhost' ||
-      origin === 'capacitor://localhost'
+      origin === 'capacitor://localhost' ||
+      (!isProd && (origin === 'http://localhost:3000' || origin === 'http://localhost:5173'))
     ) {
       return true;
     }
@@ -482,6 +482,7 @@ export interface ExtraRoutesContext {
   publicBaseUrl: string;
   googleClientId: string;
   googleClientSecret: string;
+  marketSecret?: string;
 }
 
 type ServerRegionTag = 'eu' | 'ru';
@@ -578,6 +579,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     publicBaseUrl,
     googleClientId,
     googleClientSecret,
+    marketSecret,
   } = ctx;
 
   // --- Auth providers discovery -------------------------------------------
@@ -1065,6 +1067,27 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       email = normalizeWebEmail(bridge.email);
       rawMetaName = typeof bridge.name === 'string' ? bridge.name : '';
     } else {
+      if (!googleClientId) {
+        return sendJson({ ok: false, error: 'google_not_configured' }, 503);
+      }
+      const tokenInfoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+        { signal: AbortSignal.timeout(8_000) }
+      );
+      if (!tokenInfoRes.ok) {
+        return sendJson({ ok: false, error: 'google_token_invalid' }, 401);
+      }
+      const tokenInfo = (await tokenInfoRes.json().catch(() => null)) as {
+        aud?: string;
+        azp?: string;
+      } | null;
+      if (
+        !tokenInfo ||
+        (tokenInfo.aud !== googleClientId && tokenInfo.azp !== googleClientId)
+      ) {
+        return sendJson({ ok: false, error: 'google_token_audience_mismatch' }, 401);
+      }
+
       const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         signal: AbortSignal.timeout(8_000),
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -1388,6 +1411,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     readJson,
     botToken,
     notifyPlayer: notifyPlayerViaTelegramBot,
+    marketSecret,
   });
   if (p2pResponse) return p2pResponse;
 
