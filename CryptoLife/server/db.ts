@@ -833,6 +833,68 @@ export async function initSchema(): Promise<void> {
     );
     create index if not exists ad_reward_receipts_user_idx
       on ad_reward_receipts (user_id, created_at desc);
+    create table if not exists robokassa_orders (
+      inv_id      serial primary key,
+      user_id     bigint not null references players(user_id) on delete cascade,
+      sku_id      text not null,
+      amount_rub  numeric(10, 2) not null check (amount_rub > 0),
+      status      text not null default 'pending' check (status in ('pending', 'paid', 'failed')),
+      is_test     boolean not null default false,
+      created_at  timestamptz not null default now(),
+      paid_at     timestamptz
+    );
+    create index if not exists robokassa_orders_user_idx
+      on robokassa_orders (user_id, created_at desc);
+    create table if not exists tournaments (
+      id               serial primary key,
+      scope            text not null check (scope in ('solo', 'clan')),
+      tier             text not null check (tier in ('rookie', 'mid', 'whale')),
+      title_ru         text not null,
+      title_en         text not null,
+      max_participants integer not null check (max_participants >= 2 and max_participants <= 500),
+      starts_at        timestamptz not null,
+      ends_at          timestamptz not null,
+      status           text not null default 'active' check (status in ('open', 'active', 'finished')),
+      cycle_key        text not null unique,
+      created_at       timestamptz not null default now()
+    );
+    create index if not exists tournaments_status_ends_idx
+      on tournaments (status, ends_at desc);
+    create table if not exists tournament_entries (
+      tournament_id      integer not null references tournaments(id) on delete cascade,
+      user_id            bigint not null references players(user_id) on delete cascade,
+      start_net_worth    double precision not null default 0 check (start_net_worth >= 0),
+      current_net_worth  double precision not null default 0 check (current_net_worth >= 0),
+      roi_pct            double precision not null default 0,
+      final_rank         integer,
+      joined_at          timestamptz not null default now(),
+      reward_claimed_at  timestamptz,
+      primary key (tournament_id, user_id)
+    );
+    create index if not exists tournament_entries_board_idx
+      on tournament_entries (tournament_id, roi_pct desc, joined_at asc);
+    create table if not exists tournament_clan_entries (
+      tournament_id       integer not null references tournaments(id) on delete cascade,
+      clan_tag            text not null,
+      registered_by_user  bigint references players(user_id) on delete set null,
+      start_total_worth   double precision not null default 0 check (start_total_worth >= 0),
+      start_member_count  integer not null default 1 check (start_member_count >= 1),
+      current_total_worth double precision not null default 0 check (current_total_worth >= 0),
+      roi_pct             double precision not null default 0,
+      final_rank          integer,
+      joined_at           timestamptz not null default now(),
+      treasury_paid_at    timestamptz,
+      primary key (tournament_id, clan_tag)
+    );
+    create index if not exists tournament_clan_entries_board_idx
+      on tournament_clan_entries (tournament_id, roi_pct desc, joined_at asc);
+    create table if not exists tournament_clan_reward_claims (
+      tournament_id integer not null references tournaments(id) on delete cascade,
+      clan_tag      text not null,
+      user_id       bigint not null references players(user_id) on delete cascade,
+      claimed_at    timestamptz not null default now(),
+      primary key (tournament_id, user_id)
+    );
   `);
   await db.exec(SCHEMA_INDEX);
   await db.exec(`create index if not exists players_clan_joined_idx on players (syndicate_tag, clan_joined_at asc) where syndicate_tag is not null;`);

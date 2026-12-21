@@ -13,10 +13,10 @@ import {
 } from '../utils/api/transport';
 import { fetchSavedState } from '../utils/api/authApi';
 import {
-  checkYooKassaPayment,
+  checkRobokassaPayment,
   claimAdReward,
+  createRobokassaPayment,
   createStarsInvoice,
-  createYooKassaPayment,
   fetchStarsWallet,
   redeemPromoCode,
   spendInGameStars,
@@ -24,10 +24,10 @@ import {
 import { isNativeApp, openExternalUrl } from '../utils/appUpdate';
 import { isRewardedAdsEnabled, runRewardedAd, type StoreChannel } from '../utils/ads';
 
-const PENDING_YOOKASSA_KEY = 'cb_pending_yookassa_v1';
-const PENDING_YOOKASSA_TTL_MS = 24 * 60 * 60 * 1000;
+const PENDING_ROBOKASSA_KEY = 'cb_pending_robokassa_v1';
+const PENDING_ROBOKASSA_TTL_MS = 24 * 60 * 60 * 1000;
 
-export interface PendingYooKassaPayment {
+export interface PendingRubPayment {
   paymentId: string;
   skuId: string;
   skuTitleRu: string;
@@ -38,24 +38,24 @@ export interface PendingYooKassaPayment {
   createdAtMs: number;
 }
 
-function readPendingYooKassaPayment(): PendingYooKassaPayment | null {
+function readPendingRubPayment(): PendingRubPayment | null {
   try {
-    const raw = localStorage.getItem(PENDING_YOOKASSA_KEY);
+    const raw = localStorage.getItem(PENDING_ROBOKASSA_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PendingYooKassaPayment> | null;
+    const parsed = JSON.parse(raw) as Partial<PendingRubPayment> | null;
     if (
       !parsed ||
       typeof parsed.paymentId !== 'string' ||
-      !/^[A-Za-z0-9_-]{8,80}$/.test(parsed.paymentId) ||
+      !/^[A-Za-z0-9_-]{3,80}$/.test(parsed.paymentId) ||
       typeof parsed.skuId !== 'string' ||
       !parsed.skuId
     ) {
-      localStorage.removeItem(PENDING_YOOKASSA_KEY);
+      localStorage.removeItem(PENDING_ROBOKASSA_KEY);
       return null;
     }
     const createdAtMs = Number(parsed.createdAtMs) || 0;
-    if (createdAtMs <= 0 || Date.now() - createdAtMs > PENDING_YOOKASSA_TTL_MS) {
-      localStorage.removeItem(PENDING_YOOKASSA_KEY);
+    if (createdAtMs <= 0 || Date.now() - createdAtMs > PENDING_ROBOKASSA_TTL_MS) {
+      localStorage.removeItem(PENDING_ROBOKASSA_KEY);
       return null;
     }
     return {
@@ -73,12 +73,12 @@ function readPendingYooKassaPayment(): PendingYooKassaPayment | null {
   }
 }
 
-function writePendingYooKassaPayment(pending: PendingYooKassaPayment | null): void {
+function writePendingRubPayment(pending: PendingRubPayment | null): void {
   try {
     if (!pending) {
-      localStorage.removeItem(PENDING_YOOKASSA_KEY);
+      localStorage.removeItem(PENDING_ROBOKASSA_KEY);
     } else {
-      localStorage.setItem(PENDING_YOOKASSA_KEY, JSON.stringify(pending));
+      localStorage.setItem(PENDING_ROBOKASSA_KEY, JSON.stringify(pending));
     }
   } catch {
     // ignore storage quota errors
@@ -126,8 +126,8 @@ export function useBillingActions({
   const [adBusy, setAdBusy] = useState<boolean>(false);
   const [promoBusy, setPromoBusy] = useState<boolean>(false);
   const [rubPaymentsEnabled, setRubPaymentsEnabled] = useState<boolean>(false);
-  const [pendingYookassaPayment, setPendingYookassaPayment] = useState<PendingYooKassaPayment | null>(
-    () => readPendingYooKassaPayment()
+  const [pendingRubPayment, setPendingRubPayment] = useState<PendingRubPayment | null>(
+    () => readPendingRubPayment()
   );
   const [checkingPendingPayment, setCheckingPendingPayment] = useState<boolean>(false);
   const checkingPendingRef = useRef<boolean>(false);
@@ -221,19 +221,19 @@ export function useBillingActions({
     setRubPaymentsEnabled(wallet.rubPaymentsEnabled);
   }, [sessionReady]);
 
-  const setPendingPayment = useCallback((next: PendingYooKassaPayment | null) => {
-    writePendingYooKassaPayment(next);
-    setPendingYookassaPayment(next);
+  const setPendingPayment = useCallback((next: PendingRubPayment | null) => {
+    writePendingRubPayment(next);
+    setPendingRubPayment(next);
   }, []);
 
-  const verifyPendingYooKassaPayment = useCallback(
+  const verifyPendingRubPayment = useCallback(
     async (silent = true): Promise<boolean> => {
-      const pending = readPendingYooKassaPayment();
+      const pending = readPendingRubPayment();
       if (!pending || !sessionReady || checkingPendingRef.current) return false;
       checkingPendingRef.current = true;
       setCheckingPendingPayment(true);
       try {
-        const res = await checkYooKassaPayment(pending.paymentId);
+        const res = await checkRobokassaPayment(pending.paymentId);
         if (res.ok && res.paid && res.credited) {
           if (res.state) {
             applyServerMutatedState(res.state, res.starsBalance);
@@ -307,8 +307,8 @@ export function useBillingActions({
         if (!silent) {
           notify(
             stateRef.current.lang === 'en'
-              ? 'Payment is still awaiting confirmation from YooKassa. Try again in a few seconds.'
-              : 'ЮKassa ещё обрабатывает оплату. Попробуй проверить ещё раз через пару секунд.'
+              ? 'Payment is still awaiting confirmation from Robokassa. Try again in a few seconds.'
+              : 'Robokassa ещё обрабатывает оплату. Попробуй проверить ещё раз через пару секунд.'
           );
         }
         return false;
@@ -330,54 +330,56 @@ export function useBillingActions({
   );
 
   const handleRecheckPendingPayment = useCallback(() => {
-    void verifyPendingYooKassaPayment(false);
-  }, [verifyPendingYooKassaPayment]);
+    void verifyPendingRubPayment(false);
+  }, [verifyPendingRubPayment]);
 
   const handleDismissPendingPayment = useCallback(() => {
     setPendingPayment(null);
   }, [setPendingPayment]);
 
-  // Clean ?yk_pay=1 return param and verify any pending YooKassa checkout automatically on return/focus
+  // Clean ?yk_pay= / ?pay= return param and verify any pending Robokassa checkout automatically on return/focus
   useEffect(() => {
     if (!sessionReady) return;
     try {
       const url = new URL(window.location.href);
-      if (url.searchParams.has('yk_pay')) {
+      const hasReturnParam = url.searchParams.has('yk_pay') || url.searchParams.has('pay');
+      if (hasReturnParam) {
         url.searchParams.delete('yk_pay');
+        url.searchParams.delete('pay');
         window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-        if (readPendingYooKassaPayment()) {
-          void verifyPendingYooKassaPayment(false);
+        if (readPendingRubPayment()) {
+          void verifyPendingRubPayment(false);
         }
-      } else if (readPendingYooKassaPayment()) {
-        void verifyPendingYooKassaPayment(true);
+      } else if (readPendingRubPayment()) {
+        void verifyPendingRubPayment(true);
       }
     } catch {
-      if (readPendingYooKassaPayment()) {
-        void verifyPendingYooKassaPayment(true);
+      if (readPendingRubPayment()) {
+        void verifyPendingRubPayment(true);
       }
     }
-  }, [sessionReady, verifyPendingYooKassaPayment]);
+  }, [sessionReady, verifyPendingRubPayment]);
 
   useEffect(() => {
-    if (!sessionReady || !pendingYookassaPayment) return;
+    if (!sessionReady || !pendingRubPayment) return;
     const onWake = () => {
       if (document.visibilityState === 'visible') {
-        void verifyPendingYooKassaPayment(true);
+        void verifyPendingRubPayment(true);
       }
     };
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
     const pollId = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (Date.now() - pendingYookassaPayment.createdAtMs > 180_000) return;
-      void verifyPendingYooKassaPayment(true);
+      if (Date.now() - pendingRubPayment.createdAtMs > 180_000) return;
+      void verifyPendingRubPayment(true);
     }, 3000);
     return () => {
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);
       window.clearInterval(pollId);
     };
-  }, [pendingYookassaPayment, sessionReady, verifyPendingYooKassaPayment]);
+  }, [pendingRubPayment, sessionReady, verifyPendingRubPayment]);
 
   useEffect(() => {
     if (!sessionReady) return;
@@ -652,7 +654,10 @@ export function useBillingActions({
       if (rubPaymentsEnabled) {
         setBusyDonateSkuId(sku.id);
         try {
-          const res = await createYooKassaPayment(sku.id, { returnToApp: isNativeApp() });
+          const res = await createRobokassaPayment(sku.id, {
+            lang: stateRef.current.lang,
+            returnToApp: isNativeApp(),
+          });
           if (!res.ok || !res.confirmationUrl) {
             if (res.error === 'already_owned') {
               notify(stateRef.current.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
@@ -699,8 +704,8 @@ export function useBillingActions({
 
       notify(
         stateRef.current.lang === 'en'
-          ? 'YooKassa card/SBP checkout is awaiting final verification and will connect soon. Earn ⭐ via daily ads & promo codes!'
-          : 'Оплата через ЮKassa (карта / СБП) на финальном подтверждении и скоро заработает! Пока добирай ⭐ за рекламу и промокоды.'
+          ? 'Robokassa card/SBP checkout is awaiting final verification and will connect soon. Earn ⭐ via daily ads & promo codes!'
+          : 'Оплата через Robokassa (карта / СБП) на финальном подтверждении и скоро заработает! Пока добирай ⭐ за рекламу и промокоды.'
       );
       return false;
     },
@@ -837,7 +842,7 @@ export function useBillingActions({
     adBusy,
     promoBusy,
     rubPaymentsEnabled,
-    pendingYookassaPayment,
+    pendingRubPayment,
     checkingPendingPayment,
     starsTopUpState,
     setStarsTopUpState,

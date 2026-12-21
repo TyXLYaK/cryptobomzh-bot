@@ -79,7 +79,23 @@
       "destination": "https://eu.cryptohobo.ru/functions/v1/:path*"
     },
     {
-      "source": "/((?!assets/|src/assets/|downloads/|api/|functions/v1/|sw\\.js|manifest\\.webmanifest|ads\\.txt).*)",
+      "source": "/pay-return",
+      "destination": "/pay-return.html"
+    },
+    {
+      "source": "/offer",
+      "destination": "/offer.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/delete-account",
+      "destination": "/delete-account.html"
+    },
+    {
+      "source": "/((?!assets/|src/assets/|downloads/|api/|functions/v1/|sw\\.js|manifest\\.webmanifest|ads\\.txt|pay-return\\.html|offer\\.html|privacy\\.html|delete-account\\.html).*)",
       "destination": "/index.html"
     }
   ]

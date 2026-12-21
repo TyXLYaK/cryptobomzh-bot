@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { applyCommand } from '../src/core/commands';
@@ -13,6 +13,11 @@ import { createInitialCoins, createInitialState, getFuturesPnl, getNetWorth } fr
 import { getFuturesTriggerPrices, resolveChartYBounds } from '../src/utils/marketChartHelpers';
 import { extractClientIp, MemoryRateLimiter, resolveApiRateLimitRule } from './rateLimit';
 import { verifyAdSsvSignature } from './routes/billingRoutes';
+import {
+  buildRobokassaPaymentUrl,
+  parseRobokassaInvId,
+  verifyRobokassaResultSignature,
+} from './robokassa';
 
 describe('API rate limiter & security hygiene', () => {
   test('MemoryRateLimiter enforces burst window, resets after expiry, and stays memory-bounded', () => {
@@ -46,7 +51,7 @@ describe('API rate limiter & security hygiene', () => {
     expect(resolveApiRateLimitRule('GET', '/api/health')).toBeNull();
     expect(resolveApiRateLimitRule('GET', '/api/market')).toBeNull();
     expect(resolveApiRateLimitRule('POST', '/api/telegram/webhook')).toBeNull();
-    expect(resolveApiRateLimitRule('POST', '/api/yookassa/webhook')).toBeNull();
+    expect(resolveApiRateLimitRule('POST', '/api/robokassa/result')).toBeNull();
 
     const syncRule = resolveApiRateLimitRule('POST', '/api/sync');
     expect(syncRule?.bucket).toBe('sync');
@@ -385,5 +390,140 @@ describe('economic progression curve simulation', () => {
     expect(mainSrc.includes("register('/sw.js'")).toBe(true);
     expect(mainSrc.includes('looksLikeTelegramLaunch()')).toBe(true);
     expect(vercelSrc.includes('"/sw.js"')).toBe(true);
+  });
+
+  test('Robokassa URL signing, ResultURL SHA-256 verification, and invId parsing work safely', () => {
+    const paymentUrl = buildRobokassaPaymentUrl({
+      merchantLogin: 'cryptohobo_test',
+      password1: 'pass1_secret',
+      invId: 42,
+      outSumRub: 199,
+      description: 'CryptoHobo: 100 звезд',
+      userId: 777,
+      skuId: 'sku_stars_100',
+      isTest: true,
+      receipt: {
+        items: [
+          {
+            name: 'CryptoHobo: 100 звезд',
+            quantity: 1,
+            sum: 199,
+            payment_method: 'full_payment',
+            payment_object: 'service',
+            tax: 'none',
+          },
+        ],
+      },
+    });
+    const parsed = new URL(paymentUrl);
+    expect(parsed.origin).toBe('https://auth.robokassa.ru');
+    expect(parsed.searchParams.get('MerchantLogin')).toBe('cryptohobo_test');
+    expect(parsed.searchParams.get('OutSum')).toBe('199.00');
+    expect(parsed.searchParams.get('InvId')).toBe('42');
+    expect(parsed.searchParams.get('IsTest')).toBe('1');
+    expect(parsed.searchParams.get('Shp_sku')).toBe('sku_stars_100');
+    expect(parsed.searchParams.get('Shp_user')).toBe('777');
+    const receiptParam = parsed.searchParams.get('Receipt') || '';
+    const expectedPaySig = createHash('sha256')
+      .update(`cryptohobo_test:199.00:42:${receiptParam}:pass1_secret:Shp_sku=sku_stars_100:Shp_user=777`, 'utf8')
+      .digest('hex');
+    expect(parsed.searchParams.get('SignatureValue')).toBe(expectedPaySig);
+
+    // Valid ResultURL signature (unsorted params input must still verify)
+    const validResultSig = createHash('sha256')
+      .update('199.00:42:pass2_secret:Shp_sku=sku_stars_100:Shp_user=777', 'utf8')
+      .digest('hex');
+    expect(
+      verifyRobokassaResultSignature({
+        password2: 'pass2_secret',
+        outSum: '199.00',
+        invId: '42',
+        signatureValue: validResultSig.toUpperCase(),
+        params: {
+          OutSum: '199.00',
+          InvId: '42',
+          Shp_user: '777',
+          Shp_sku: 'sku_stars_100',
+        },
+      })
+    ).toBe(true);
+
+    // Tampered Shp_user, wrong password2, or altered signature must fail
+    expect(
+      verifyRobokassaResultSignature({
+        password2: 'pass2_secret',
+        outSum: '199.00',
+        invId: '42',
+        signatureValue: validResultSig,
+        params: {
+          OutSum: '199.00',
+          InvId: '42',
+          Shp_user: '888',
+          Shp_sku: 'sku_stars_100',
+        },
+      })
+    ).toBe(false);
+    expect(
+      verifyRobokassaResultSignature({
+        password2: 'wrong_pass2',
+        outSum: '199.00',
+        invId: '42',
+        signatureValue: validResultSig,
+        params: { Shp_user: '777', Shp_sku: 'sku_stars_100' },
+      })
+    ).toBe(false);
+    expect(
+      verifyRobokassaResultSignature({
+        password2: 'pass2_secret',
+        outSum: '199.00',
+        invId: '42',
+        signatureValue: '0'.repeat(64),
+        params: { Shp_user: '777', Shp_sku: 'sku_stars_100' },
+      })
+    ).toBe(false);
+
+    // Unified web + APK routing via Shp_src=app (sorted before Shp_user)
+    const appUrl = buildRobokassaPaymentUrl({
+      merchantLogin: 'cryptohobo_test',
+      password1: 'pass1_secret',
+      invId: 43,
+      outSumRub: 99,
+      description: 'CryptoHobo: 50 звезд',
+      userId: 777,
+      skuId: 'sku_stars_50',
+      returnToApp: true,
+    });
+    const parsedApp = new URL(appUrl);
+    expect(parsedApp.searchParams.get('Shp_src')).toBe('app');
+    const expectedAppSig = createHash('sha256')
+      .update('cryptohobo_test:99.00:43:pass1_secret:Shp_sku=sku_stars_50:Shp_src=app:Shp_user=777', 'utf8')
+      .digest('hex');
+    expect(parsedApp.searchParams.get('SignatureValue')).toBe(expectedAppSig);
+    const validAppResultSig = createHash('sha256')
+      .update('99.00:43:pass2_secret:Shp_sku=sku_stars_50:Shp_src=app:Shp_user=777', 'utf8')
+      .digest('hex');
+    expect(
+      verifyRobokassaResultSignature({
+        password2: 'pass2_secret',
+        outSum: '99.00',
+        invId: '43',
+        signatureValue: validAppResultSig,
+        params: {
+          OutSum: '99.00',
+          InvId: '43',
+          Shp_user: '777',
+          Shp_src: 'app',
+          Shp_sku: 'sku_stars_50',
+        },
+      })
+    ).toBe(true);
+
+    // parseRobokassaInvId
+    expect(parseRobokassaInvId('rk_42')).toBe(42);
+    expect(parseRobokassaInvId('42')).toBe(42);
+    expect(parseRobokassaInvId(9)).toBe(9);
+    expect(parseRobokassaInvId('0')).toBeNull();
+    expect(parseRobokassaInvId('-5')).toBeNull();
+    expect(parseRobokassaInvId('rk_abc')).toBeNull();
   });
 });

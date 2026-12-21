@@ -1270,7 +1270,7 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     seasonPass: true,
   },
 
-  // --- STARS TOP-UP PACKS (Direct purchase via YooKassa / Telegram Stars; never shown on Google Play) ---
+  // --- STARS TOP-UP PACKS (Direct purchase via Robokassa / Telegram Stars; never shown on Google Play) ---
   {
     id: 'sku_stars_50',
     category: 'stars',

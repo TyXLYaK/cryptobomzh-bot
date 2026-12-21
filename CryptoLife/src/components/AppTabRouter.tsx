@@ -75,6 +75,9 @@ const SeasonPassPanel = lazyRetry(() =>
 const ClanPanel = lazyRetry(() =>
   import('./ClanPanel').then((m) => ({ default: m.ClanPanel }))
 );
+const TournamentsPanel = lazyRetry(() =>
+  import('./TournamentsPanel').then((m) => ({ default: m.TournamentsPanel }))
+);
 const MinigamesHub = lazyRetry(() =>
   import('./MinigamesHub').then((m) => ({ default: m.MinigamesHub }))
 );
@@ -622,7 +625,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             adBusy={billing.adBusy}
             promoBusy={billing.promoBusy}
             rubPaymentsEnabled={billing.rubPaymentsEnabled}
-            pendingYookassaPayment={billing.pendingYookassaPayment}
+            pendingRubPayment={billing.pendingRubPayment}
             checkingPendingPayment={billing.checkingPendingPayment}
             sessionReady={social.sessionReady}
             communityUrl={communityChannelUrl ?? undefined}
@@ -751,6 +754,50 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             onSetClanMemberRole={social.handleSetClanMemberRole}
             onTransferClanLeader={social.handleTransferClanLeader}
             onUpdateClanRoleNames={social.handleUpdateClanRoleNames}
+          />
+        )}
+
+        {state.activeTab === 'tournaments' && (
+          <TournamentsPanel
+            state={state}
+            sessionReady={social.sessionReady}
+            onRequestAuth={handleRequestRegisterAuth}
+            onApplyClaim={(res) => {
+              updateAndSave((s) => {
+                const curRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
+                const nextRev =
+                  typeof res.adminRevision === 'number' && res.adminRevision > curRev
+                    ? Math.floor(res.adminRevision)
+                    : curRev;
+                const revDelta = Math.max(0, nextRev - curRev);
+                const nextSeq =
+                  typeof res.saveSeq === 'number' && res.saveSeq > (Number(s.saveSeq) || 0)
+                    ? Math.floor(res.saveSeq)
+                    : Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
+                return {
+                  ...s,
+                  balance: typeof res.balance === 'number' ? res.balance : s.balance,
+                  seasonBonusPoints:
+                    typeof res.seasonBonusPoints === 'number'
+                      ? res.seasonBonusPoints
+                      : s.seasonBonusPoints,
+                  boostVault: res.boostVault ?? s.boostVault,
+                  adminRevision: nextRev,
+                  saveSeq: nextSeq,
+                  donate: {
+                    ...s.donate,
+                    starsBalance:
+                      typeof res.starsBalance === 'number'
+                        ? res.starsBalance
+                        : s.donate?.starsBalance,
+                  },
+                };
+              });
+              void billing.refreshStarsWallet();
+              triggerCelebration();
+            }}
+            notify={notify}
+            playSfx={playSfx}
           />
         )}
 

@@ -140,6 +140,40 @@
         padding: 14px 16px;
         font-size: 13.5px;
       }
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        margin: 10px 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--panel);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 9px 12px;
+        border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+        vertical-align: top;
+      }
+      th {
+        color: #cbd5e1;
+        font-size: 12.5px;
+        font-weight: 700;
+        background: rgba(15, 23, 42, 0.85);
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      .price {
+        white-space: nowrap;
+        font-weight: 800;
+        color: var(--emerald);
+      }
       a {
         color: var(--sky);
       }
@@ -154,107 +188,256 @@
             <span>CryptoHobo</span>
           </div>
           <nav class="lang-nav" aria-label="Navigation">
-            <a class="pill" href="#ru">Русский</a>
+            <a class="pill" href="#pricing">Цены</a>
+            <a class="pill" href="#delivery">Доставка</a>
+            <a class="pill" href="#refund">Возврат</a>
+            <a class="pill" href="#requisites">Контакты и реквизиты</a>
             <a class="pill" href="#en">English</a>
-            <a class="pill" href="/privacy.html">Privacy / Политика</a>
+            <a class="pill" href="/privacy.html">Политика</a>
           </nav>
         </div>
-        <h1>Публичная оферта / Public Offer &amp; Terms</h1>
+        <h1>Публичная оферта, описание товаров и цены</h1>
         <p class="muted">
-          Дата редакции / Effective date: 18 декабря 2026 г. / December 18, 2026 · Сервис: CryptoHobo (cryptohobo.ru)
+          Дата редакции / Effective date: 20 декабря 2026 г. / December 20, 2026 · Сервис: CryptoHobo (cryptohobo.ru)
         </p>
         <div class="notice">
-          <strong>Важно / Important:</strong> CryptoHobo — развлекательная игра-симулятор. Все внутриигровые активы,
-          звёзды (⭐), виртуальная валюта, монеты и рейтинги существуют исключительно в игровом процессе, не являются
-          реальной криптовалютой или ценными бумагами и не подлежат выводу в реальные денежные средства.
+          <strong>Важно / Important:</strong> CryptoHobo — исключительно развлекательная игра-симулятор. Сайт и приложение
+          <strong>не являются</strong> финансовым сервисом, криптобиржей, брокером, обменником или инвестиционной
+          площадкой. Все внутриигровые активы, звёзды (⭐), виртуальная валюта, монеты и рейтинги не имеют реальной
+          стоимости, не являются криптовалютой или ценными бумагами и не подлежат обмену или выводу в реальные деньги.
         </div>
       </section>
 
       <section class="card" id="ru">
-        <h2>Русский — Публичная оферта на предоставление цифровых игровых прав</h2>
+        <h2>Публичная оферта на предоставление цифровых игровых прав</h2>
         <p>
           Настоящий документ является официальным предложением (публичной офертой) правообладателя игры
           <strong>CryptoHobo</strong> (далее — «Поставщик») заключить договор о предоставлении прав использования
-          неактивированных цифровых данных и команд (внутриигровых ценностей, звёзд ⭐, статусов, косметических рамок,
-          бустов и сезонного пропуска PRO) в программном обеспечении <strong>CryptoHobo</strong>.
+          неактивированных цифровых данных и команд (внутриигровых звёзд ⭐, косметических оформлений, временных
+          ускорений, виртуальных игровых наборов и сезонного пропуска PRO) в программном обеспечении
+          <strong>CryptoHobo</strong> (<a href="https://cryptohobo.ru">https://cryptohobo.ru</a>).
         </p>
 
-        <h3>1. Предмет оферты и порядок оплаты</h3>
+        <h3 id="pricing">1. Описание и стоимость цифровых товаров и услуг</h3>
+        <p>
+          Все товары являются <strong>нематериальными цифровыми внутриигровыми позициями</strong>, используются только
+          внутри игры CryptoHobo и не подлежат обмену на реальные деньги. Итоговая стоимость в рублях РФ (без скрытых
+          комиссий со стороны Поставщика):
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Пакет игровых звёзд ⭐</th>
+                <th>Описание (зачисление на баланс магазина в игре)</th>
+                <th>Цена</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Малый пакет звёзд</td>
+                <td>+50 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">99 ₽</td>
+              </tr>
+              <tr>
+                <td>Базовый пакет звёзд</td>
+                <td>+100 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">199 ₽</td>
+              </tr>
+              <tr>
+                <td>Пакет PRO-трейдера</td>
+                <td>+250 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">499 ₽</td>
+              </tr>
+              <tr>
+                <td>Кейс звёзд кита</td>
+                <td>+500 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">999 ₽</td>
+              </tr>
+              <tr>
+                <td>Сейф звёзд олигарха</td>
+                <td>+1 000 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">1 999 ₽</td>
+              </tr>
+              <tr>
+                <td>Казна звёзд биржи</td>
+                <td>+2 500 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">4 999 ₽</td>
+              </tr>
+              <tr>
+                <td>Императорский сейф звёзд</td>
+                <td>+5 000 игровых звёзд ⭐ для покупок внутри игры</td>
+                <td class="price">9 999 ₽</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Прямые игровые наборы и категории</th>
+                <th>Описание</th>
+                <th>Цена</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Стартовый набор (1 раз на аккаунт)</td>
+                <td>+$1 000 виртуального кэша в игре, VIP-комфорт 24ч, Энерго-резерв 24ч</td>
+                <td class="price">99 ₽</td>
+              </tr>
+              <tr>
+                <td>Антистресс-пропуск (24ч)</td>
+                <td>Внутриигровой буст: +25 макс. спокойствия и ускоренное восстановление</td>
+                <td class="price">109 ₽</td>
+              </tr>
+              <tr>
+                <td>Энерго-резерв (24ч)</td>
+                <td>Внутриигровой буст: +25 макс. энергии и ускоренная регенерация</td>
+                <td class="price">129 ₽</td>
+              </tr>
+              <tr>
+                <td>Ритм трейдера (24ч)</td>
+                <td>Внутриигровой буст скорости игровых действий и бонус к еде/сну</td>
+                <td class="price">159 ₽</td>
+              </tr>
+              <tr>
+                <td>Терминал PRO-пасс (24ч)</td>
+                <td>Внутриигровой буст: +20 энергии/спокойствия и защита от паники</td>
+                <td class="price">209 ₽</td>
+              </tr>
+              <tr>
+                <td>VIP-комфорт (7 дней)</td>
+                <td>Недельный внутриигровой статус: +35 макс. энергии и спокойствия, бонус регенерации</td>
+                <td class="price">449 ₽</td>
+              </tr>
+              <tr>
+                <td>Сезонный пропуск PRO</td>
+                <td>Доступ к 30 уровням PRO-наград текущего 21-дневного игрового сезона</td>
+                <td class="price">599 ₽</td>
+              </tr>
+              <tr>
+                <td>Косметические аватары</td>
+                <td>Коллекционные иллюстрации и эмблемы для профиля игрока</td>
+                <td class="price">69 ₽ – 839 ₽</td>
+              </tr>
+              <tr>
+                <td>Рамки, стикеры и стили никнейма</td>
+                <td>Визуальное оформление профиля, сообщений чата, стикерпаки (6 шт.) и цвет ника</td>
+                <td class="price">129 ₽ – 859 ₽</td>
+              </tr>
+              <tr>
+                <td>Наборы виртуального игрового кэша</td>
+                <td>Игровая валюта для симулятора (лимит до 3 покупок в сутки, вывода нет)</td>
+                <td class="price">49 ₽ – 9 999 ₽</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">
+          Точный состав и актуальная цена каждой позиции дополнительно отображаются в разделе «Премиум» перед переходом
+          на страницу оплаты. Оплата производится в рублях РФ (НДС не облагается, режим НПД).
+        </p>
+
+        <h3 id="delivery">2. Условия предоставления услуг, оплаты и доставки</h3>
         <ul>
           <li>
-            Пользователь выбирает цифровой набор в разделе «Премиум» и оплачивает его в рублях РФ (СБП, банковская карта)
-            через платёжный сервис ЮKassa или иным доступным способом на сайте/в приложении.
+            Пользователь выбирает цифровой игровой набор в разделе «Премиум» и оплачивает его в рублях РФ (СБП,
+            банковская карта МИР/Visa/MasterCard РФ) через платёжный сервис <strong>Robokassa</strong>.
           </li>
           <li>
             Оплата считается акцептом настоящей оферты в полном объёме (ст. 438 ГК РФ).
           </li>
           <li>
-            Стоимость каждого цифрового набора указывается непосредственно в интерфейсе перед оплатой и не облагается
-            скрытыми комиссиями со стороны Поставщика.
+            <strong>Физическая доставка не осуществляется.</strong> Зачисление приобретённых звёзд ⭐ или цифрового
+            набора на облачный игровой аккаунт Пользователя происходит <strong>автоматически в электронном виде</strong>
+            сразу после подтверждения оплаты платёжной системой (обычно от 1 до 30 секунд).
+          </li>
+          <li>
+            Услуга считается оказанной в полном объёме в момент зачисления цифровых ценностей на игровой аккаунт
+            Пользователя.
           </li>
         </ul>
 
-        <h3>2. Срок и порядок предоставления цифровых ценностей</h3>
+        <h3 id="refund">3. Процедура возврата и отказа от покупки</h3>
         <ul>
           <li>
-            Зачисление приобретённых звёзд ⭐ или цифрового набора на облачный аккаунт Пользователя происходит
-            <strong>автоматически сразу после подтверждения оплаты</strong> платёжной системой (обычно от 1 до 30 секунд).
+            <strong>Отказ до оплаты:</strong> Пользователь вправе отказаться от покупки в любой момент до подтверждения
+            платежа на странице Robokassa — списание средств не произойдёт.
           </li>
           <li>
-            Услуга считается оказанной в полном объёме в момент зачисления цифровых ценностей на игровой аккаунт Пользователя.
+            <strong>Возврат после оплаты:</strong> возврат денежных средств осуществляется в случае технического сбоя,
+            двойного списания, ошибочного платежа либо незачисления цифрового товара на аккаунт Пользователя. После
+            фактического зачисления и активации/использования цифровых игровых прав возврат за надлежащим образом
+            оказанную цифровую услугу не производится (ст. 26.1 Закона РФ «О защите прав потребителей»).
+          </li>
+          <li>
+            <strong>Как оформить возврат или сообщить о незачислении:</strong>
+            нажмите кнопку «Проверить оплату» в окне покупки либо направьте обращение на почту
+            <a href="mailto:support@cryptohobo.ru">support@cryptohobo.ru</a> с указанием email/ника аккаунта, даты,
+            суммы и номера заказа.
+          </li>
+          <li>
+            <strong>Срок рассмотрения и возврата:</strong> обращение рассматривается в течение <strong>24 часов</strong>;
+            при подтверждении основания для возврата средства возвращаются на ту же банковскую карту или счёт СБП,
+            с которого была произведена оплата, в срок до <strong>3 рабочих дней</strong> (фактическое зачисление банком
+            получателя может занимать до 5–10 рабочих дней).
           </li>
         </ul>
 
-        <h3>3. Возврат средств и спорные ситуации</h3>
-        <ul>
-          <li>
-            После успешного зачисления цифровых игровых прав на аккаунт Пользователя возврат за уже оказанную цифровую
-            услугу не производится, за исключением случаев технического сбоя, двойного списания или незачисления товара.
-          </li>
-          <li>
-            Если оплата прошла, но предмет или ⭐ не появились на аккаунте, нажмите кнопку «Проверить оплату» в окне
-            покупки либо напишите в поддержку с указанием email/ника и даты платежа — мы зачислим товар или оформим
-            полный возврат в течение 3 рабочих дней.
-          </li>
-        </ul>
-
-        <h3>4. Реквизиты Поставщика и контакты поддержки</h3>
+        <h3 id="requisites">4. Реквизиты самозанятого и контактные данные</h3>
         <div class="requisites">
-          <p><strong>Поставщик:</strong> Барауля Александр Валерьевич — плательщик налога на профессиональный доход (самозанятый, ФЗ-422)</p>
+          <p><strong>Правообладатель / Поставщик:</strong> Барауля Александр Валерьевич — плательщик налога на профессиональный доход (самозанятый, ФЗ-422)</p>
           <p><strong>ИНН:</strong> 668510480628</p>
-          <p><strong>Контактная почта поддержки:</strong> <a href="mailto:support@cryptohobo.ru">support@cryptohobo.ru</a></p>
-          <p><strong>Дополнительный контакт:</strong> <a href="mailto:novellvisual@gmail.com">novellvisual@gmail.com</a></p>
+          <p><strong>Сайт сервиса:</strong> <a href="https://cryptohobo.ru">https://cryptohobo.ru</a></p>
+          <p><strong>Электронная почта поддержки (основная):</strong> <a href="mailto:support@cryptohobo.ru">support@cryptohobo.ru</a></p>
+          <p><strong>Дополнительная почта для связи:</strong> <a href="mailto:novellvisual@gmail.com">novellvisual@gmail.com</a></p>
+          <p><strong>Режим работы поддержки:</strong> ежедневно, ответ на обращения по email — в течение 24 часов.</p>
           <p class="muted" style="margin-bottom:0">
-            Чек по операциям самозанятого формируется через сервис «Мой налог» либо автоматически при интеграции с ЮKassa.
+            Фискальный чек по операциям самозанятого формируется автоматически через сервис «Робочеки СМЗ» (Robokassa)
+            и передаётся в приложение «Мой налог» ФНС РФ.
           </p>
         </div>
       </section>
 
       <section class="card" id="en">
-        <h2>English — Terms of Digital Services</h2>
+        <h2>English — Terms of Digital Services &amp; Pricing</h2>
         <p>
-          This document sets out the terms for purchasing digital in-game items (Stars ⭐, cosmetic avatars/frames,
-          time-limited boosts, virtual cash packs, and Season Pass PRO) inside <strong>CryptoHobo</strong>.
+          This document sets out the terms and pricing for purchasing optional digital in-game items (Stars ⭐, cosmetic
+          avatars/frames, time-limited boosts, virtual cash packs, and Season Pass PRO) inside the entertainment
+          simulator <strong>CryptoHobo</strong>. Prices range from <strong>49 ₽ to 9,999 ₽</strong> (exact itemized list
+          is shown in the Russian section above and prior to checkout).
         </p>
 
         <h3>1. Digital Delivery &amp; Payment</h3>
         <ul>
           <li>Prices are clearly displayed prior to checkout. No hidden fees are added by the developer.</li>
           <li>
-            Digital items are credited automatically to your cloud account within seconds once the payment provider
-            confirms the transaction.
+            No physical shipping is performed. Digital items are credited automatically to your cloud account within
+            1–30 seconds once Robokassa confirms the transaction.
           </li>
         </ul>
 
-        <h3>2. Refunds &amp; Technical Issues</h3>
+        <h3>2. Cancellations, Refunds &amp; Contact</h3>
         <ul>
           <li>
-            All in-game items are 100% virtual and non-withdrawable. Delivered digital goods are non-refundable except in
-            cases of duplicate billing or failed delivery.
+            You may cancel any purchase prior to confirming payment on the Robokassa checkout page. All in-game items
+            are 100% virtual and non-withdrawable. Delivered digital goods are non-refundable except in cases of
+            duplicate billing, technical error, or failed delivery.
           </li>
           <li>
-            If a confirmed payment is not credited promptly, use the "Check payment" button in the Premium shop or contact
-            <a href="mailto:support@cryptohobo.ru">support@cryptohobo.ru</a> for immediate resolution or refund within 3 business days.
+            If a confirmed payment is not credited promptly, tap "Check payment" in the Premium shop or email
+            <a href="mailto:support@cryptohobo.ru">support@cryptohobo.ru</a> with your account email/nickname, date,
+            and amount. Requests are answered within 24 hours; approved refunds are sent to the original payment method
+            within 3 business days.
+          </li>
+          <li>
+            Provider: Alexander Baraulya (Self-employed / ФЗ-422, Tax ID / ИНН 668510480628) ·
+            <a href="mailto:support@cryptohobo.ru">support@cryptohobo.ru</a> ·
+            <a href="mailto:novellvisual@gmail.com">novellvisual@gmail.com</a>
           </li>
         </ul>
       </section>

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Gift, LogIn, PlayCircle, RefreshCw, Send, Sparkles, Ticket, X } from 'lucide-react';
 import type { DonateSkuDef } from '../../core/donate';
 import { AD_REWARD_CONFIG } from '../../core/promosAndAds';
-import type { PendingYooKassaPayment } from '../../hooks/useBillingActions';
+import type { PendingRubPayment } from '../../hooks/useBillingActions';
 import { EnergyIcon, MentalIcon, StarHudIcon } from '../HudIcons';
 
 interface StarsPromoBarProps {
@@ -20,7 +20,7 @@ interface StarsPromoBarProps {
   adButtonDisabled: boolean;
   adsRemaining: number;
   promoBusy: boolean;
-  pendingYookassaPayment?: PendingYooKassaPayment | null;
+  pendingRubPayment?: PendingRubPayment | null;
   checkingPendingPayment?: boolean;
   onRequestAuth?: () => void;
   onOpenCommunity?: () => void;
@@ -46,7 +46,7 @@ export const StarsPromoBar: React.FC<StarsPromoBarProps> = ({
   adButtonDisabled,
   adsRemaining,
   promoBusy,
-  pendingYookassaPayment = null,
+  pendingRubPayment = null,
   checkingPendingPayment = false,
   onRequestAuth,
   onOpenCommunity,
@@ -185,18 +185,18 @@ export const StarsPromoBar: React.FC<StarsPromoBarProps> = ({
         </div>
       )}
 
-      {pendingYookassaPayment && onRecheckPendingPayment && (
+      {pendingRubPayment && onRecheckPendingPayment && (
         <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/40 px-2.5 py-2 flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0">
             <div className="font-extrabold text-emerald-200 truncate">
               {isEn
-                ? `Checking payment: ${pendingYookassaPayment.skuTitleEn}`
-                : `Ожидаем оплату: ${pendingYookassaPayment.skuTitleRu}`}
+                ? `Checking payment: ${pendingRubPayment.skuTitleEn}`
+                : `Ожидаем оплату: ${pendingRubPayment.skuTitleRu}`}
             </div>
             <div className="text-[10.5px] text-emerald-100/80 truncate">
               {isEn
-                ? 'Paid in YooKassa? Tap Check to credit immediately.'
-                : 'Уже оплатили в ЮKassa? Нажмите «Проверить».'}
+                ? 'Paid in Robokassa? Tap Check to credit immediately.'
+                : 'Уже оплатили в Robokassa? Нажмите «Проверить».'}
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">

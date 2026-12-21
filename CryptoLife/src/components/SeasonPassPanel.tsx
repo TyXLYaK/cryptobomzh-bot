@@ -492,32 +492,42 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
   return (
     <div className="space-y-3.5 pb-2">
       {/* 1. Hero Header Card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#121629] via-[#0c101b] to-[#17120a] border border-amber-500/40 p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#2a1f09] via-[#17121f] to-[#121024] border border-amber-400/55 border-l-4 border-l-amber-400 p-4 space-y-3 shadow-lg shadow-amber-500/10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-amber-400/15 blur-2xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-violet-500/15 blur-2xl"
+        />
+        <div className="relative flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-yellow-300 to-amber-500 shadow-md shadow-amber-400/30 flex items-center justify-center shrink-0">
               <MedalHudIcon className="w-5 h-5 shrink-0" />
-              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-base sm:text-lg font-black text-amber-50 tracking-tight leading-tight">
                 {isEn
                   ? `Season Pass #${seasonClock.seasonNumber}`
                   : `Сезонный пропуск #${seasonClock.seasonNumber}`}
               </h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-300 font-mono-num">
-              <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                {isEn
-                  ? `${seasonClock.daysLeft}d ${seasonClock.hoursLeft}h left`
-                  : `Осталось ${seasonClock.daysLeft}д ${seasonClock.hoursLeft}ч`}
-              </span>
-              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-              <span className="text-slate-300 font-semibold">
-                {isEn ? `Tier ${reachedCount}/${TOTAL_TIERS}` : `Ур. ${reachedCount}/${TOTAL_TIERS}`}
-              </span>
-              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-              <span className="text-emerald-300 font-bold">
-                {seasonPoints.toLocaleString('en-US')} pts
-              </span>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-200 font-mono-num">
+                <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  {isEn
+                    ? `${seasonClock.daysLeft}d ${seasonClock.hoursLeft}h left`
+                    : `Осталось ${seasonClock.daysLeft}д ${seasonClock.hoursLeft}ч`}
+                </span>
+                <span className="text-amber-300/40 font-semibold select-none" aria-hidden="true">|</span>
+                <span className="text-amber-100 font-semibold">
+                  {isEn ? `Tier ${reachedCount}/${TOTAL_TIERS}` : `Ур. ${reachedCount}/${TOTAL_TIERS}`}
+                </span>
+                <span className="text-amber-300/40 font-semibold select-none" aria-hidden="true">|</span>
+                <span className="text-emerald-300 font-bold">
+                  {seasonPoints.toLocaleString('en-US')} pts
+                </span>
+              </div>
             </div>
           </div>
 
@@ -526,7 +536,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
               <button
                 type="button"
                 onClick={onClaimAll}
-                className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap"
+                className="h-9 px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition active:scale-95 whitespace-nowrap"
               >
                 <Gift className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -536,7 +546,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
             )}
 
             {passProActive ? (
-              <div className="h-9 px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center gap-1.5 whitespace-nowrap">
+              <div className="h-9 px-3.5 rounded-xl bg-amber-400/20 border border-amber-300/60 text-amber-100 text-xs font-black flex items-center gap-1.5 whitespace-nowrap">
                 <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>{isEn ? 'PRO Active ✓' : 'PRO Активен ✓'}</span>
               </div>
@@ -545,7 +555,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={onBuyPro}
-                className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:brightness-105 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg shadow-amber-500/20 transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
+                className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:brightness-105 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg shadow-amber-500/30 transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
               >
                 <Crown className="w-3.5 h-3.5 shrink-0" />
                 {busy ? (
@@ -562,10 +572,10 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
         </div>
 
         {/* Season Progress Bar & Clean Track Summary */}
-        <div className="space-y-2.5">
+        <div className="relative space-y-2.5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
-              <span className="text-slate-300 font-semibold">
+              <span className="text-amber-100/90 font-semibold">
                 {nextTargetTier
                   ? isEn
                     ? `To Tier ${nextTargetTier.tier}: ${(
@@ -578,11 +588,11 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
                     ? 'All 30 Season Pass tiers unlocked!'
                     : 'Все 30 уровней пропуска открыты!'}
               </span>
-              <span className="font-bold text-amber-300">{tierProgressPct}%</span>
+              <span className="font-black text-amber-300">{tierProgressPct}%</span>
             </div>
-            <div className="h-2.5 rounded-full bg-slate-900/90 border border-slate-800 overflow-hidden">
+            <div className="h-2.5 rounded-full bg-black/50 border border-amber-400/30 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
+                className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-emerald-300 transition-all duration-300"
                 style={{ width: `${tierProgressPct}%` }}
               />
             </div>

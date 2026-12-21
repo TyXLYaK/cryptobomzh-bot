@@ -16,6 +16,7 @@ import {
   Users,
   Shield,
   Trophy,
+  Swords,
   Lock,
 } from 'lucide-react';
 import { DAILY_TASKS, I18N, SEASON_PASS_TIERS, WEEKLY_TASKS } from '../data/gameData';
@@ -160,6 +161,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     state.activeTab === 'social' ||
     state.activeTab === 'friends' ||
     state.activeTab === 'pass' ||
+    state.activeTab === 'tournaments' ||
     state.activeTab === 'minigames' ||
     state.activeTab === 'referral' ||
     state.activeTab === 'donate';
@@ -169,58 +171,79 @@ function useNavMenuElements(props: NavMenusSharedProps) {
 
   const moreMenuGrid = (
     <div className="space-y-2.5">
-      {/* Highlighted Season Pass Card */}
+      {/* Highlighted Season Pass Card (distinct royal gold VIP style) */}
       <button
         type="button"
         data-tour="nav-pass"
         onClick={() => onSwitchTab('pass')}
-        className={`w-full relative px-2.5 py-2 rounded-xl border flex flex-col gap-1.5 transition active:scale-[0.98] ${
+        className={`w-full relative overflow-hidden pl-3 pr-2.5 py-2.5 rounded-xl border border-l-4 flex flex-col gap-2 transition active:scale-[0.98] ${
           state.activeTab === 'pass'
-            ? 'bg-gradient-to-r from-amber-500/20 to-emerald-500/15 border-amber-400/60 text-amber-100'
-            : 'bg-gradient-to-r from-[#13120b] to-[#0a1314] hover:brightness-110 border-amber-500/40 text-slate-100'
+            ? 'bg-gradient-to-r from-amber-500/30 via-[#22190c] to-violet-950/50 border-amber-300/80 border-l-amber-300 text-amber-50 shadow-md shadow-amber-500/20'
+            : 'bg-gradient-to-r from-[#281e0a] via-[#17121b] to-[#121024] hover:brightness-115 border-amber-400/55 border-l-amber-400 text-slate-100 shadow-sm shadow-amber-500/10'
         }`}
       >
-        <div className="w-full flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
-              <Award className="w-3.5 h-3.5 text-amber-300" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-4 -top-6 w-20 h-20 rounded-full bg-amber-400/15 blur-xl"
+        />
+        <div className="relative w-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-300 via-yellow-300 to-amber-500 text-slate-950 shadow-sm shadow-amber-400/40 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 stroke-[2.4]" />
             </div>
             <div className="text-left min-w-0">
-              <div className="text-xs font-extrabold leading-tight">
+              <div className="text-xs sm:text-[13px] font-black text-amber-100 leading-tight">
                 {state.lang === 'en' ? 'Season Pass' : 'Сезонный пропуск'}
               </div>
-              <div className="text-[11px] font-mono-num text-amber-200/85 leading-tight flex items-center gap-1">
+              <div className="text-[11px] font-mono-num text-amber-300/95 leading-tight flex items-center gap-1 mt-0.5">
                 <span>
                   {state.lang === 'en'
-                    ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO' : 'Standard'}`
-                    : `Ур. ${reachedPassCount}/${SEASON_PASS_TIERS.length} | ${passProActive ? 'PRO' : 'Стандарт'}`}
+                    ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} • ${passProActive ? 'PRO' : 'Standard'}`
+                    : `Ур. ${reachedPassCount}/${SEASON_PASS_TIERS.length} • ${passProActive ? 'PRO' : 'Стандарт'}`}
                 </span>
                 {passProActive && <StarHudIcon className="w-3 h-3 shrink-0" />}
               </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] font-mono-num text-slate-400 hidden sm:inline">
-              {nextPassTier
-                ? `${seasonPoints.toLocaleString('en-US')}/${nextPassTier.points.toLocaleString('en-US')}`
-                : '30/30'}
-            </span>
             {claimablePassCount > 0 ? (
-              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shadow-sm shadow-emerald-500/30 shrink-0">
+              <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-emerald-400 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shadow-sm shadow-emerald-400/40 shrink-0">
                 {claimablePassCount}
               </span>
             ) : (
-              <span className="text-xs font-bold text-amber-300 shrink-0">→</span>
+              <span className="text-xs font-black text-amber-300 shrink-0">→</span>
             )}
           </div>
         </div>
 
-        <div className="w-full h-1 rounded-full bg-slate-900/90 border border-slate-800/80 overflow-hidden">
+        <div className="relative w-full h-1.5 rounded-full bg-black/50 border border-amber-400/25 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all"
+            className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-200 transition-all"
             style={{ width: `${levelStepPct}%` }}
           />
         </div>
+      </button>
+
+      {/* Tournaments Card (distinct crimson accent, minimal label) */}
+      <button
+        type="button"
+        data-tour="nav-tournaments"
+        onClick={() => onSwitchTab('tournaments')}
+        className={`w-full relative pl-3 pr-3 py-2.5 rounded-xl border border-l-4 flex items-center justify-between gap-2 transition active:scale-[0.98] ${
+          state.activeTab === 'tournaments'
+            ? 'bg-gradient-to-r from-rose-600/25 via-orange-500/12 to-[#0c101b] border-rose-400/70 border-l-rose-400 text-rose-50'
+            : 'bg-gradient-to-r from-[#1d0d13] via-[#130c12] to-[#0b0f19] hover:brightness-115 border-rose-500/40 border-l-rose-500 text-slate-100'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-rose-500/25 border border-rose-400/45 flex items-center justify-center shrink-0">
+            <Swords className="w-4 h-4 text-rose-200" />
+          </div>
+          <span className="text-sm font-extrabold text-white leading-tight truncate">
+            {state.lang === 'en' ? 'Tournaments' : 'Турниры'}
+          </span>
+        </div>
+        <span className="text-xs font-bold text-rose-300 shrink-0">→</span>
       </button>
 
       {/* Compact 3x2 Grid (icon top + full unwrapped/2-line text below, zero truncation) */}

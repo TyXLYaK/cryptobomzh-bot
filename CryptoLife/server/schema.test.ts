@@ -136,6 +136,14 @@ const adReceiptsMigrationUrl = new URL(
   './migrations/202612210027_ad_reward_receipts.sql',
   import.meta.url
 );
+const robokassaOrdersMigrationUrl = new URL(
+  './migrations/202612210028_robokassa_orders.sql',
+  import.meta.url
+);
+const tournamentsMigrationUrl = new URL(
+  './migrations/202612210029_tournaments.sql',
+  import.meta.url
+);
 
 async function readCombinedFiles(relPaths: string[]): Promise<string> {
   const parts = await Promise.all(
@@ -154,6 +162,7 @@ const readAllServerSources = () =>
     './routes/billingRoutes.ts',
     './routes/socialRoutes.ts',
     './routes/clanRoutes.ts',
+    './routes/tournamentRoutes.ts',
     './routes/friendsRoutes.ts',
     './routes/adminSupportRoutes.ts',
     './routes/mafiaRoutes.ts',
@@ -291,14 +300,21 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       await db.exec(await readFile(clanContractsMigrationUrl, 'utf8'));
       await db.exec(await readFile(serverTransferMigrationUrl, 'utf8'));
       await db.exec(await readFile(adReceiptsMigrationUrl, 'utf8'));
+      await db.exec(await readFile(robokassaOrdersMigrationUrl, 'utf8'));
+      await db.exec(await readFile(tournamentsMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications', 'ad_reward_receipts')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications', 'ad_reward_receipts', 'robokassa_orders')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('ad_reward_receipts.tx_id')).toBe(true);
       expect(names.has('ad_reward_receipts.user_id')).toBe(true);
+      expect(names.has('robokassa_orders.inv_id')).toBe(true);
+      expect(names.has('robokassa_orders.user_id')).toBe(true);
+      expect(names.has('robokassa_orders.sku_id')).toBe(true);
+      expect(names.has('robokassa_orders.amount_rub')).toBe(true);
+      expect(names.has('robokassa_orders.status')).toBe(true);
       expect(names.has('clans.weekly_contracts')).toBe(true);
       expect(names.has('players.migrated_from_region')).toBe(true);
       expect(names.has('players.exported_to_region')).toBe(true);
@@ -673,6 +689,19 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       expect(adReceiptGrants.rows[0]?.anon_receipts).toBe(false);
       expect(adReceiptGrants.rows[0]?.auth_receipts).toBe(false);
       expect(adReceiptGrants.rows[0]?.service_receipts).toBe(true);
+
+      const robokassaGrants = await db.query<{
+        anon_rk: boolean;
+        auth_rk: boolean;
+        service_rk: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.robokassa_orders', 'SELECT') as anon_rk,
+                has_table_privilege('authenticated', 'public.robokassa_orders', 'SELECT') as auth_rk,
+                has_table_privilege('service_role', 'public.robokassa_orders', 'INSERT') as service_rk`
+      );
+      expect(robokassaGrants.rows[0]?.anon_rk).toBe(false);
+      expect(robokassaGrants.rows[0]?.auth_rk).toBe(false);
+      expect(robokassaGrants.rows[0]?.service_rk).toBe(true);
     } finally {
       await db.close();
     }
@@ -1071,8 +1100,9 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       '/api/promo/redeem',
       '/api/admin/promos',
       '/api/admin/promos/toggle',
-      '/api/yookassa/create-payment',
-      '/api/yookassa/webhook',
+      '/api/robokassa/create-payment',
+      '/api/robokassa/result',
+      '/api/robokassa/check-payment',
     ]) {
       expect(extraSrc.includes(route)).toBe(true);
     }
@@ -1661,7 +1691,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(raceSrc.includes('[RACE_INVITE:')).toBe(true);
   });
 
-  test('YooKassa public offer, NPD receipt gate, check-payment recovery, APK pay-return, beginner Market gating, and modular splits stay in parity', async () => {
+  test('Robokassa public offer, receipt gate, check-payment recovery, APK pay-return, beginner Market gating, and modular splits stay in parity', async () => {
     const [
       offerHtml,
       payReturnHtml,
@@ -1717,18 +1747,34 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(serverIdxSrc.includes("path === '/offer.html'")).toBe(true);
     expect(serverIdxSrc.includes("path === '/api/offer'")).toBe(true);
 
-    // 2. YooKassa check-payment endpoint, idempotent credit helper, and client pending recovery
-    expect(extraSrc.includes("path === '/api/yookassa/check-payment'")).toBe(true);
-    expect(extraSrc.includes('verifyAndCreditYooKassaPayment')).toBe(true);
-    expect(extraSrc.includes('YOOKASSA_RECEIPT_ENABLED')).toBe(true);
-    expect(apiSrc.includes('export async function checkYooKassaPayment')).toBe(true);
-    expect(billingHookSrc.includes('cb_pending_yookassa_v1')).toBe(true);
+    // 2. Robokassa sole RUB provider (YooKassa completely removed)
+    expect(extraSrc.includes('/api/yookassa/')).toBe(false);
+    expect(extraSrc.includes('YOOKASSA_')).toBe(false);
+    expect(apiSrc.includes('YooKassa')).toBe(false);
+    expect(extraSrc.includes("path === '/api/robokassa/create-payment'")).toBe(true);
+    expect(extraSrc.includes("path === '/api/robokassa/result'")).toBe(true);
+    expect(extraSrc.includes("path === '/api/robokassa/check-payment'")).toBe(true);
+    expect(extraSrc.includes('ROBOKASSA_RECEIPT_ENABLED')).toBe(true);
+    expect(rateLimitSrc.includes("path === '/api/robokassa/result'")).toBe(true);
+    expect(rateLimitSrc.includes('/api/yookassa/webhook')).toBe(false);
+    expect(offerHtml.includes('Robokassa')).toBe(true);
+    expect(offerHtml.includes('id="pricing"')).toBe(true);
+    expect(offerHtml.includes('id="delivery"')).toBe(true);
+    expect(offerHtml.includes('id="refund"')).toBe(true);
+    expect(offerHtml.includes('id="requisites"')).toBe(true);
+    expect(offerHtml.includes('99 ₽')).toBe(true);
+    expect(offerHtml.includes('599 ₽')).toBe(true);
+    expect(offerHtml.includes('9 999 ₽')).toBe(true);
+    expect(offerHtml.includes('668510480628')).toBe(true);
+    expect(offerHtml.includes('support@cryptohobo.ru')).toBe(true);
+    expect(apiSrc.includes('export async function createRobokassaPayment')).toBe(true);
+    expect(apiSrc.includes('export async function checkRobokassaPayment')).toBe(true);
+    expect(billingHookSrc.includes('cb_pending_robokassa_v1')).toBe(true);
 
-    // 3. Seamless YooKassa return into APK (/pay-return -> deep link -> Browser.close -> recheck)
+    // 3. Seamless Robokassa return into APK & Web (/pay-return -> Shp_src routing)
     expect(payReturnHtml.includes('com.cryptobomzh.game://auth-callback?yk_pay=1')).toBe(true);
     expect(serverIdxSrc.includes("path === '/pay-return'")).toBe(true);
     expect(billingRoutesSrc.includes('returnToApp')).toBe(true);
-    expect(billingRoutesSrc.includes('/pay-return?yk_pay=1')).toBe(true);
     expect(appUpdateSrc.includes('export function subscribeNativePaymentReturn')).toBe(true);
     expect(appSrc.includes('subscribeNativePaymentReturn')).toBe(true);
 

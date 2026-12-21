@@ -141,7 +141,7 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
   return `${h1}.${h2}`;
 }
 
-const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'friends', 'pass', 'clans', 'minigames', 'donate', 'referral']);
+const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'friends', 'pass', 'clans', 'tournaments', 'minigames', 'donate', 'referral']);
 
 export function hydrateState(
   parsed: SavedBundle | null,

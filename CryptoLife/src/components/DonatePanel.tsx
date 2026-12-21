@@ -37,7 +37,7 @@ import {
 } from '../core/nameStyles';
 import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import { openExternalUrl } from '../utils/appUpdate';
-import type { PendingYooKassaPayment } from '../hooks/useBillingActions';
+import type { PendingRubPayment } from '../hooks/useBillingActions';
 import {
   formatDurationHhMmSs,
   formatUsd,
@@ -67,7 +67,7 @@ interface DonatePanelProps {
   adBusy: boolean;
   promoBusy: boolean;
   rubPaymentsEnabled: boolean;
-  pendingYookassaPayment?: PendingYooKassaPayment | null;
+  pendingRubPayment?: PendingRubPayment | null;
   checkingPendingPayment?: boolean;
   sessionReady?: boolean;
   communityUrl?: string;
@@ -116,7 +116,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   adBusy,
   promoBusy,
   rubPaymentsEnabled,
-  pendingYookassaPayment = null,
+  pendingRubPayment = null,
   checkingPendingPayment = false,
   sessionReady = true,
   communityUrl = '',
@@ -374,7 +374,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
         adButtonDisabled={adButtonDisabled}
         adsRemaining={adsRemaining}
         promoBusy={promoBusy}
-        pendingYookassaPayment={pendingYookassaPayment}
+        pendingRubPayment={pendingRubPayment}
         checkingPendingPayment={checkingPendingPayment}
         onRequestAuth={onRequestAuth}
         onOpenCommunity={onOpenCommunity}
@@ -1308,7 +1308,7 @@ export const DonatePanel = React.memo(DonatePanelInner, (prev, next) => {
     prev.adBusy !== next.adBusy ||
     prev.promoBusy !== next.promoBusy ||
     prev.rubPaymentsEnabled !== next.rubPaymentsEnabled ||
-    prev.pendingYookassaPayment !== next.pendingYookassaPayment ||
+    prev.pendingRubPayment !== next.pendingRubPayment ||
     prev.checkingPendingPayment !== next.checkingPendingPayment ||
     prev.sessionReady !== next.sessionReady ||
     prev.communityUrl !== next.communityUrl ||

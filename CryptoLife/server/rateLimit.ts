@@ -91,7 +91,7 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
   if (
     path === '/api/health' ||
     path === '/api/telegram/webhook' ||
-    path === '/api/yookassa/webhook' ||
+    path === '/api/robokassa/result' ||
     path === '/api/paddle/webhook' ||
     path.startsWith('/api/market/')
   ) {

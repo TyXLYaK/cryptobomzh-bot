@@ -30,7 +30,7 @@ export function getSkuRubPrice(stars: number): number {
 
 /**
  * Compute official Telegram Stars (XTR) invoice price from in-game ⭐ price.
- * 1 Telegram Star ≈ 2 ₽, matching YooKassa RUB 1:1 (~2 ₽ / ⭐).
+ * 1 Telegram Star ≈ 2 ₽, matching Robokassa RUB 1:1 (~2 ₽ / ⭐).
  * E.g. +50 ⭐ = 99 ₽ = 50 ⭐ TG; Season Pass 300 ⭐ = 599 ₽ = 300 ⭐ TG; +5000 ⭐ = 9999 ₽ = 5000 ⭐ TG.
  */
 export function getSkuTgStarsPrice(stars: number): number {

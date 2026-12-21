@@ -12,6 +12,12 @@ import {
 } from '../../src/core/promosAndAds';
 import type { GameState } from '../../src/types/game';
 import { getMaxFocus, getMaxStress } from '../../src/utils/gameEngine';
+import {
+  buildRobokassaPaymentUrl,
+  parseRobokassaInvId,
+  verifyRobokassaResultSignature,
+  type RobokassaReceipt,
+} from '../robokassa';
 
 export interface BillingRoutesContext {
   req: Request;
@@ -23,19 +29,6 @@ export interface BillingRoutesContext {
   allowedOrigins: string[];
   publicBaseUrl: string;
 }
-
-type YooKassaVerifyOutcome =
-  | { ok: false; statusCode: number; error: string }
-  | {
-      ok: true;
-      paymentStatus: string;
-      paid: boolean;
-      credited: boolean;
-      alreadyCredited: boolean;
-      ignored?: boolean;
-      state?: GameState;
-      starsBalance?: number;
-    };
 
 const AD_SSV_TX_ID_RE = /^[A-Za-z0-9_.:-]{6,128}$/;
 const AD_SSV_HEX_SHA256_RE = /^[0-9a-f]{64}$/i;
@@ -90,198 +83,116 @@ export function verifyAdSsvSignature(params: {
 }
 
 export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Response | null> {
-  const { req, path, sendJson, readJson, authUserId, isAdminUser, allowedOrigins, publicBaseUrl } = ctx;
+  const { req, path, sendJson, readJson, authUserId, isAdminUser } = ctx;
 
-  const yookassaShopId = (process.env.YOOKASSA_SHOP_ID || '').trim();
-  const yookassaSecretKey = (process.env.YOOKASSA_SECRET_KEY || '').trim();
-  const yookassaEnabled = Boolean(yookassaShopId && yookassaSecretKey);
+  const robokassaMerchantLogin = (process.env.ROBOKASSA_MERCHANT_LOGIN || '').trim();
+  const robokassaPassword1 = (process.env.ROBOKASSA_PASSWORD_1 || '').trim();
+  const robokassaPassword2 = (process.env.ROBOKASSA_PASSWORD_2 || '').trim();
+  const robokassaEnabled = Boolean(robokassaMerchantLogin && robokassaPassword1 && robokassaPassword2);
+  const rubProvider: 'robokassa' | null = robokassaEnabled ? 'robokassa' : null;
 
-  const verifyAndCreditYooKassaPayment = async (
-    paymentId: string,
-    expectedUid?: number
-  ): Promise<YooKassaVerifyOutcome> => {
-    const authHeader = `Basic ${Buffer.from(`${yookassaShopId}:${yookassaSecretKey}`).toString('base64')}`;
-    const verifyRes = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(8_000),
-      headers: { Authorization: authHeader },
-    });
-    const verifiedPay = (await verifyRes.json().catch(() => null)) as {
-      id?: string;
-      status?: string;
-      paid?: boolean;
-      amount?: { value?: string; currency?: string };
-      metadata?: { userId?: string; skuId?: string };
-    } | null;
-
-    if (!verifyRes.ok || !verifiedPay || verifiedPay.id !== paymentId) {
-      return { ok: false, statusCode: 403, error: 'payment_verification_failed' };
+  const creditRubPurchaseTx = async (
+    tx: { query: typeof db.query },
+    params: {
+      targetUid: number;
+      sku: NonNullable<ReturnType<typeof getDonateSku>>;
+      chargeId: string;
+      provider: 'robokassa';
+      paidCents: number;
     }
+  ) => {
+    const { targetUid, sku, chargeId, provider, paidCents } = params;
+    await tx.query(
+      `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
+      [targetUid]
+    );
+    const inserted = await tx.query<{ charge_id: string }>(
+      `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
+       values ($1, $2, $3, $4, $5, 'RUB', $6)
+       on conflict (charge_id) do nothing
+       returning charge_id`,
+      [chargeId, targetUid, sku.id, sku.stars, provider, paidCents]
+    );
+    const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+      `select state, coins from saves where user_id = $1 for update`,
+      [targetUid]
+    );
+    const existing = saveRes.rows[0];
+    const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
 
-    const paymentStatus = String(verifiedPay.status || 'pending');
-    const isPaid = Boolean(verifiedPay.paid);
-    const targetUid = Number(verifiedPay.metadata?.userId);
-    if (
-      typeof expectedUid === 'number' &&
-      Number.isSafeInteger(expectedUid) &&
-      targetUid !== expectedUid
-    ) {
-      return { ok: false, statusCode: 403, error: 'payment_owner_mismatch' };
-    }
-
-    if (paymentStatus !== 'succeeded' || !isPaid) {
-      return {
-        ok: true,
-        paymentStatus,
-        paid: false,
-        credited: false,
-        alreadyCredited: false,
-        ignored: true,
-      };
-    }
-
-    const skuId = String(verifiedPay.metadata?.skuId || '').trim();
-    const sku = getDonateSku(skuId);
-    if (!Number.isSafeInteger(targetUid) || targetUid <= 0 || !sku) {
-      return {
-        ok: true,
-        paymentStatus,
-        paid: true,
-        credited: false,
-        alreadyCredited: false,
-        ignored: true,
-      };
-    }
-
-    const expectedRub = getSkuRubPrice(sku.stars);
-    const paidValue = Number(verifiedPay.amount?.value || 0);
-    if (verifiedPay.amount?.currency !== 'RUB' || !Number.isFinite(paidValue) || paidValue + 0.01 < expectedRub) {
-      return { ok: false, statusCode: 400, error: 'amount_mismatch' };
-    }
-
-    const chargeId = `yk_${paymentId}`;
-    const txOut = await withTransaction(async (tx) => {
-      await tx.query(
-        `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
+    if (inserted.rows.length === 0) {
+      const curPlayer = await tx.query<{ stars_balance: number }>(
+        `select stars_balance from players where user_id = $1`,
         [targetUid]
       );
-      const inserted = await tx.query<{ charge_id: string }>(
-        `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
-         values ($1, $2, $3, $4, 'yookassa', 'RUB', $5)
-         on conflict (charge_id) do nothing
-         returning charge_id`,
-        [chargeId, targetUid, sku.id, sku.stars, Math.round(paidValue * 100)]
+      const curStars = Math.max(
+        0,
+        Math.floor(Number(curPlayer.rows[0]?.stars_balance ?? hydrated.state.donate?.starsBalance) || 0)
       );
-      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
-        `select state, coins from saves where user_id = $1 for update`,
-        [targetUid]
-      );
-      const existing = saveRes.rows[0];
-      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
-
-      if (inserted.rows.length === 0) {
-        const curPlayer = await tx.query<{ stars_balance: number }>(
-          `select stars_balance from players where user_id = $1`,
-          [targetUid]
-        );
-        const curStars = Math.max(
-          0,
-          Math.floor(Number(curPlayer.rows[0]?.stars_balance ?? hydrated.state.donate?.starsBalance) || 0)
-        );
-        return {
-          credited: false,
-          alreadyCredited: true,
-          state: {
-            ...hydrated.state,
-            donate: { ...hydrated.state.donate, starsBalance: curStars },
-          },
-          starsBalance: curStars,
-        };
-      }
-
-      const applied = applyCommand(
-        hydrated.state,
-        { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId, nowMs: Date.now() },
-        { coins: hydrated.coins }
-      );
-      if (!applied.ok) {
-        return {
-          credited: false,
-          alreadyCredited: false,
-          state: hydrated.state,
-          starsBalance: Number(hydrated.state.donate?.starsBalance) || 0,
-        };
-      }
-      let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
-      if (sku.starsCredit && sku.starsCredit > 0) {
-        const pUpd = await tx.query<{ stars_balance: number }>(
-          `update players
-           set stars_balance = coalesce(stars_balance, 0) + $2,
-               updated_at = now()
-           where user_id = $1
-           returning stars_balance`,
-          [targetUid, sku.starsCredit]
-        );
-        if (pUpd.rows[0]) {
-          syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
-        }
-      }
-      const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
-      const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
-      const nextWebhookState: GameState = {
-        ...applied.state,
-        adminRevision: nextAdminRev,
-        saveSeq: nextSaveSeq,
-        donate: {
-          ...applied.state.donate,
-          starsBalance: syncedStarsBalance,
+      return {
+        credited: false,
+        alreadyCredited: true,
+        state: {
+          ...hydrated.state,
+          donate: { ...hydrated.state.donate, starsBalance: curStars },
         },
+        starsBalance: curStars,
       };
-      await tx.query(
-        `insert into saves (user_id, state, coins, updated_at)
-         values ($1, $2::jsonb, $3::jsonb, now())
-         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
-        [targetUid, JSON.stringify(nextWebhookState), JSON.stringify(hydrated.coins)]
-      );
-      return {
-        credited: true,
-        alreadyCredited: false,
-        state: nextWebhookState,
-        starsBalance: syncedStarsBalance,
-      };
-    });
+    }
 
+    const applied = applyCommand(
+      hydrated.state,
+      { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId, nowMs: Date.now() },
+      { coins: hydrated.coins }
+    );
+    if (!applied.ok) {
+      return {
+        credited: false,
+        alreadyCredited: false,
+        state: hydrated.state,
+        starsBalance: Number(hydrated.state.donate?.starsBalance) || 0,
+      };
+    }
+    let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+    if (sku.starsCredit && sku.starsCredit > 0) {
+      const pUpd = await tx.query<{ stars_balance: number }>(
+        `update players
+         set stars_balance = coalesce(stars_balance, 0) + $2,
+             updated_at = now()
+         where user_id = $1
+         returning stars_balance`,
+        [targetUid, sku.starsCredit]
+      );
+      if (pUpd.rows[0]) {
+        syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+      }
+    }
+    const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+    const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+    const nextWebhookState: GameState = {
+      ...applied.state,
+      adminRevision: nextAdminRev,
+      saveSeq: nextSaveSeq,
+      donate: {
+        ...applied.state.donate,
+        starsBalance: syncedStarsBalance,
+      },
+    };
+    await tx.query(
+      `insert into saves (user_id, state, coins, updated_at)
+       values ($1, $2::jsonb, $3::jsonb, now())
+       on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
+      [targetUid, JSON.stringify(nextWebhookState), JSON.stringify(hydrated.coins)]
+    );
     return {
-      ok: true,
-      paymentStatus,
-      paid: true,
-      credited: txOut.credited,
-      alreadyCredited: txOut.alreadyCredited,
-      state: txOut.state,
-      starsBalance: txOut.starsBalance,
+      credited: true,
+      alreadyCredited: false,
+      state: nextWebhookState,
+      starsBalance: syncedStarsBalance,
     };
   };
 
-  if (path === '/api/yookassa/webhook' && req.method === 'POST') {
-    if (!yookassaEnabled) return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
-    const body = await readJson(req, 32_000);
-    const obj = body?.object && typeof body.object === 'object' ? (body.object as Record<string, unknown>) : null;
-    const paymentId = typeof obj?.id === 'string' ? obj.id.trim() : '';
-    if (!/^[A-Za-z0-9_-]{8,80}$/.test(paymentId)) {
-      return sendJson({ ok: false, error: 'invalid_payment_id' }, 400);
-    }
-
-    const outcome = await verifyAndCreditYooKassaPayment(paymentId);
-    if (!outcome.ok) {
-      return sendJson({ ok: false, error: outcome.error }, outcome.statusCode);
-    }
-    if (outcome.ignored) {
-      return sendJson({ ok: true, ignored: true });
-    }
-    return sendJson({ ok: true });
-  }
-
-  // --- Premium Stars Wallet, Rewarded Ads, Promo Codes & YooKassa RUB -----
+  // --- Premium Stars Wallet, Rewarded Ads, Promo Codes & Robokassa RUB ----
 
   if (path === '/api/stars/wallet' && req.method === 'GET') {
     const uid = authUserId(req);
@@ -320,7 +231,8 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
       adRewardFocus: AD_REWARD_CONFIG.rewardFocus,
       adRewardStress: AD_REWARD_CONFIG.rewardStress,
       cooldownRemainingSec,
-      rubPaymentsEnabled: yookassaEnabled,
+      rubPaymentsEnabled: robokassaEnabled,
+      rubProvider,
     });
   }
 
@@ -783,10 +695,10 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
     return sendJson({ ok: true, code: upd.rows[0].code, active: Boolean(upd.rows[0].active) });
   }
 
-  // --- YooKassa RUB checkout (RuStore / Web only; never exposed in Google Play builds) ---
-  if (path === '/api/yookassa/create-payment' && req.method === 'POST') {
-    if (!yookassaEnabled) {
-      return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
+  // --- Robokassa RUB checkout (RuStore / Web only; never exposed in Google Play builds) ---
+  if (path === '/api/robokassa/create-payment' && req.method === 'POST') {
+    if (!robokassaEnabled) {
+      return sendJson({ ok: false, error: 'robokassa_not_configured' }, 503);
     }
     const uid = authUserId(req);
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
@@ -809,7 +721,7 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
     const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
     const dryRun = applyCommand(
       hydrated.state,
-      { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId: `yk_check_${Date.now()}`, nowMs: Date.now() },
+      { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId: `rk_check_${Date.now()}`, nowMs: Date.now() },
       { coins: hydrated.coins }
     );
     if (!dryRun.ok) {
@@ -818,105 +730,227 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
     }
 
     const rubAmount = getSkuRubPrice(sku.stars);
-    const returnToApp = body?.returnToApp === true;
-    const returnBase =
-      (publicBaseUrl && publicBaseUrl.startsWith('https://') ? publicBaseUrl : '') ||
-      (allowedOrigins[0] && allowedOrigins[0].startsWith('https://') ? allowedOrigins[0] : 'https://cryptohobo.ru');
-    const returnUrl = returnToApp
-      ? `${returnBase.replace(/\/+$/, '')}/pay-return?yk_pay=1`
-      : `${returnBase.replace(/\/+$/, '')}/?yk_pay=1`;
-    const idempotenceKey = `cb_${uid}_${sku.id}_${Date.now()}_${randomBytes(4).toString('hex')}`;
-    const authHeader = `Basic ${Buffer.from(`${yookassaShopId}:${yookassaSecretKey}`).toString('base64')}`;
+    const testModeRaw = (process.env.ROBOKASSA_TEST_MODE || '').trim().toLowerCase();
+    const isTest = testModeRaw === '1' || testModeRaw === 'true';
 
-    const receiptEnabledRaw = (process.env.YOOKASSA_RECEIPT_ENABLED || '').trim().toLowerCase();
+    const orderRes = await db.query<{ inv_id: number }>(
+      `insert into robokassa_orders (user_id, sku_id, amount_rub, status, is_test)
+       values ($1, $2, $3, 'pending', $4)
+       returning inv_id`,
+      [uid, sku.id, rubAmount, isTest]
+    );
+    const invId = Number(orderRes.rows[0]?.inv_id);
+    if (!Number.isSafeInteger(invId) || invId <= 0) {
+      return sendJson({ ok: false, error: 'robokassa_order_failed' }, 500);
+    }
+
+    const accEmailRes = await db.query<{ email: string | null }>(
+      `select email from web_accounts where user_id = $1 limit 1`,
+      [uid]
+    );
+    const customerEmail = accEmailRes.rows[0]?.email?.trim() || undefined;
+
+    const receiptEnabledRaw = (process.env.ROBOKASSA_RECEIPT_ENABLED || '').trim().toLowerCase();
     const receiptEnabled = receiptEnabledRaw === '1' || receiptEnabledRaw === 'true';
-    let receiptBlock: Record<string, unknown> | undefined;
+    let receipt: RobokassaReceipt | undefined;
     if (receiptEnabled) {
-      const accEmailRes = await db.query<{ email: string | null }>(
-        `select email from web_accounts where user_id = $1 limit 1`,
-        [uid]
-      );
-      const rawBodyEmail = typeof body?.receiptEmail === 'string' ? body.receiptEmail.trim() : '';
-      const validBodyEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawBodyEmail) ? rawBodyEmail : '';
-      const fallbackEmail = (process.env.YOOKASSA_RECEIPT_FALLBACK_EMAIL || 'support@cryptohobo.ru').trim();
-      const customerEmail = accEmailRes.rows[0]?.email?.trim() || validBodyEmail || fallbackEmail;
-      const vatCode = Math.max(1, Math.min(6, Math.floor(Number(process.env.YOOKASSA_VAT_CODE) || 1)));
-      const taxSystemRaw = Number(process.env.YOOKASSA_TAX_SYSTEM_CODE);
-      receiptBlock = {
-        customer: { email: customerEmail },
+      const allowedTaxes = new Set(['none', 'vat0', 'vat10', 'vat20', 'vat110', 'vat120']);
+      const rawTax = (process.env.ROBOKASSA_TAX || 'none').trim().toLowerCase();
+      const tax = (allowedTaxes.has(rawTax) ? rawTax : 'none') as RobokassaReceipt['items'][number]['tax'];
+      const allowedSno = new Set(['osn', 'usn_income', 'usn_income_outcome', 'envd', 'esn', 'patent']);
+      const rawSno = (process.env.ROBOKASSA_SNO || '').trim().toLowerCase();
+      receipt = {
+        ...(allowedSno.has(rawSno) ? { sno: rawSno as RobokassaReceipt['sno'] } : {}),
         items: [
           {
-            description: `CryptoHobo: ${sku.ruTitle}`.slice(0, 128),
-            quantity: '1.00',
-            amount: { value: rubAmount.toFixed(2), currency: 'RUB' },
-            vat_code: vatCode,
-            payment_mode: 'full_payment',
-            payment_subject: 'service',
+            name: `CryptoHobo: ${sku.ruTitle}`.slice(0, 128),
+            quantity: 1,
+            sum: Number(rubAmount.toFixed(2)),
+            payment_method: 'full_payment',
+            payment_object: 'service',
+            tax,
           },
         ],
-        ...(Number.isSafeInteger(taxSystemRaw) && taxSystemRaw >= 1 && taxSystemRaw <= 6
-          ? { tax_system_code: taxSystemRaw }
-          : {}),
       };
     }
 
-    const ykRes = await fetch('https://api.yookassa.ru/v3/payments', {
-      method: 'POST',
-      signal: AbortSignal.timeout(8_000),
-      headers: {
-        Authorization: authHeader,
-        'Idempotence-Key': idempotenceKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: { value: rubAmount.toFixed(2), currency: 'RUB' },
-        capture: true,
-        confirmation: { type: 'redirect', return_url: returnUrl },
-        description: `CryptoHobo: ${sku.ruTitle}`,
-        metadata: { userId: String(uid), skuId: sku.id },
-        ...(receiptBlock ? { receipt: receiptBlock } : {}),
-      }),
+    const confirmationUrl = buildRobokassaPaymentUrl({
+      merchantLogin: robokassaMerchantLogin,
+      password1: robokassaPassword1,
+      invId,
+      outSumRub: rubAmount,
+      description: `CryptoHobo: ${sku.ruTitle}`,
+      userId: uid,
+      skuId: sku.id,
+      returnToApp: body?.returnToApp === true,
+      isTest,
+      email: customerEmail,
+      receipt,
+      culture: body?.lang === 'en' ? 'en' : 'ru',
     });
-    const ykData = (await ykRes.json().catch(() => null)) as {
-      id?: string;
-      confirmation?: { confirmation_url?: string };
-    } | null;
-    const confirmationUrl = ykData?.confirmation?.confirmation_url || '';
-    if (!ykRes.ok || !ykData?.id || !confirmationUrl.startsWith('https://')) {
-      return sendJson({ ok: false, error: 'yookassa_checkout_failed' }, 502);
-    }
+
     return sendJson({
       ok: true,
-      paymentId: ykData.id,
+      provider: 'robokassa',
+      paymentId: `rk_${invId}`,
+      invId,
       confirmationUrl,
       rubAmount,
     });
   }
 
-  if (path === '/api/yookassa/check-payment' && req.method === 'POST') {
-    if (!yookassaEnabled) {
-      return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
+  if (path === '/api/robokassa/result' && (req.method === 'POST' || req.method === 'GET')) {
+    const plain = (text: string, status: number) =>
+      new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+
+    if (!robokassaEnabled) return plain('robokassa not configured', 503);
+
+    const params: Record<string, string> = {};
+    if (req.method === 'POST') {
+      const rawBody = await req.text().catch(() => '');
+      if (rawBody.length > 16_000) return plain('payload too large', 413);
+      const form = new URLSearchParams(rawBody);
+      for (const [k, v] of form.entries()) {
+        params[k] = v;
+      }
+    } else {
+      const u = new URL(req.url);
+      for (const [k, v] of u.searchParams.entries()) {
+        params[k] = v;
+      }
     }
+
+    const outSum = params.OutSum ?? params.outSum ?? '';
+    const invIdRaw = params.InvId ?? params.invId ?? '';
+    const signatureValue = params.SignatureValue ?? params.signatureValue ?? '';
+
+    const sigValid = verifyRobokassaResultSignature({
+      password2: robokassaPassword2,
+      outSum,
+      invId: invIdRaw,
+      signatureValue,
+      params,
+    });
+    if (!sigValid) return plain('bad sign', 403);
+
+    const invId = parseRobokassaInvId(invIdRaw);
+    if (!invId) return plain('bad invId', 400);
+
+    const paidValue = Number(outSum);
+    if (!Number.isFinite(paidValue) || paidValue <= 0) return plain('bad sum', 400);
+
+    const result = await withTransaction(async (tx) => {
+      const ordRes = await tx.query<{
+        inv_id: number;
+        user_id: number;
+        sku_id: string;
+        amount_rub: string | number;
+        status: string;
+      }>(
+        `select inv_id, user_id, sku_id, amount_rub, status
+         from robokassa_orders
+         where inv_id = $1
+         for update`,
+        [invId]
+      );
+      const order = ordRes.rows[0];
+      if (!order) return { ok: false as const, status: 404, msg: 'order not found' };
+
+      if (order.status === 'paid') {
+        return { ok: true as const };
+      }
+
+      const expectedRub = Number(order.amount_rub);
+      if (!Number.isFinite(expectedRub) || paidValue + 0.01 < expectedRub) {
+        return { ok: false as const, status: 400, msg: 'amount mismatch' };
+      }
+
+      if (params.Shp_user && String(order.user_id) !== params.Shp_user) {
+        return { ok: false as const, status: 403, msg: 'user mismatch' };
+      }
+      if (params.Shp_sku && order.sku_id !== params.Shp_sku) {
+        return { ok: false as const, status: 403, msg: 'sku mismatch' };
+      }
+
+      const sku = getDonateSku(order.sku_id);
+      if (!sku) return { ok: false as const, status: 400, msg: 'invalid sku' };
+
+      await creditRubPurchaseTx(tx, {
+        targetUid: Number(order.user_id),
+        sku,
+        chargeId: `rk_${invId}`,
+        provider: 'robokassa',
+        paidCents: Math.round(paidValue * 100),
+      });
+
+      await tx.query(
+        `update robokassa_orders
+         set status = 'paid', paid_at = now()
+         where inv_id = $1`,
+        [invId]
+      );
+
+      return { ok: true as const };
+    });
+
+    if (!result.ok) {
+      return plain(result.msg, result.status);
+    }
+    return plain(`OK${invId}`, 200);
+  }
+
+  if (path === '/api/robokassa/check-payment' && req.method === 'POST') {
     const uid = authUserId(req);
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
     const body = await readJson(req, 4_000);
-    const paymentId = typeof body?.paymentId === 'string' ? body.paymentId.trim() : '';
-    if (!/^[A-Za-z0-9_-]{8,80}$/.test(paymentId)) {
-      return sendJson({ ok: false, error: 'invalid_payment_id' }, 400);
+    const invId = parseRobokassaInvId(body?.invId ?? body?.paymentId);
+    if (!invId) return sendJson({ ok: false, error: 'invalid_payment_id' }, 400);
+
+    const ordRes = await db.query<{
+      inv_id: number;
+      status: string;
+    }>(
+      `select inv_id, status from robokassa_orders where inv_id = $1 and user_id = $2`,
+      [invId, uid]
+    );
+    const order = ordRes.rows[0];
+    if (!order) return sendJson({ ok: false, error: 'order_not_found' }, 404);
+
+    if (order.status === 'paid') {
+      const [saveRes, playerRes] = await Promise.all([
+        db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+          `select state, coins from saves where user_id = $1`,
+          [uid]
+        ),
+        db.query<{ stars_balance: number }>(
+          `select stars_balance from players where user_id = $1`,
+          [uid]
+        ),
+      ]);
+      const existing = saveRes.rows[0];
+      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+      const starsBalance = Math.max(
+        0,
+        Math.floor(Number(playerRes.rows[0]?.stars_balance ?? hydrated.state.donate?.starsBalance) || 0)
+      );
+      return sendJson({
+        ok: true,
+        status: 'succeeded',
+        paid: true,
+        credited: true,
+        state: {
+          ...hydrated.state,
+          donate: { ...hydrated.state.donate, starsBalance },
+        },
+        starsBalance,
+      });
     }
 
-    const outcome = await verifyAndCreditYooKassaPayment(paymentId, uid);
-    if (!outcome.ok) {
-      return sendJson({ ok: false, error: outcome.error }, outcome.statusCode);
+    if (order.status === 'failed') {
+      return sendJson({ ok: true, status: 'canceled', paid: false, credited: false });
     }
-    return sendJson({
-      ok: true,
-      status: outcome.paymentStatus,
-      paid: outcome.paid,
-      credited: outcome.credited || outcome.alreadyCredited,
-      state: outcome.state,
-      starsBalance: outcome.starsBalance,
-    });
+
+    return sendJson({ ok: true, status: 'pending', paid: false, credited: false });
   }
 
   return null;

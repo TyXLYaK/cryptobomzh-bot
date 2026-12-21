@@ -50,6 +50,7 @@ export interface StarsWalletResponse {
   adRewardStress: number;
   cooldownRemainingSec: number;
   rubPaymentsEnabled: boolean;
+  rubProvider?: 'robokassa' | null;
   error?: string;
 }
 
@@ -74,6 +75,7 @@ export async function fetchStarsWallet(): Promise<StarsWalletResponse | null> {
         adRewardStress: Math.max(0, Number(data.adRewardStress) || 10),
         cooldownRemainingSec: Math.max(0, Number(data.cooldownRemainingSec) || 0),
         rubPaymentsEnabled: Boolean(data.rubPaymentsEnabled),
+        rubProvider: data.rubProvider === 'robokassa' ? 'robokassa' : null,
       };
     }
     return null;
@@ -261,42 +263,7 @@ export async function toggleAdminPromo(code: string, active: boolean): Promise<{
   }
 }
 
-export interface YooKassaCheckoutResponse {
-  ok: boolean;
-  paymentId?: string;
-  confirmationUrl?: string;
-  rubAmount?: number;
-  error?: string;
-}
-
-/** Creates a Russian RUB checkout (SBP/MIR/cards) via YooKassa on the RU server (RuStore/Web only). */
-export async function createYooKassaPayment(
-  skuId: string,
-  opts?: { returnToApp?: boolean }
-): Promise<YooKassaCheckoutResponse> {
-  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
-  await flushPendingSync();
-  try {
-    const res = await apiFetch('/yookassa/create-payment', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${sessionState.token}`,
-      },
-      body: JSON.stringify({
-        skuId,
-        returnToApp: Boolean(opts?.returnToApp),
-      }),
-    });
-    const data = (await res.json().catch(() => null)) as YooKassaCheckoutResponse | null;
-    if (res.ok && data?.ok && data.confirmationUrl) return data;
-    return { ok: false, error: data?.error || 'yookassa_not_configured' };
-  } catch {
-    return { ok: false, error: 'yookassa_not_configured' };
-  }
-}
-
-export interface YooKassaCheckResponse {
+export interface RubPaymentCheckResponse {
   ok: boolean;
   status?: string;
   paid?: boolean;
@@ -306,19 +273,57 @@ export interface YooKassaCheckResponse {
   error?: string;
 }
 
-/** Verifies a pending YooKassa payment directly via server -> YooKassa API and credits the account idempotently. */
-export async function checkYooKassaPayment(paymentId: string): Promise<YooKassaCheckResponse> {
+export interface RobokassaCheckoutResponse {
+  ok: boolean;
+  provider?: 'robokassa';
+  paymentId?: string;
+  invId?: number;
+  confirmationUrl?: string;
+  rubAmount?: number;
+  error?: string;
+}
+
+/** Creates a Russian RUB checkout (SBP/MIR/cards) via Robokassa on the RU server (RuStore/Web only). */
+export async function createRobokassaPayment(
+  skuId: string,
+  opts?: { lang?: 'ru' | 'en'; returnToApp?: boolean }
+): Promise<RobokassaCheckoutResponse> {
   if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  await flushPendingSync();
   try {
-    const res = await apiFetch('/yookassa/check-payment', {
+    const res = await apiFetch('/robokassa/create-payment', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sessionState.token}`,
       },
-      body: JSON.stringify({ paymentId }),
+      body: JSON.stringify({
+        skuId,
+        lang: opts?.lang === 'en' ? 'en' : 'ru',
+        returnToApp: Boolean(opts?.returnToApp),
+      }),
     });
-    const data = (await res.json().catch(() => null)) as YooKassaCheckResponse | null;
+    const data = (await res.json().catch(() => null)) as RobokassaCheckoutResponse | null;
+    if (res.ok && data?.ok && data.confirmationUrl) return data;
+    return { ok: false, error: data?.error || 'robokassa_not_configured' };
+  } catch {
+    return { ok: false, error: 'robokassa_not_configured' };
+  }
+}
+
+/** Verifies a pending Robokassa order on the server and returns updated state once ResultURL credited it. */
+export async function checkRobokassaPayment(paymentIdOrInvId: string | number): Promise<RubPaymentCheckResponse> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/robokassa/check-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ paymentId: String(paymentIdOrInvId) }),
+    });
+    const data = (await res.json().catch(() => null)) as RubPaymentCheckResponse | null;
     if (res.ok && data?.ok) return data;
     return { ok: false, error: data?.error || 'check_failed' };
   } catch {

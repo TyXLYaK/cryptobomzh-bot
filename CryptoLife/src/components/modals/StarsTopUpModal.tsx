@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FileText, PlayCircle, RefreshCw, Sparkles, Star, X } from 'lucide-react';
 import { DONATE_CATALOG, type DonateSkuDef } from '../../core/donate';
 import { AD_REWARD_CONFIG, getSkuRubPrice, getSkuTgStarsPrice } from '../../core/promosAndAds';
-import type { PendingYooKassaPayment } from '../../hooks/useBillingActions';
+import type { PendingRubPayment } from '../../hooks/useBillingActions';
 import type { Lang } from '../../types/game';
 import { isRewardedAdsEnabled, type StoreChannel } from '../../utils/ads';
 import { openExternalUrl } from '../../utils/appUpdate';
@@ -15,7 +15,7 @@ interface StarsTopUpModalProps {
   storeChannel: StoreChannel;
   starsBalance: number;
   rubPaymentsEnabled: boolean;
-  pendingYookassaPayment?: PendingYooKassaPayment | null;
+  pendingRubPayment?: PendingRubPayment | null;
   checkingPendingPayment?: boolean;
   shortageForSku: DonateSkuDef | null;
   busySkuId: string | null;
@@ -38,7 +38,7 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
   storeChannel,
   starsBalance,
   rubPaymentsEnabled,
-  pendingYookassaPayment = null,
+  pendingRubPayment = null,
   checkingPendingPayment = false,
   shortageForSku,
   busySkuId,
@@ -162,20 +162,20 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
               : 'Мгновенное пополнение баланса ⭐ через Telegram Stars.'
             : rubPaymentsEnabled
               ? isEn
-                ? 'Instant ⭐ top-up via SBP or bank card (YooKassa).'
-                : 'Мгновенное пополнение ⭐ через СБП или карту РФ (ЮKassa).'
+                ? 'Instant ⭐ top-up via SBP or bank card (Robokassa).'
+                : 'Мгновенное пополнение ⭐ через СБП или карту РФ (Robokassa).'
               : isEn
-                ? 'Card / SBP payments (YooKassa) are completing final verification and will be connected soon. Meanwhile, you can earn ⭐ via ads & promo codes.'
-                : 'Оплата картой / СБП (ЮKassa) на финальном подтверждении и скоро заработает! Пока ⭐ можно добирать за рекламу и промокоды.'}
+                ? 'Card / SBP payments (Robokassa) are completing final verification and will be connected soon. Meanwhile, you can earn ⭐ via ads & promo codes.'
+                : 'Оплата картой / СБП (Robokassa) на финальном подтверждении и скоро заработает! Пока ⭐ можно добирать за рекламу и промокоды.'}
         </div>
 
-        {pendingYookassaPayment && onRecheckPendingPayment && (
+        {pendingRubPayment && onRecheckPendingPayment && (
           <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/40 px-2.5 py-2 flex items-center justify-between gap-2 text-xs">
             <div className="min-w-0">
               <div className="font-extrabold text-emerald-200 truncate">
                 {isEn
-                  ? `Pending: ${pendingYookassaPayment.skuTitleEn}`
-                  : `Ожидает: ${pendingYookassaPayment.skuTitleRu}`}
+                  ? `Pending: ${pendingRubPayment.skuTitleEn}`
+                  : `Ожидает: ${pendingRubPayment.skuTitleRu}`}
               </div>
               <div className="text-[10.5px] text-emerald-100/80 truncate">
                 {isEn ? 'Already paid? Check now.' : 'Оплатили? Проверьте статус.'}

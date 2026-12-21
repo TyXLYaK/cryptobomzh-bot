@@ -6,7 +6,7 @@
     <title>CryptoHobo — Возврат в приложение</title>
     <meta
       name="description"
-      content="Returning to CryptoHobo Android app after YooKassa payment."
+      content="Returning to CryptoHobo Android app after Robokassa payment."
     />
     <style>
       :root {
@@ -90,30 +90,59 @@
   </head>
   <body>
     <main class="card">
-      <div class="badge">✓ ЮKassa · CryptoHobo</div>
-      <h1>Оплата завершена — возвращаемся в игру</h1>
-      <p>
-        Если приложение не открылось автоматически через пару секунд, нажми кнопку ниже.
+      <div class="badge" id="statusBadge">✓ Robokassa · CryptoHobo</div>
+      <h1 id="statusTitle">Оплата завершена — возвращаемся в игру</h1>
+      <p id="statusDesc">
+        Если игра не открылась автоматически через пару секунд, нажми кнопку ниже.
         <br />
         Payment finished — tap below if CryptoHobo did not reopen automatically.
       </p>
       <a class="btn" id="openAppBtn" href="com.cryptobomzh.game://auth-callback?yk_pay=1">
         Открыть CryptoHobo / Open App
       </a>
-      <p class="sub">
+      <p class="sub" id="statusSub">
         После возврата награда и ⭐ звёзды проверятся и начислятся автоматически.
-        Также можно закрыть это окно крестиком ✕ в верхнем углу.
       </p>
     </main>
     <script>
       (function () {
-        var deepLink = 'com.cryptobomzh.game://auth-callback?yk_pay=1';
+        var params = new URLSearchParams(window.location.search);
+        var payFlag = params.get('yk_pay') === '0' ? '0' : '1';
+        var src = (params.get('Shp_src') || params.get('src') || 'web').toLowerCase();
+        var isApp = src === 'app';
+
+        var badge = document.getElementById('statusBadge');
+        var title = document.getElementById('statusTitle');
+        var desc = document.getElementById('statusDesc');
+        var sub = document.getElementById('statusSub');
         var btn = document.getElementById('openAppBtn');
-        if (btn) btn.setAttribute('href', deepLink);
+
+        if (payFlag === '0') {
+          if (badge) badge.textContent = 'Robokassa · CryptoHobo';
+          if (title) title.textContent = 'Оплата отменена — возвращаемся в игру';
+          if (desc) {
+            desc.textContent = 'Средства не списаны. Если переход не произошёл автоматически, нажми кнопку ниже.';
+          }
+          if (sub) {
+            sub.textContent = 'Можно вернуться в игру и повторить оплату в любой момент.';
+          }
+        }
+
+        var targetUrl = isApp
+          ? 'com.cryptobomzh.game://auth-callback?yk_pay=' + payFlag
+          : '/?yk_pay=' + payFlag;
+
+        if (btn) {
+          btn.setAttribute('href', targetUrl);
+          btn.textContent = isApp
+            ? 'Открыть CryptoHobo / Open App'
+            : 'Вернуться на сайт CryptoHobo';
+        }
+
         try {
-          window.location.replace(deepLink);
+          window.location.replace(targetUrl);
         } catch (_err) {
-          window.location.href = deepLink;
+          window.location.href = targetUrl;
         }
       })();
     </script>

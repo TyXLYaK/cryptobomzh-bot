@@ -26,6 +26,7 @@ import {
 } from './realtime';
 import { handleSocialRoutes } from './routes/socialRoutes';
 import { handleClanRoutes } from './routes/clanRoutes';
+import { handleTournamentRoutes } from './routes/tournamentRoutes';
 import { handleFriendsRoutes } from './routes/friendsRoutes';
 import { handleAdminSupportRoutes } from './routes/adminSupportRoutes';
 import { handleMafiaRoutes } from './routes/mafiaRoutes';
@@ -1288,6 +1289,7 @@ const server = Bun.serve<WsSocketData>({
       for (const handler of [
         handleSocialRoutes,
         handleClanRoutes,
+        handleTournamentRoutes,
         handleFriendsRoutes,
         handleAdminSupportRoutes,
         handleMafiaRoutes,

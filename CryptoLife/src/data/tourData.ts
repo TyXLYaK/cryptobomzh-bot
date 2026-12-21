@@ -1027,6 +1027,7 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
   friends: CONTEXT_TOURS['social:top'],
   pass: CONTEXT_TOURS['social:season'],
   clans: CONTEXT_TOURS.clans,
+  tournaments: CONTEXT_TOURS['social:season'],
   minigames: CONTEXT_TOURS.mafia,
   donate: CONTEXT_TOURS.donate,
   referral: CONTEXT_TOURS.referral,

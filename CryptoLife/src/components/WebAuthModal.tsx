@@ -33,6 +33,7 @@ import {
   type ServerRegion,
 } from '../utils/api/transport';
 import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } from '../utils/appUpdate';
+import { isGooglePlayBuild } from '../utils/ads';
 import { validateNicknameClient } from './AccountDialogs';
 import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 
@@ -1006,7 +1007,24 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                   : 'Виртуальный симулятор — без реальных денег'}
               </span>
             </div>
-            <div className="flex items-center justify-center gap-2 text-[10.5px]">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10.5px]">
+              {!isGooglePlayBuild() && (
+                <>
+                  <a
+                    href="/offer.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void openExternalUrl('/offer.html');
+                    }}
+                    className="font-bold text-sky-400 hover:text-sky-300 underline underline-offset-2 transition"
+                  >
+                    {en ? 'Offer & Prices' : 'Оферта и цены'}
+                  </a>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1017,6 +1035,17 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               >
                 {en ? 'Privacy & Terms' : 'Конфиденциальность и правила'}
               </button>
+              {!isGooglePlayBuild() && (
+                <>
+                  <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                  <a
+                    href="mailto:support@cryptohobo.ru"
+                    className="font-semibold text-slate-300 hover:text-white underline underline-offset-2 transition"
+                  >
+                    support@cryptohobo.ru
+                  </a>
+                </>
+              )}
               {!isScreen && (
                 <>
                   <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
@@ -1031,6 +1060,13 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                 </>
               )}
             </div>
+            {!isGooglePlayBuild() && (
+              <div className="text-[10.5px] text-slate-400/90 leading-snug">
+                {en
+                  ? 'Self-employed · Tax ID 668510480628 · Refund & delivery terms in Offer'
+                  : 'Самозанятый · ИНН 668510480628 · Условия доставки и возврата в оферте'}
+              </div>
+            )}
           </div>
         </div>
       </div>
