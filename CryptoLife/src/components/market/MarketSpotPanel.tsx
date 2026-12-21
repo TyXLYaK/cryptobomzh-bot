@@ -544,31 +544,62 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
               {state.spotLimitOrders.length}/{maxLimitOrders}
             </span>
           </div>
-          {state.spotLimitOrders.map((ord) => (
-            <div
-              key={ord.id}
-              className="rounded-lg bg-[#070a12] border border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono-num"
-            >
-              <div className="min-w-0 truncate">
-                <span className={ord.side === 'buy' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                  {ord.side === 'buy' ? t.p2pBuy : t.p2pSell}
-                </span>{' '}
-                <span className="text-white font-bold">
-                  {formatCoinQty(ord.qty, ord.coinId)} {ord.coinId}
-                </span>{' '}
-                <span className="text-slate-400">@ {formatUsdUnit(ord.targetPrice)}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onCancelLimitOrder(ord.id)}
-                aria-label={t.p2pCancel}
-                className="min-h-[34px] px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 shrink-0 text-[11px] font-semibold transition active:scale-95"
+          {state.spotLimitOrders.map((ord) => {
+            const entryBasis =
+              ord.side === 'sell'
+                ? typeof ord.entryPrice === 'number' && Number.isFinite(ord.entryPrice) && ord.entryPrice > 0
+                  ? ord.entryPrice
+                  : state.avgEntryPrices[ord.coinId]
+                : undefined;
+            const estNetProceeds =
+              ord.side === 'sell' ? ord.qty * ord.targetPrice * (1 - spotFeeRate) : 0;
+            const estPnl =
+              ord.side === 'sell' && typeof entryBasis === 'number' && entryBasis > 0
+                ? Number((estNetProceeds - ord.qty * entryBasis).toFixed(2))
+                : null;
+            return (
+              <div
+                key={ord.id}
+                className="rounded-lg bg-[#070a12] border border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono-num"
               >
-                <X className="w-3.5 h-3.5" />
-                <span>{t.p2pCancel}</span>
-              </button>
-            </div>
-          ))}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="truncate">
+                    <span className={ord.side === 'buy' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                      {ord.side === 'buy' ? t.p2pBuy : t.p2pSell}
+                    </span>{' '}
+                    <span className="text-white font-bold">
+                      {formatCoinQty(ord.qty, ord.coinId)} {ord.coinId}
+                    </span>{' '}
+                    <span className="text-slate-400">@ {formatUsdUnit(ord.targetPrice)}</span>
+                  </div>
+                  {ord.side === 'sell' && typeof entryBasis === 'number' && entryBasis > 0 && estPnl !== null ? (
+                    <div className="text-[10px] leading-tight truncate text-slate-400">
+                      <span>
+                        {en ? 'Entry' : 'Вход'} {formatUsdUnit(entryBasis)} →{' '}
+                      </span>
+                      <span className={estPnl >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                        {estPnl >= 0 ? '+' : '-'}
+                        {formatUsd(Math.abs(estPnl), Math.abs(estPnl) >= 100 ? 0 : 2)}
+                      </span>
+                    </div>
+                  ) : ord.side === 'buy' && ord.lockedUsd > 0 ? (
+                    <div className="text-[10px] leading-tight truncate text-slate-400">
+                      {en ? 'Locked' : 'Заморожено'}: {formatUsd(ord.lockedUsd, ord.lockedUsd >= 100 ? 0 : 2)}
+                    </div>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCancelLimitOrder(ord.id)}
+                  aria-label={t.p2pCancel}
+                  className="min-h-[34px] px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 shrink-0 text-[11px] font-semibold transition active:scale-95"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{t.p2pCancel}</span>
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

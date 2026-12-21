@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db, withTransaction } from '../db';
 import { getDonateSku } from '../../src/core/donate';
 import { applyCommand } from '../../src/core/commands';
@@ -36,6 +36,58 @@ type YooKassaVerifyOutcome =
       state?: GameState;
       starsBalance?: number;
     };
+
+const AD_SSV_TX_ID_RE = /^[A-Za-z0-9_.:-]{6,128}$/;
+const AD_SSV_HEX_SHA256_RE = /^[0-9a-f]{64}$/i;
+const AD_SSV_MAX_SKEW_MS = 10 * 60 * 1000;
+
+export type AdSsvVerifyResult =
+  | { ok: true; txId: string }
+  | { ok: false; error: 'invalid_ad_tx_id' | 'ad_ssv_expired' | 'invalid_ad_ssv_signature' };
+
+export function verifyAdSsvSignature(params: {
+  secret: string;
+  userId: number;
+  txId: unknown;
+  ts: unknown;
+  sig: unknown;
+  nowMs?: number;
+}): AdSsvVerifyResult {
+  const cleanTxId = typeof params.txId === 'string' ? params.txId.trim() : '';
+  if (!AD_SSV_TX_ID_RE.test(cleanTxId)) {
+    return { ok: false, error: 'invalid_ad_tx_id' };
+  }
+
+  const tsNum = typeof params.ts === 'number'
+    ? params.ts
+    : (typeof params.ts === 'string' && params.ts.trim() !== '' ? Number(params.ts.trim()) : NaN);
+  if (!Number.isFinite(tsNum) || tsNum <= 0) {
+    return { ok: false, error: 'ad_ssv_expired' };
+  }
+  const tsInt = Math.trunc(tsNum);
+  const tsMs = tsInt < 1e12 ? tsInt * 1000 : tsInt;
+  const nowMs = params.nowMs ?? Date.now();
+  if (Math.abs(nowMs - tsMs) > AD_SSV_MAX_SKEW_MS) {
+    return { ok: false, error: 'ad_ssv_expired' };
+  }
+
+  const cleanSig = typeof params.sig === 'string' ? params.sig.trim() : '';
+  if (!AD_SSV_HEX_SHA256_RE.test(cleanSig)) {
+    return { ok: false, error: 'invalid_ad_ssv_signature' };
+  }
+
+  const expectedHex = createHmac('sha256', params.secret)
+    .update(`${params.userId}:${cleanTxId}:${tsInt}`)
+    .digest('hex');
+
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  const actualBuf = Buffer.from(cleanSig.toLowerCase(), 'hex');
+  if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+    return { ok: false, error: 'invalid_ad_ssv_signature' };
+  }
+
+  return { ok: true, txId: cleanTxId };
+}
 
 export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Response | null> {
   const { req, path, sendJson, readJson, authUserId, isAdminUser, allowedOrigins, publicBaseUrl } = ctx;
@@ -381,6 +433,24 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
     const uid = authUserId(req);
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
     const nowMs = Date.now();
+    const adSsvSecret = (process.env.AD_SSV_SECRET || '').trim();
+    let verifiedTxId: string | null = null;
+    if (adSsvSecret) {
+      const body = await readJson(req, 4_096);
+      const ssvCheck = verifyAdSsvSignature({
+        secret: adSsvSecret,
+        userId: uid,
+        txId: body?.txId,
+        ts: body?.ts,
+        sig: body?.sig,
+        nowMs,
+      });
+      if (!ssvCheck.ok) {
+        return sendJson({ ok: false, error: ssvCheck.error }, 403);
+      }
+      verifiedTxId = ssvCheck.txId;
+    }
+
     const todayUtc = getUtcDateKey(nowMs);
     const todayMsk = getUtcDateKey(nowMs + 3 * 3600 * 1000);
 
@@ -399,6 +469,19 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
       const pRow = pRes.rows[0];
       if (!pRow) return { ok: false as const, status: 404, error: 'player_not_found' };
       if (pRow.is_banned) return { ok: false as const, status: 403, error: 'account_banned' };
+
+      if (verifiedTxId) {
+        const receiptRes = await tx.query<{ tx_id: string }>(
+          `insert into ad_reward_receipts (tx_id, user_id)
+           values ($1, $2)
+           on conflict (tx_id) do nothing
+           returning tx_id`,
+          [verifiedTxId, uid]
+        );
+        if (receiptRes.rows.length === 0) {
+          return { ok: false as const, status: 409, error: 'ad_reward_already_claimed' };
+        }
+      }
 
       const isSameDay = pRow.daily_ads_date === todayUtc || pRow.daily_ads_date === todayMsk;
       const usedToday = isSameDay ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;

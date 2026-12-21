@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { applyCommand } from '../src/core/commands';
@@ -11,6 +12,7 @@ import { BANKRUPTCY_DEBT_LIMIT, CLOTHES, DAILY_TASKS, HOUSING } from '../src/dat
 import { createInitialCoins, createInitialState, getFuturesPnl, getNetWorth } from '../src/utils/gameEngine';
 import { getFuturesTriggerPrices, resolveChartYBounds } from '../src/utils/marketChartHelpers';
 import { extractClientIp, MemoryRateLimiter, resolveApiRateLimitRule } from './rateLimit';
+import { verifyAdSsvSignature } from './routes/billingRoutes';
 
 describe('API rate limiter & security hygiene', () => {
   test('MemoryRateLimiter enforces burst window, resets after expiry, and stays memory-bounded', () => {
@@ -94,6 +96,41 @@ describe('API rate limiter & security hygiene', () => {
     expect(settingsModalSrc.includes('setSfxVolume')).toBe(true);
     expect(settingsModalSrc.includes('setMusicVolume')).toBe(true);
     expect(settingsModalSrc.includes('setReduceMotionPref')).toBe(true);
+  });
+
+  test('verifyAdSsvSignature accepts valid HMAC-SHA256 receipts and rejects tampered, mismatched, or expired proofs', () => {
+    const secret = 'test-ssv-secret-key-32bytes';
+    const userId = 123456;
+    const txId = 'ya_ad_tx_987654321';
+    const nowMs = 1_750_000_000_000;
+    const tsSec = Math.floor(nowMs / 1000);
+    const validSig = createHmac('sha256', secret)
+      .update(`${userId}:${txId}:${tsSec}`)
+      .digest('hex');
+
+    expect(verifyAdSsvSignature({ secret, userId, txId, ts: tsSec, sig: validSig, nowMs })).toEqual({
+      ok: true,
+      txId,
+    });
+
+    // Wrong user ID must fail
+    const wrongUser = verifyAdSsvSignature({ secret, userId: 999999, txId, ts: tsSec, sig: validSig, nowMs });
+    expect(wrongUser.ok).toBe(false);
+
+    // Tampered signature must fail
+    const tamperedSig = `${validSig.slice(0, -2)}${validSig.endsWith('ff') ? '00' : 'ff'}`;
+    const tampered = verifyAdSsvSignature({ secret, userId, txId, ts: tsSec, sig: tamperedSig, nowMs });
+    expect(tampered.ok).toBe(false);
+
+    // Expired timestamp (>10 min old) must fail
+    const oldTs = tsSec - 900;
+    const oldSig = createHmac('sha256', secret).update(`${userId}:${txId}:${oldTs}`).digest('hex');
+    const expired = verifyAdSsvSignature({ secret, userId, txId, ts: oldTs, sig: oldSig, nowMs });
+    expect(expired).toEqual({ ok: false, error: 'ad_ssv_expired' });
+
+    // Malformed transaction ID must fail
+    const badTx = verifyAdSsvSignature({ secret, userId, txId: 'bad id!', ts: tsSec, sig: validSig, nowMs });
+    expect(badTx).toEqual({ ok: false, error: 'invalid_ad_tx_id' });
   });
 });
 

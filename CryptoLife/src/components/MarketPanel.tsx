@@ -795,7 +795,8 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
       ? Math.min(optMaxAllowed, Math.max(BALANCE.options.minStake, rawOptStake))
       : Math.min(optMaxAllowed, Math.max(0, rawOptStake));
 
-  const showMobileStickyDock = !tourSandboxActive;
+  const showMobileStickyDock =
+    !tourSandboxActive && !(effectiveMarketTab === 'options' && Boolean(state.activeOption));
 
   return (
     <div className={`screen-enter space-y-1.5 sm:space-y-2 ${showMobileStickyDock ? 'pb-16 lg:pb-0' : ''}`}>

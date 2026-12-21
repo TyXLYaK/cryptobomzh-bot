@@ -1382,7 +1382,8 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(navSrc.includes('t.navDonate')).toBe(true);
     expect(navSrc.includes('starsBalance')).toBe(true);
 
-    expect(headerSrc.includes('min-h-[30px]')).toBe(true);
+    expect(headerSrc.includes('min-h-[38px]')).toBe(true);
+    expect(headerSrc.includes('bg-[#090d18] border-b')).toBe(true);
     expect(headerSrc.includes('displayFuturesDrainSec')).toBe(true);
     expect(headerSrc.includes('timers.focusRegenSecLeft')).toBe(true);
     expect(headerSrc.includes('timers.stressReliefSecLeft')).toBe(true);

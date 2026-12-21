@@ -117,8 +117,8 @@ const HeaderVitalTimer: React.FC<HeaderVitalTimerProps> = React.memo(
     if (compact) {
       if (displayFuturesDrainSec > 0) {
         return (
-          <span className="text-[10px] text-rose-300 font-semibold leading-none">
-            -{futuresDrainAmount}|{displayFuturesDrainSec}
+          <span className="text-[9.5px] text-rose-300 font-semibold leading-none tabular-nums">
+            -{futuresDrainAmount}·{displayFuturesDrainSec}
             {secSuffix}
           </span>
         );
@@ -126,11 +126,11 @@ const HeaderVitalTimer: React.FC<HeaderVitalTimerProps> = React.memo(
       if (displayRegenSec > 0) {
         return (
           <span
-            className={`text-[10px] font-semibold leading-none ${
+            className={`text-[9.5px] font-semibold leading-none tabular-nums ${
               kind === 'focus' ? 'text-emerald-400/85' : 'text-sky-400/85'
             }`}
           >
-            +{regenAmount}|{formatCompactClock(displayRegenSec)}
+            +{regenAmount}·{formatCompactClock(displayRegenSec)}
           </span>
         );
       }
@@ -547,23 +547,23 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
       {!hiddenOnMobile && (
         <div
           aria-hidden={!isCompactHud}
-          className={`lg:hidden fixed top-0 inset-x-0 z-30 bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/50 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_12px_rgba(56,189,248,0.2)] safe-pt transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+          className={`lg:hidden fixed top-0 inset-x-0 z-30 bg-[#090d18] border-b border-sky-400/50 shadow-[0_8px_24px_rgba(0,0,0,0.86),_0_2px_12px_rgba(56,189,248,0.2)] safe-pt transition-[transform,opacity] duration-200 ease-out will-change-transform ${
             isCompactHud
               ? 'translate-y-0 opacity-100 pointer-events-auto'
               : '-translate-y-full opacity-0 pointer-events-none'
           }`}
         >
-          <div className="max-w-6xl mx-auto px-2 py-1 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 min-h-[30px]">
+          <div className="max-w-6xl mx-auto px-2.5 py-1.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 min-h-[38px]">
               <button
                 type="button"
                 tabIndex={isCompactHud ? 0 : -1}
                 onClick={onOpenProfile}
                 aria-label={en ? 'Player profile' : 'Профиль игрока'}
-                className={`relative w-8 h-8 rounded-xl bg-slate-900 border border-sky-400/55 flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
+                className={`relative w-9 h-9 rounded-xl bg-slate-900 border border-sky-400/55 flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
               >
                 <span className="w-full h-full rounded-[10px] overflow-hidden flex items-center justify-center">
-                  <AvatarDisplay avatar={state.avatar} emojiClassName="text-base" alt={playerName} />
+                  <AvatarDisplay avatar={state.avatar} emojiClassName="text-lg" alt={playerName} />
                 </span>
                 <span
                   aria-hidden="true"
@@ -573,76 +573,96 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 </span>
               </button>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
-                <span
-                  className={`text-xs font-extrabold font-mono-num truncate tabular-nums transition-colors ${
-                    balFlash === 'up'
-                      ? 'text-emerald-200 stat-pop drop-shadow-[0_0_8px_rgba(52,211,153,0.55)]'
-                      : balFlash === 'down'
-                        ? 'text-rose-300 stat-pop drop-shadow-[0_0_8px_rgba(251,113,133,0.55)]'
-                        : 'text-emerald-400'
-                  }`}
-                >
-                  {formatUsd(state.balance)}
-                </span>
+              <div className="min-w-0 flex-1 flex flex-col justify-center gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`text-[13.5px] font-extrabold font-mono-num leading-none tabular-nums whitespace-nowrap transition-colors ${
+                      balFlash === 'up'
+                        ? 'text-emerald-200 stat-pop drop-shadow-[0_0_8px_rgba(52,211,153,0.55)]'
+                        : balFlash === 'down'
+                          ? 'text-rose-300 stat-pop drop-shadow-[0_0_8px_rgba(251,113,133,0.55)]'
+                          : 'text-emerald-400'
+                    }`}
+                  >
+                    {formatUsd(state.balance)}
+                  </span>
+                  {balDelta !== null && (
+                    <span
+                      className={`text-[9.5px] font-mono-num font-black leading-none px-1 py-[1.5px] rounded shrink-0 stat-pop ${
+                        balDelta > 0
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-rose-500/20 text-rose-300'
+                      }`}
+                    >
+                      {balDelta > 0 ? '+' : '-'}
+                      {formatUsd(Math.abs(balDelta), Math.abs(balDelta) >= 100 ? 0 : 1)}
+                    </span>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  tabIndex={isCompactHud ? 0 : -1}
-                  onClick={() => setQuickVaultOpen((v) => !v)}
-                  className="inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap"
-                  title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
-                >
-                  <EnergyIcon className="w-3 h-3 shrink-0" />
-                  <span>
-                    {focusVal}
-                    <span className="text-slate-400 font-semibold">/{m.maxFocus}</span>
-                  </span>
-                  <HeaderVitalTimer
-                    kind="focus"
-                    compact
-                    isFull={focusVal >= m.maxFocus}
-                    hasFutures={Boolean(state.futuresPos)}
-                    futuresDrainAmount={activeFutDrain.focus}
-                    regenAmount={passiveRates.focusRegenAmount}
-                    regenFallbackSec={passiveRates.focusRegenSec}
-                    en={en}
-                  />
-                </button>
+                <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar leading-none">
+                  <button
+                    type="button"
+                    tabIndex={isCompactHud ? 0 : -1}
+                    onClick={() => setQuickVaultOpen((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap tabular-nums"
+                    title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
+                  >
+                    <EnergyIcon className="w-2.5 h-2.5 shrink-0" />
+                    <span>
+                      {focusVal}
+                      <span className="text-slate-400 font-semibold">/{m.maxFocus}</span>
+                    </span>
+                    <HeaderVitalTimer
+                      kind="focus"
+                      compact
+                      isFull={focusVal >= m.maxFocus}
+                      hasFutures={Boolean(state.futuresPos)}
+                      futuresDrainAmount={activeFutDrain.focus}
+                      regenAmount={passiveRates.focusRegenAmount}
+                      regenFallbackSec={passiveRates.focusRegenSec}
+                      en={en}
+                    />
+                  </button>
 
-                <button
-                  type="button"
-                  tabIndex={isCompactHud ? 0 : -1}
-                  onClick={() => setQuickVaultOpen((v) => !v)}
-                  className={`inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap ${
-                    m.stressTier === 'tilt'
-                      ? 'text-rose-400'
-                      : m.stressTier === 'panicked'
-                        ? 'text-orange-300'
-                        : m.stressTier === 'tense'
-                          ? 'text-amber-300'
-                          : 'text-sky-300'
-                  }`}
-                  title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
-                >
-                  <span className="text-[11px] leading-none shrink-0" aria-hidden="true">
-                    🧠
+                  <span className="text-slate-700 text-[9px] select-none shrink-0" aria-hidden="true">
+                    •
                   </span>
-                  <span>
-                    {stressVal}
-                    <span className="text-slate-400 font-semibold">/{m.maxStress}</span>
-                  </span>
-                  <HeaderVitalTimer
-                    kind="stress"
-                    compact
-                    isFull={stressVal >= m.maxStress}
-                    hasFutures={Boolean(state.futuresPos)}
-                    futuresDrainAmount={activeFutDrain.stress}
-                    regenAmount={passiveRates.stressReliefAmount}
-                    regenFallbackSec={passiveRates.stressReliefSec}
-                    en={en}
-                  />
-                </button>
+
+                  <button
+                    type="button"
+                    tabIndex={isCompactHud ? 0 : -1}
+                    onClick={() => setQuickVaultOpen((v) => !v)}
+                    className={`inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap tabular-nums ${
+                      m.stressTier === 'tilt'
+                        ? 'text-rose-400'
+                        : m.stressTier === 'panicked'
+                          ? 'text-orange-300'
+                          : m.stressTier === 'tense'
+                            ? 'text-amber-300'
+                            : 'text-sky-300'
+                    }`}
+                    title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
+                  >
+                    <span className="text-[10.5px] leading-none shrink-0" aria-hidden="true">
+                      🧠
+                    </span>
+                    <span>
+                      {stressVal}
+                      <span className="text-slate-400 font-semibold">/{m.maxStress}</span>
+                    </span>
+                    <HeaderVitalTimer
+                      kind="stress"
+                      compact
+                      isFull={stressVal >= m.maxStress}
+                      hasFutures={Boolean(state.futuresPos)}
+                      futuresDrainAmount={activeFutDrain.stress}
+                      regenAmount={passiveRates.stressReliefAmount}
+                      regenFallbackSec={passiveRates.stressReliefSec}
+                      en={en}
+                    />
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">

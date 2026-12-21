@@ -826,6 +826,13 @@ export async function initSchema(): Promise<void> {
       on race_messages (room_id, id desc);
     create index if not exists race_lap_records_board_idx
       on race_lap_records (track_id, car_class, best_lap_ms asc, updated_at asc);
+    create table if not exists ad_reward_receipts (
+      tx_id       text primary key,
+      user_id     bigint not null references players(user_id) on delete cascade,
+      created_at  timestamptz not null default now()
+    );
+    create index if not exists ad_reward_receipts_user_idx
+      on ad_reward_receipts (user_id, created_at desc);
   `);
   await db.exec(SCHEMA_INDEX);
   await db.exec(`create index if not exists players_clan_joined_idx on players (syndicate_tag, clan_joined_at asc) where syndicate_tag is not null;`);
