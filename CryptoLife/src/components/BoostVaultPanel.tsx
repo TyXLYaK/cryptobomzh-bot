@@ -9,6 +9,7 @@ import { getBoostRemainingMs } from '../core/donate';
 import type { BoostVaultTicketId, GameState } from '../types/game';
 import { getMaxFocus, getMaxStress } from '../utils/gameEngine';
 import { useClockMs } from '../utils/clockStore';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 interface BoostVaultPanelProps {
   state: GameState;
@@ -179,49 +180,62 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
-                <span>⚡</span>
+                <EnergyIcon className="w-4 h-4 shrink-0" />
                 <span className="truncate">{en ? 'Energy Reserve' : 'Запас энергии'}</span>
               </div>
-              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                {en
-                  ? `Today used: ${vault.dailyEnergyUsed}/${BOOST_VAULT_CAPS.dailyEnergyLimit}⚡`
-                  : `Лимит дня: ${vault.dailyEnergyUsed}/${BOOST_VAULT_CAPS.dailyEnergyLimit}⚡`}
+              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5 inline-flex items-center gap-1">
+                <span>
+                  {en
+                    ? `Today used: ${vault.dailyEnergyUsed}/${BOOST_VAULT_CAPS.dailyEnergyLimit}`
+                    : `Лимит дня: ${vault.dailyEnergyUsed}/${BOOST_VAULT_CAPS.dailyEnergyLimit}`}
+                </span>
+                <EnergyIcon className="w-3 h-3 shrink-0" />
               </div>
             </div>
-            <div className="text-right font-mono-num shrink-0">
+            <div className="text-right font-mono-num shrink-0 inline-flex items-center gap-0.5">
               <span className="text-sm font-extrabold text-white">{vault.energyPool}</span>
-              <span className="text-[11px] text-slate-500">/{BOOST_VAULT_CAPS.energyPool}⚡</span>
+              <span className="text-[11px] text-slate-500">/{BOOST_VAULT_CAPS.energyPool}</span>
+              <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
             </div>
           </div>
 
           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-[width] duration-300"
               style={{ width: `${energyPct}%` }}
             />
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-slate-400 leading-tight">
-              {nextEnergyStep > 0
-                ? en
-                  ? `Exact fill up to ${maxFocus}⚡`
-                  : `Ровно до ${maxFocus}⚡, без потерь`
-                : missingFocus <= 0
-                  ? en
-                    ? 'Energy bar is full'
-                    : 'Шкала уже полная'
-                  : en
-                    ? 'Earn from Quests & Pass'
-                    : 'Копится из заданий и пропуска'}
+            <span className="text-[10px] text-slate-400 leading-tight inline-flex items-center gap-1 flex-wrap">
+              {nextEnergyStep > 0 ? (
+                <>
+                  <span>{en ? `Exact fill up to ${maxFocus}` : `Ровно до ${maxFocus}`}</span>
+                  <EnergyIcon className="w-3 h-3 shrink-0" />
+                  {!en && <span>, без потерь</span>}
+                </>
+              ) : missingFocus <= 0 ? (
+                en ? 'Energy bar is full' : 'Шкала уже полная'
+              ) : en ? (
+                'Earn from Quests & Pass'
+              ) : (
+                'Копится из заданий и пропуска'
+              )}
             </span>
             <button
               type="button"
               onClick={onUseEnergy}
               disabled={nextEnergyStep <= 0}
-              className="min-h-[34px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold font-mono-num transition active:scale-[0.97] shrink-0 whitespace-nowrap"
+              className="min-h-[34px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold font-mono-num transition active:scale-[0.97] shrink-0 whitespace-nowrap inline-flex items-center gap-1"
             >
-              {nextEnergyStep > 0 ? `+${nextEnergyStep}⚡` : energyDisabledReason}
+              {nextEnergyStep > 0 ? (
+                <>
+                  <span>+{nextEnergyStep}</span>
+                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                </>
+              ) : (
+                energyDisabledReason
+              )}
             </button>
           </div>
         </div>
@@ -231,49 +245,62 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
-                <span>🧠</span>
+                <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{en ? 'Calm Reserve' : 'Запас спокойствия'}</span>
               </div>
-              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                {en
-                  ? `Today used: ${vault.dailyStressUsed}/${BOOST_VAULT_CAPS.dailyStressLimit}🧠`
-                  : `Лимит дня: ${vault.dailyStressUsed}/${BOOST_VAULT_CAPS.dailyStressLimit}🧠`}
+              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5 inline-flex items-center gap-1">
+                <span>
+                  {en
+                    ? `Today used: ${vault.dailyStressUsed}/${BOOST_VAULT_CAPS.dailyStressLimit}`
+                    : `Лимит дня: ${vault.dailyStressUsed}/${BOOST_VAULT_CAPS.dailyStressLimit}`}
+                </span>
+                <MentalIcon className="w-3 h-3 shrink-0" />
               </div>
             </div>
-            <div className="text-right font-mono-num shrink-0">
+            <div className="text-right font-mono-num shrink-0 inline-flex items-center gap-0.5">
               <span className="text-sm font-extrabold text-white">{vault.antistressPool}</span>
-              <span className="text-[11px] text-slate-500">/{BOOST_VAULT_CAPS.antistressPool}🧠</span>
+              <span className="text-[11px] text-slate-500">/{BOOST_VAULT_CAPS.antistressPool}</span>
+              <MentalIcon className="w-3 h-3 shrink-0" />
             </div>
           </div>
 
           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-[width] duration-300"
               style={{ width: `${stressPct}%` }}
             />
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-slate-400 leading-tight">
-              {nextStressStep > 0
-                ? en
-                  ? `Exact fill up to ${maxStress}🧠`
-                  : `Ровно до ${maxStress}🧠, без потерь`
-                : missingStress <= 0
-                  ? en
-                    ? 'Calm bar is full'
-                    : 'Шкала уже полная'
-                  : en
-                    ? 'Earn from Quests & Pass'
-                    : 'Копится из заданий и пропуска'}
+            <span className="text-[10px] text-slate-400 leading-tight inline-flex items-center gap-1 flex-wrap">
+              {nextStressStep > 0 ? (
+                <>
+                  <span>{en ? `Exact fill up to ${maxStress}` : `Ровно до ${maxStress}`}</span>
+                  <MentalIcon className="w-3 h-3 shrink-0" />
+                  {!en && <span>, без потерь</span>}
+                </>
+              ) : missingStress <= 0 ? (
+                en ? 'Calm bar is full' : 'Шкала уже полная'
+              ) : en ? (
+                'Earn from Quests & Pass'
+              ) : (
+                'Копится из заданий и пропуска'
+              )}
             </span>
             <button
               type="button"
               onClick={onUseAntistress}
               disabled={nextStressStep <= 0}
-              className="min-h-[34px] px-3 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold font-mono-num transition active:scale-[0.97] shrink-0 whitespace-nowrap"
+              className="min-h-[34px] px-3 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold font-mono-num transition active:scale-[0.97] shrink-0 whitespace-nowrap inline-flex items-center gap-1"
             >
-              {nextStressStep > 0 ? `+${nextStressStep}🧠` : stressDisabledReason}
+              {nextStressStep > 0 ? (
+                <>
+                  <span>+{nextStressStep}</span>
+                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                </>
+              ) : (
+                stressDisabledReason
+              )}
             </button>
           </div>
         </div>

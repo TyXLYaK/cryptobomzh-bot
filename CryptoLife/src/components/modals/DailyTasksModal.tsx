@@ -98,7 +98,7 @@ function getDailyEventStatChips(
   }
   if (ev.sleepFocusBonus && ev.sleepFocusBonus > 0) {
     chips.push({
-      text: `+${ev.sleepFocusBonus}⚡ 🌙`,
+      text: `+${ev.sleepFocusBonus} ${en ? 'EN' : 'ЭН'} 🌙`,
       cls: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200',
     });
   }
@@ -534,8 +534,10 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                       <span className="px-1.5 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-400/35 text-indigo-200">
                         +25% 🤝 P2P
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-200">
-                        +8⚡ 🌙
+                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-200 inline-flex items-center gap-0.5">
+                        <span>+8</span>
+                        <EnergyIcon className="w-3 h-3 shrink-0" />
+                        <span>🌙</span>
                       </span>
                     </div>
                   </div>
@@ -584,8 +586,12 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                 <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-100">
                   <span className="flex items-center gap-1.5 min-w-0">
                     <Package className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="truncate">
-                      {en ? '⚡ & 🧠 go to Boost Vault' : 'Награды ⚡ и 🧠 → Склад бустов'}
+                    <span className="truncate inline-flex items-center gap-1">
+                      <span>{en ? '' : 'Награды'}</span>
+                      <EnergyIcon className="w-3 h-3 shrink-0" />
+                      <span className="opacity-70">{en ? '&' : 'и'}</span>
+                      <MentalIcon className="w-3 h-3 shrink-0" />
+                      <span>{en ? 'go to Boost Vault' : '→ Склад бустов'}</span>
                     </span>
                   </span>
                   <span className="text-[10px] font-mono-num text-amber-300 shrink-0">
@@ -605,8 +611,9 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                     {en ? 'Mon 00:00 reset' : 'Сброс Пн 00:00'}
                   </span>
                 </span>
-                <span className="text-[10px] font-mono-num font-bold text-amber-200 shrink-0">
-                  💵 + ⭐ pts + ⚡
+                <span className="text-[10px] font-mono-num font-bold text-amber-200 shrink-0 inline-flex items-center gap-1">
+                  <span>💵 + ⭐ pts +</span>
+                  <EnergyIcon className="w-3 h-3 shrink-0" />
                 </span>
               </div>
 
@@ -727,9 +734,15 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                         <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                         <span className="text-amber-200 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts</span>
                         <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span className="text-amber-300 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡</span>
+                        <span className="text-amber-300 whitespace-nowrap inline-flex items-center gap-0.5">
+                          +{WEEKLY_ALL_COMPLETE_BONUS.focus}
+                          <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                        </span>
                         <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span className="text-sky-300 whitespace-nowrap">+{Math.abs(WEEKLY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                        <span className="text-sky-300 whitespace-nowrap inline-flex items-center gap-0.5">
+                          +{Math.abs(WEEKLY_ALL_COMPLETE_BONUS.stress)}
+                          <MentalIcon className="w-3 h-3 shrink-0" />
+                        </span>
                       </div>
                     </div>
                   </div>

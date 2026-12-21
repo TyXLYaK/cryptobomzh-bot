@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Banknote,
   BookOpen,
@@ -160,7 +160,14 @@ export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
   const hasHoldings = coins.some((c) => Number(state.holdings[c.id] || 0) > 0);
   const upgradesOwned = UPGRADES.filter((u) => Boolean(state.upgrades[u.id])).length;
   const hasJoinedSyndicate = hasClan(state);
-  const hasTradedTournament = Math.abs(state.dailyTournamentPnl) > 0.01;
+  let hasJoinedTournament = false;
+  try {
+    hasJoinedTournament =
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem('ch_joined_tournament') === '1';
+  } catch {
+    hasJoinedTournament = false;
+  }
   const hasLimitActivity =
     state.spotLimitOrders.length > 0 ||
     state.tradeHistory.some((entry) => entry.kind === 'limit') ||
@@ -214,6 +221,20 @@ export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
       ruCta: 'На Биржу',
       enCta: 'Exchange',
       target: { tab: 'market', marketTab: 'spot' },
+    },
+    {
+      id: 'first_tournament',
+      chapter: 'start',
+      done: hasJoinedTournament,
+      icon: <Trophy className="w-4 h-4 text-amber-300" />,
+      ruTitle: 'Войти в Кубок Новичков',
+      enTitle: 'Enter the Rookie Cup',
+      ruDesc: 'После первой сделки зайди в турнир: в зачёт идёт только прибыль с биржи (ROI %), покупки и пропуск не влияют.',
+      enDesc: 'After your first trade, join a cup: only exchange trading ROI % counts — shop & pass do not affect score.',
+      progressText: hasJoinedTournament ? '1/1' : '0/1',
+      ruCta: 'В турниры',
+      enCta: 'Tournaments',
+      target: { tab: 'tournaments' },
     },
     {
       id: 'first_job',
@@ -454,13 +475,13 @@ export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
     {
       id: 'syndicate_play',
       chapter: 'online',
-      done: hasJoinedSyndicate || hasTradedTournament,
+      done: hasJoinedSyndicate,
       icon: <Users className="w-4 h-4 text-fuchsia-300" />,
       ruTitle: 'Вступить в Клан или создать свой',
       enTitle: 'Join or Found a Clan',
-      ruDesc: 'Качай казну до 20 уровня, лови часовые волны китов (+10% PnL) и сражайся за Топ-10 кланов.',
-      enDesc: 'Level the treasury to 20, ride hourly whale waves (+10% PnL), and chase Clan Top-10.',
-      progressText: hasJoinedSyndicate || hasTradedTournament ? '1/1' : '0/1',
+      ruDesc: 'Качай казну до 20 уровня, участвуй в клановых турнирах (от 2 бойцов) и сражайся за Топ-10.',
+      enDesc: 'Level the treasury to 20, enter Clan tournaments (2+ members), and chase Clan Top-10.',
+      progressText: hasJoinedSyndicate ? '1/1' : '0/1',
       ruCta: 'Кланы',
       enCta: 'Clans',
       target: { tab: 'clans' },
@@ -673,9 +694,9 @@ export const SmartMilestoneBanner: React.FC<{
   if (!item || dismissedIds.includes(item.id)) return null;
 
   return (
-    <div className="rounded-2xl bg-gradient-to-r from-emerald-950/60 via-[#0c1420] to-amber-950/35 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 shadow-[0_6px_18px_rgba(16,185,129,0.12)]">
-      <div className="flex items-center gap-2 min-w-0 flex-1">
-        <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-base shrink-0">
+    <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/35 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-[0_6px_18px_rgba(16,185,129,0.08)]">
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <span className="w-9 h-9 rounded-xl bg-[#070a12] border border-emerald-400/35 flex items-center justify-center text-base shrink-0">
           {item.icon}
         </span>
         <div className="min-w-0">
@@ -722,6 +743,28 @@ export const QuickNextStepStrip: React.FC<{
   onOpenRoadmap: () => void;
 }> = ({ state, coins, onNavigate, onOpenRoadmap }) => {
   const en = state.lang === 'en';
+  const [claimableTournamentCount, setClaimableTournamentCount] = useState<number>(() => {
+    try {
+      return Math.max(
+        0,
+        Math.floor(Number(window.localStorage.getItem('ch_claimable_tournaments')) || 0)
+      );
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ claimableCount?: number }>).detail;
+      if (detail && typeof detail.claimableCount === 'number') {
+        setClaimableTournamentCount(Math.max(0, Math.floor(detail.claimableCount)));
+      }
+    };
+    window.addEventListener('tournaments-updated', onUpdated);
+    return () => window.removeEventListener('tournaments-updated', onUpdated);
+  }, []);
+
   const { nextStep, doneCount, totalCount, pct, netWorth } = buildRoadmapProgress(state, coins);
   const seasonPoints = getSeasonPoints(state, netWorth);
   const passProActive = hasSeasonPassPro(state);
@@ -736,6 +779,38 @@ export const QuickNextStepStrip: React.FC<{
   }, 0);
   const nextPassTier = SEASON_PASS_TIERS.find((tr) => seasonPoints < tr.points) ?? null;
   const ptsToNextPass = nextPassTier ? Math.max(0, nextPassTier.points - seasonPoints) : 0;
+
+  if (claimableTournamentCount > 0 && !nextStep?.urgent) {
+    return (
+      <button
+        type="button"
+        onClick={() => onNavigate('tournaments')}
+        className="w-full rounded-2xl bg-[linear-gradient(135deg,rgba(245,158,11,0.18)_0%,rgba(12,16,27,0.98)_65%)] border border-amber-400/50 px-3 py-2.5 flex items-center justify-between gap-2.5 text-left transition hover:border-amber-300/75 active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-9 h-9 rounded-xl bg-[#070a12] border border-amber-400/45 flex items-center justify-center shrink-0">
+            <Trophy className="w-4 h-4 text-amber-300" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs sm:text-[13px] font-extrabold text-amber-100 truncate">
+              {en
+                ? `Tournament Reward Ready (${claimableTournamentCount})`
+                : `Готова награда турнира (${claimableTournamentCount})`}
+            </div>
+            <div className="text-[11px] text-amber-200/80 truncate">
+              {en
+                ? 'Tap to claim cash, Stars & SP'
+                : 'Забери кэш, звёзды и очки сезона'}
+            </div>
+          </div>
+        </div>
+        <span className="h-8 px-3 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black inline-flex items-center gap-0.5 shrink-0 whitespace-nowrap">
+          <span>{en ? 'Claim' : 'Забрать'}</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }
 
   if (claimablePassCount > 0 && !nextStep?.urgent) {
     return (
@@ -941,7 +1016,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
         </div>
         <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 transition-all"
+            className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 transition-[width] duration-300"
             style={{ width: `${pct}%` }}
           />
         </div>

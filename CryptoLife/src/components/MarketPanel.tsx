@@ -1303,19 +1303,19 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
             }}
             onTouchEnd={() => setInspectNormX(null)}
             onTouchCancel={() => setInspectNormX(null)}
-            className={`relative w-full transition-all duration-200 select-none ${chartCompact ? 'h-[104px] sm:h-[132px]' : 'h-[152px] sm:h-[208px] lg:h-[236px]'} cursor-crosshair`}
+            className={`relative w-full transition-[height] duration-200 select-none ${chartCompact ? 'h-[104px] sm:h-[132px]' : 'h-[152px] sm:h-[208px] lg:h-[236px]'} cursor-crosshair`}
           >
             <canvas ref={canvasRef} className="w-full h-full block" />
             {chartTradePop && (
               <div
                 key={chartTradePop.id}
                 aria-hidden="true"
-                className={`float-delta pointer-events-none absolute right-3 top-7 z-10 px-2.5 py-1 rounded-lg border font-mono-num text-xs font-black shadow-lg backdrop-blur-sm ${
+                className={`float-delta pointer-events-none absolute right-3 top-7 z-10 px-2.5 py-1 rounded-lg border font-mono-num text-xs font-black shadow-lg ${
                   chartTradePop.tone === 'emerald'
-                    ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-200 shadow-emerald-950/60'
+                    ? 'bg-emerald-950/92 border-emerald-400/65 text-emerald-200 shadow-emerald-950/60'
                     : chartTradePop.tone === 'rose'
-                      ? 'bg-rose-500/20 border-rose-400/65 text-rose-200 shadow-rose-950/60'
-                      : 'bg-sky-500/20 border-sky-400/65 text-sky-200 shadow-sky-950/60'
+                      ? 'bg-rose-950/92 border-rose-400/65 text-rose-200 shadow-rose-950/60'
+                      : 'bg-sky-950/92 border-sky-400/65 text-sky-200 shadow-sky-950/60'
                 }`}
               >
                 {chartTradePop.label}
@@ -1602,18 +1602,28 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
 
         {!tourSandboxActive && (m.lowFocus || m.highStress) && (onOpenConsumablesShop || onSleep) && (
           <div className="rounded-xl bg-amber-950/30 border border-amber-400/40 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-semibold text-amber-200 truncate">
-              {m.lowFocus && m.highStress
-                ? state.lang === 'en'
-                  ? '⚡ Low energy | 🧠 High stress'
-                  : '⚡ Мало энергии | 🧠 Стресс'
-                : m.lowFocus
-                  ? state.lang === 'en'
-                    ? '⚡ Low energy — wider spread'
-                    : '⚡ Мало энергии — шире спред'
-                  : state.lang === 'en'
-                    ? '🧠 High stress — extra fee'
-                    : '🧠 Высокий стресс — доп. комиссия'}
+            <span className="font-semibold text-amber-200 truncate inline-flex items-center gap-1.5 min-w-0">
+              {m.lowFocus && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {m.highStress
+                      ? state.lang === 'en' ? 'Low energy' : 'Мало энергии'
+                      : state.lang === 'en' ? 'Low energy — wider spread' : 'Мало энергии — шире спред'}
+                  </span>
+                </span>
+              )}
+              {m.lowFocus && m.highStress && <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>}
+              {m.highStress && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {m.lowFocus
+                      ? state.lang === 'en' ? 'High stress' : 'Стресс'
+                      : state.lang === 'en' ? 'High stress — extra fee' : 'Высокий стресс — доп. комиссия'}
+                  </span>
+                </span>
+              )}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               {onSleep && !state.sleptToday && state.sleepSecLeft <= 0 && !state.activeSideJob && (
@@ -1829,7 +1839,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
 
       {/* Sticky Mobile Bottom Trade Action Dock (always reachable under the thumb without scrolling) */}
       {showMobileStickyDock && (
-        <div className="lg:hidden fixed inset-x-0 z-30 mobile-sticky-above-nav bg-[#070910]/96 backdrop-blur-md border-t border-slate-800/90 shadow-[0_-6px_22px_rgba(0,0,0,0.65)]">
+        <div className="lg:hidden fixed inset-x-0 z-30 mobile-sticky-above-nav bg-[#0c101b] border-t border-slate-800/90 shadow-[0_-6px_22px_rgba(0,0,0,0.65)]">
           <div className="max-w-3xl mx-auto px-2.5 py-2">
             {effectiveMarketTab === 'spot' ? (
               <div className="grid grid-cols-2 gap-2">

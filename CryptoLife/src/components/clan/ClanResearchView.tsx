@@ -95,7 +95,7 @@ export const ClanResearchView: React.FC<ClanResearchViewProps> = ({
 
           <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
             <div
-              className={`h-full transition-all ${
+              className={`h-full transition-[width] ${
                 researchLimitReached
                   ? 'bg-gradient-to-r from-amber-400 to-orange-400'
                   : 'bg-gradient-to-r from-emerald-400 to-teal-300'

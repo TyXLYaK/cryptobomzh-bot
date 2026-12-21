@@ -51,6 +51,7 @@ import { computeTraderStats } from '../../utils/traderStats';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { EquityCurveCard } from '../EquityCurveCard';
 import { MedalHudIcon } from '../HudIcons';
+import { RankPill } from '../RankBadge';
 import { InfoNotePopover } from '../InfoNotePopover';
 
 interface ProfileCardModalProps {
@@ -453,10 +454,12 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
 
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-0.5">
                   <div className="text-[10.5px] text-slate-400">
-                    {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
+                    {isEn ? `Season ${seasonClock.seasonNumber}` : `Сезон ${seasonClock.seasonNumber}`}
                   </div>
-                  <div className="text-sm sm:text-base font-extrabold text-sky-300">
-                    #{seasonRank}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{seasonPts.toLocaleString('en-US')}
+                  <div className="text-sm sm:text-base font-extrabold text-sky-300 flex items-center gap-1.5 flex-wrap">
+                    <RankPill rank={seasonRank} />
+                    <span className="text-slate-400/90 font-semibold text-xs select-none" aria-hidden="true">|</span>
+                    <span>{seasonPts.toLocaleString('en-US')}</span>
                   </div>
                   <div className={`text-[10.5px] font-semibold ${seasonRoi >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
                     ROI {seasonRoi >= 0 ? '+' : ''}

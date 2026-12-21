@@ -34,6 +34,7 @@ import type { RemoteClan } from '../utils/api/socialApi';
 import type { LeaderboardSnapshot, LeaderRow } from '../utils/api/transport';
 import { useClockMs } from '../utils/clockStore';
 import { AvatarDisplay } from './AvatarDisplay';
+import { PodiumCrest, RankBadge, RankPill } from './RankBadge';
 import { SocialSeasonView } from './social/SocialSeasonView';
 import { SocialMedalsView } from './social/SocialMedalsView';
 import {
@@ -142,20 +143,20 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
   const getTierMedalTitle = (tier: SeasonTopRewardTier, board: 'players' | 'clans', seasonNum: number) => {
     if (board === 'players') {
       if (tier.minRank === 1) {
-        return isEn ? `Season #${seasonNum} Champion` : `Чемпион Сезона #${seasonNum}`;
+        return isEn ? `Season ${seasonNum} Champion` : `Чемпион Сезона ${seasonNum}`;
       }
       if (tier.maxRank <= 3) {
-        return isEn ? `Season #${seasonNum} Podium` : `Призёр Топ-3 Сезона #${seasonNum}`;
+        return isEn ? `Season ${seasonNum} Podium` : `Призёр Топ-3 Сезона ${seasonNum}`;
       }
-      return isEn ? `Season #${seasonNum} Top-10` : `Топ-10 Сезона #${seasonNum}`;
+      return isEn ? `Season ${seasonNum} Top-10` : `Топ-10 Сезона ${seasonNum}`;
     }
     if (tier.minRank === 1) {
-      return isEn ? `Season #${seasonNum} #1 Clan` : `Клан-Чемпион Сезона #${seasonNum}`;
+      return isEn ? `Season ${seasonNum} Top Clan` : `Клан-Чемпион Сезона ${seasonNum}`;
     }
     if (tier.maxRank <= 3) {
-      return isEn ? `Season #${seasonNum} Top-3 Clan` : `Клан Топ-3 Сезона #${seasonNum}`;
+      return isEn ? `Season ${seasonNum} Top-3 Clan` : `Клан Топ-3 Сезона ${seasonNum}`;
     }
-    return isEn ? `Season #${seasonNum} Top-10 Clan` : `Клан Топ-10 Сезона #${seasonNum}`;
+    return isEn ? `Season ${seasonNum} Top-10 Clan` : `Клан Топ-10 Сезона ${seasonNum}`;
   };
 
   const unlockedAchCount = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
@@ -285,14 +286,6 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
     return 'text-slate-400';
   };
 
-  const getRankBadgeStyle = (rank: number) => {
-    if (rank === 1) return 'bg-amber-400/20 border-amber-300/60 text-amber-200';
-    if (rank === 2) return 'bg-slate-400/15 border-slate-300/45 text-slate-100';
-    if (rank === 3) return 'bg-orange-500/15 border-orange-400/50 text-orange-200';
-    if (rank <= 10) return 'bg-emerald-500/10 border-emerald-400/35 text-emerald-300';
-    return 'bg-slate-900 border-slate-800 text-slate-400';
-  };
-
   const renderPlayerRow = (r: TopRow, rank: number, allTime = false) => {
     const cos = getCosmeticDef(r.cosmeticId);
     const canInspect = Boolean(onInspectPlayer && (r.isPlayer || /^\d+$/.test(r.id)));
@@ -325,15 +318,11 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
         } disabled:cursor-default`}
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span
-            className={`w-7 text-center text-xs font-extrabold font-mono-num shrink-0 ${getRankTone(rank)}`}
-          >
-            #{rank}
-          </span>
+          <RankBadge rank={rank} size="md" />
 
           <span className="relative w-9 h-9 shrink-0">
             <span
-              className={`w-9 h-9 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center ${
+              className={`w-9 h-9 rounded-xl bg-[#070a12] border overflow-hidden flex items-center justify-center ${
                 hiddenSelf ? 'border-slate-700' : cos.ringClass
               }`}
             >
@@ -413,13 +402,9 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
       }`}
     >
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        <span
-          className={`w-7 text-center text-xs font-extrabold font-mono-num shrink-0 ${getRankTone(rank)}`}
-        >
-          #{rank}
-        </span>
+        <RankBadge rank={rank} size="md" />
 
-        <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-lg shrink-0">
+        <span className="w-9 h-9 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-center text-lg shrink-0">
           {syn.icon}
         </span>
 
@@ -470,7 +455,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
     <div className="screen-enter space-y-3">
       {/* 3-Tab Underline Navigation: Рейтинг, Сезон, Медали */}
       <div
-        className="grid grid-cols-3 border-b border-slate-800/90 bg-[#0a0f1c]/70 rounded-t-xl"
+        className="grid grid-cols-3 border-b border-slate-800/90 bg-[#0c101b] rounded-t-xl"
         data-tour="social-tabs"
       >
         <button
@@ -520,9 +505,9 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
           className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3.5"
         >
           {/* Header + Season Context */}
-          <div className="-mx-3.5 -mt-3.5 px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 rounded-t-2xl flex items-center justify-between gap-2">
+          <div className="-mx-3.5 -mt-3.5 px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(245,158,11,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 rounded-t-2xl flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
                 <Trophy className="w-3.5 h-3.5" />
               </span>
               <span className="font-bold text-[13px] text-amber-200 tracking-tight truncate">
@@ -546,8 +531,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                   ? `All Seasons | ${activeTotalPlayers}`
                   : `Все сезоны | ${activeTotalPlayers}`
                 : isEn
-                  ? `Season #${seasonClock.seasonNumber} | ${seasonCountdownLabel}`
-                  : `Сезон #${seasonClock.seasonNumber} | ${seasonCountdownLabel}`}
+                  ? `Season ${seasonClock.seasonNumber} | ${seasonCountdownLabel}`
+                  : `Сезон ${seasonClock.seasonNumber} | ${seasonCountdownLabel}`}
             </span>
           </div>
 
@@ -567,11 +552,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             >
               <Crown className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'players' ? 'text-amber-300' : ''}`} />
               <span>{isEn ? 'Season' : 'Сезон'}</span>
-              {playerSeasonRank > 0 && (
-                <span className={`text-[11px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'players' ? 'bg-amber-400/20 text-amber-100' : 'bg-black/30 text-amber-200/80'}`}>
-                  #{playerSeasonRank}
-                </span>
-              )}
+              {playerSeasonRank > 0 && <RankPill rank={playerSeasonRank} />}
             </button>
 
             <button
@@ -588,11 +569,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             >
               <Trophy className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'all_time' ? 'text-emerald-300' : ''}`} />
               <span>{isEn ? 'All-Time' : 'Общий'}</span>
-              {playerAllTimeRank > 0 && (
-                <span className={`text-[11px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'all_time' ? 'bg-emerald-400/20 text-emerald-100' : 'bg-black/30 text-emerald-200/80'}`}>
-                  #{playerAllTimeRank}
-                </span>
-              )}
+              {playerAllTimeRank > 0 && <RankPill rank={playerAllTimeRank} />}
             </button>
 
             <button
@@ -606,11 +583,7 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
             >
               <Users className={`w-3.5 h-3.5 shrink-0 ${topBoardMode === 'clans' ? 'text-sky-300' : ''}`} />
               <span>{isEn ? 'Clans' : 'Кланы'}</span>
-              {playerClanSeasonRank > 0 && (
-                <span className={`text-[11px] font-mono-num px-1 py-0.5 rounded font-bold ${topBoardMode === 'clans' ? 'bg-sky-400/20 text-sky-100' : 'bg-black/30 text-sky-200/80'}`}>
-                  #{playerClanSeasonRank}
-                </span>
-              )}
+              {playerClanSeasonRank > 0 && <RankPill rank={playerClanSeasonRank} />}
             </button>
           </div>
 
@@ -647,7 +620,6 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                         : rank === 2
                           ? 'bg-gradient-to-b from-slate-400/12 to-[#070a12] border-slate-500/40 pt-2.5 pb-2'
                           : 'bg-gradient-to-b from-orange-500/12 to-[#070a12] border-orange-400/40 pt-2.5 pb-2';
-                    const medalIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
 
                     return (
                       <button
@@ -668,15 +640,14 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                           r.isPlayer ? 'ring-1 ring-emerald-400/60' : ''
                         }`}
                       >
-                        <div className="text-xs font-extrabold leading-none mb-1.5">
-                          {medalIcon}{' '}
-                          <span className={`font-mono-num ${getRankTone(rank)}`}>#{rank}</span>
+                        <div className="mb-1.5">
+                          <PodiumCrest rank={rank} />
                         </div>
                         <span className="relative">
                           <span
                             className={`${
                               rank === 1 ? 'w-12 h-12' : 'w-10 h-10'
-                            } rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center ${
+                            } rounded-xl bg-[#070a12] border overflow-hidden flex items-center justify-center ${
                               hiddenSelf ? 'border-slate-700' : cos.ringClass
                             }`}
                           >
@@ -784,7 +755,6 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                             : rank === 2
                               ? 'bg-gradient-to-b from-slate-400/12 to-[#070a12] border-slate-500/40 pt-2.5 pb-2'
                               : 'bg-gradient-to-b from-orange-500/12 to-[#070a12] border-orange-400/40 pt-2.5 pb-2';
-                        const medalIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
 
                         return (
                           <div
@@ -793,14 +763,13 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                               syn.isPlayerSyndicate ? 'ring-1 ring-sky-400/70' : ''
                             }`}
                           >
-                            <div className="text-xs font-extrabold leading-none mb-1.5">
-                              {medalIcon}{' '}
-                              <span className={`font-mono-num ${getRankTone(rank)}`}>#{rank}</span>
+                            <div className="mb-1.5">
+                              <PodiumCrest rank={rank} />
                             </div>
                             <span
                               className={`${
                                 rank === 1 ? 'w-12 h-12 text-2xl' : 'w-10 h-10 text-xl'
-                              } rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center`}
+                              } rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-center`}
                             >
                               {syn.icon}
                             </span>
@@ -869,22 +838,16 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 ? isEn ? 'Top-10' : 'Топ-10'
                 : targetIdx === 2
                   ? isEn ? 'Top-3' : 'Топ-3'
-                  : '#1';
+                  : isEn ? 'Top-1' : 'Топ-1';
             const targetVal = targetRow
               ? Math.round(isAllTimeMode ? targetRow.netWorth ?? 0 : targetRow.points)
               : 0;
             const gap = targetRow ? Math.max(1, targetVal - myVal) : 0;
 
             return (
-              <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0d1424]/95 backdrop-blur-md border border-emerald-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0c101b] border border-emerald-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono-num shrink-0 ${getRankBadgeStyle(
-                      activePlayerRank
-                    )}`}
-                  >
-                    #{activePlayerRank}
-                  </span>
+                  <RankBadge rank={activePlayerRank} size="md" />
                   <div className="min-w-0">
                     <div className="text-[11px] font-extrabold text-white truncate">
                       {isEn ? 'Your rank' : 'Твоё место'}
@@ -902,7 +865,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 <div className="text-right shrink-0">
                   {activePlayerRank === 1 ? (
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[10.5px] font-black">
-                      🏆 {isEn ? 'Leader!' : 'Ты #1!'}
+                      <RankPill rank={1} />
+                      <span>{isEn ? 'Leader' : 'Лидер'}</span>
                     </span>
                   ) : targetRow ? (
                     <div className="font-mono-num">
@@ -928,19 +892,13 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 ? isEn ? 'Top-10' : 'Топ-10'
                 : targetIdx === 2
                   ? isEn ? 'Top-3' : 'Топ-3'
-                  : '#1';
+                  : isEn ? 'Top-1' : 'Топ-1';
             const gap = targetClan ? Math.max(1, targetClan.totalPoints - myClanRow.totalPoints) : 0;
 
             return (
-              <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0d1424]/95 backdrop-blur-md border border-sky-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0c101b] border border-sky-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono-num shrink-0 ${getRankBadgeStyle(
-                      playerClanSeasonRank
-                    )}`}
-                  >
-                    #{playerClanSeasonRank}
-                  </span>
+                  <RankBadge rank={playerClanSeasonRank} size="md" />
                   <div className="min-w-0">
                     <div className="text-[11px] font-extrabold text-white truncate">
                       [{myClanRow.tag}] {isEn ? myClanRow.enName : myClanRow.ruName}
@@ -953,7 +911,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                 <div className="text-right shrink-0">
                   {playerClanSeasonRank === 1 ? (
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[10.5px] font-black">
-                      🏆 {isEn ? '#1 Clan!' : 'Клан #1!'}
+                      <RankPill rank={1} />
+                      <span>{isEn ? 'Top clan' : 'Лидер'}</span>
                     </span>
                   ) : targetClan ? (
                     <div className="font-mono-num">

@@ -7,33 +7,33 @@ interface HudIconProps {
 /**
  * Custom filled cartoon-terminal HUD icons matching ShopItemArt & CoinIcon:
  * - EnergyIcon: golden-amber lightning bolt with dark contour (contrasts sharply with emerald fill bar)
- * - MentalIcon: rose-pink brain emblem with dark contour (contrasts sharply with sky-blue calm bar)
+ * - MentalIcon: classic 🧠 emoji matching the profile/HUD bar across all screens
  * - StarHudIcon: golden 5-point star for Stars balance
  * - MedalHudIcon: ribbon + golden medal for season medals
  */
-export const EnergyIcon: React.FC<HudIconProps> = ({ className = 'w-3.5 h-3.5' }) => {
+export const EnergyIcon: React.FC<HudIconProps> = ({ className = 'w-4 h-4' }) => {
   const uid = useId().replace(/:/g, '');
   return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <svg viewBox="2.5 0.5 19 23" fill="none" className={className} aria-hidden="true">
       <defs>
-        <linearGradient id={`${uid}-bolt`} x1="4" y1="2" x2="19" y2="22" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${uid}-bolt`} x1="4" y1="1" x2="20" y2="23" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="50%" stopColor="#facc15" />
+          <stop offset="48%" stopColor="#facc15" />
           <stop offset="100%" stopColor="#ea580c" />
         </linearGradient>
       </defs>
       <path
-        d="M13.6 2.2 4.8 13.1c-.4.5-.1 1.2.6 1.2h5.2l-1.5 7.1c-.15.7.72 1.16 1.18.62L19.2 10.9c.4-.5.1-1.2-.6-1.2h-5.1l1.3-6.9c.14-.68-.74-1.14-1.2-.6Z"
+        d="M14.2 1.2 3.1 13.4c-.5.55-.1 1.45.65 1.45h6.1l-2.05 7.45c-.22.78.75 1.32 1.28.72L20.9 10.6c.5-.55.1-1.45-.65-1.45h-5.95l1.85-7.25c.2-.76-.75-1.28-1.25-.7Z"
         fill={`url(#${uid}-bolt)`}
         stroke="#090d16"
-        strokeWidth="1.5"
+        strokeWidth="1.4"
         strokeLinejoin="round"
       />
       <path
-        d="M12.7 5.2 8.2 11.2h3.4"
+        d="M13.2 4.6 7.1 11.9h4.1"
         stroke="#fffbeb"
-        strokeOpacity="0.65"
-        strokeWidth="1.2"
+        strokeOpacity="0.72"
+        strokeWidth="1.3"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -42,41 +42,24 @@ export const EnergyIcon: React.FC<HudIconProps> = ({ className = 'w-3.5 h-3.5' }
 };
 
 export const MentalIcon: React.FC<HudIconProps> = ({ className = 'w-3.5 h-3.5' }) => {
-  const uid = useId().replace(/:/g, '');
+  const sizeClass = className.includes('sm:w-4')
+    ? 'text-[13px] sm:text-[15px]'
+    : className.includes('w-4')
+      ? 'text-[15px]'
+      : className.includes('sm:w-3.5')
+        ? 'text-[11px] sm:text-[13px]'
+        : className.includes('w-3.5')
+          ? 'text-[13px]'
+          : className.includes('w-3')
+            ? 'text-[11px]'
+            : 'text-[13px]';
   return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id={`${uid}-brain`} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fbcfe8" />
-          <stop offset="52%" stopColor="#f472b6" />
-          <stop offset="100%" stopColor="#db2777" />
-        </linearGradient>
-      </defs>
-      {/* Left & right brain hemispheres */}
-      <path
-        d="M12 5.2C11.4 3.7 9.6 3 8.1 3.7 6.8 4.3 6 5.6 6.1 7 4.4 7.5 3.3 9.1 3.5 10.9c.1 1 .6 1.9 1.4 2.5-.6 1.1-.6 2.5.2 3.6.9 1.2 2.4 1.7 3.8 1.4.6 1 1.8 1.6 3.1 1.6s2.5-.6 3.1-1.6c1.4.3 2.9-.2 3.8-1.4.8-1.1.8-2.5.2-3.6.8-.6 1.3-1.5 1.4-2.5.2-1.8-.9-3.4-2.6-3.9.1-1.4-.7-2.7-2-3.3-1.5-.7-3.3 0-3.9 1.5Z"
-        fill={`url(#${uid}-brain)`}
-        stroke="#090d16"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      {/* Center seam + subtle gyrus folds */}
-      <path d="M12 5.4v14.1" stroke="#831843" strokeWidth="1.25" strokeLinecap="round" />
-      <path
-        d="M8.8 7.6c-1.1.2-1.8 1-1.7 2 .1.8.8 1.4 1.6 1.4M8.5 13.8c-1.1.1-1.8.9-1.7 1.8.1.7.7 1.3 1.5 1.3"
-        stroke="#831843"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-      />
-      <path
-        d="M15.2 7.6c1.1.2 1.8 1 1.7 2-.1.8-.8 1.4-1.6 1.4M15.5 13.8c1.1.1 1.8.9 1.7 1.8-.1.7-.7 1.3-1.5 1.3"
-        stroke="#831843"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-      />
-      {/* Highlight */}
-      <path d="M7.6 5.6c.6-.5 1.4-.7 2.1-.5" stroke="#fff1f2" strokeOpacity="0.65" strokeWidth="1.1" strokeLinecap="round" />
-    </svg>
+    <span
+      className={`inline-flex items-center justify-center leading-none select-none ${sizeClass} ${className}`}
+      aria-hidden="true"
+    >
+      🧠
+    </span>
   );
 };
 

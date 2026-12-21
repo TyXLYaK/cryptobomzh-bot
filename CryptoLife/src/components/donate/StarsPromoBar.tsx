@@ -60,7 +60,7 @@ export const StarsPromoBar: React.FC<StarsPromoBarProps> = ({
   const [promoOpen, setPromoOpen] = useState(false);
 
   return (
-    <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 p-2.5 sm:p-3 space-y-2">
+    <div className="rounded-2xl bg-[linear-gradient(135deg,rgba(245,158,11,0.10)_0%,rgba(12,16,27,0.98)_65%)] border border-slate-800/90 p-2.5 sm:p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <StarHudIcon className="w-4 h-4 shrink-0" />
@@ -120,7 +120,7 @@ export const StarsPromoBar: React.FC<StarsPromoBarProps> = ({
 
       {/* Slim Rewarded Video (APK/Web) + Buy Stars Row */}
       {(showRewardedAds || (!isGooglePlay && onOpenTopUp)) && (
-        <div className="rounded-xl bg-[#070a12] border border-amber-400/25 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
           {showRewardedAds && (
             <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold min-w-0">
               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[9.5px] font-sans font-extrabold uppercase tracking-wide text-amber-200 shrink-0">

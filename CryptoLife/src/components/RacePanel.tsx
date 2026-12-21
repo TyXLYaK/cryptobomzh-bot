@@ -1615,27 +1615,27 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                     <div className="pointer-events-none absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1.5">
                       <div>
                         {isSc ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-100 backdrop-blur-xs whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/92 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-100 whitespace-nowrap">
                             🟡 SC | {scReasonText}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{scSec}s
                           </span>
                         ) : myRacer?.inSlipstream && !myRacer.punctured ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/25 border border-cyan-400/65 text-[10px] font-extrabold font-mono-num text-cyan-100 backdrop-blur-xs animate-pulse whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/92 border border-cyan-400/65 text-[10px] font-extrabold font-mono-num text-cyan-100 animate-pulse whitespace-nowrap">
                             💨 DRS
                           </span>
                         ) : (myRacer?.ersDefendTicks || 0) > 0 && !myRacer?.punctured ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/25 border border-sky-400/65 text-[10px] font-extrabold font-mono-num text-sky-100 backdrop-blur-xs whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-950/92 border border-sky-400/65 text-[10px] font-extrabold font-mono-num text-sky-100 whitespace-nowrap">
                             🛡️ {isEn ? 'DEFEND' : 'ОБОРОНА'}
                           </span>
                         ) : null}
                       </div>
 
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold backdrop-blur-xs whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${
                           room.weather === 'rain'
-                            ? 'bg-sky-950/85 border-sky-400/60 text-sky-200'
+                            ? 'bg-sky-950/92 border-sky-400/60 text-sky-200'
                             : room.weather === 'cloudy'
-                              ? 'bg-slate-900/85 border-slate-600/60 text-slate-200'
-                              : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                              ? 'bg-slate-900/92 border-slate-600/60 text-slate-200'
+                              : 'bg-amber-950/88 border-amber-400/50 text-amber-200'
                         }`}
                       >
                         {room.weather === 'rain' ? (
@@ -1662,7 +1662,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                     <div className="pointer-events-none absolute bottom-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1.5">
                       <div>
                         {room.me?.punctured && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-950/90 border border-rose-400/80 text-[10px] font-extrabold text-rose-100 backdrop-blur-xs animate-pulse whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-950/95 border border-rose-400/80 text-[10px] font-extrabold text-rose-100 animate-pulse whitespace-nowrap">
                             {isEn
                               ? '💥 Puncture — pick pit tyres'
                               : '💥 Прокол — выберите шины на пит'}
@@ -1670,7 +1670,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                         )}
                       </div>
                       {room.me?.pitQueuedCompound && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/90 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-200 backdrop-blur-xs whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/95 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-200 whitespace-nowrap">
                           🔧{' '}
                           {isEn
                             ? `Pit → ${TIRE_META[room.me.pitQueuedCompound].enShort}`
@@ -1967,7 +1967,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                         </span>
                         <span
                           aria-hidden="true"
-                          className="absolute bottom-0 left-0 h-[2px] bg-amber-400/80 transition-all"
+                          className="absolute bottom-0 left-0 h-[2px] bg-amber-400/80 transition-[width]"
                           style={{ width: `${ersPct}%` }}
                         />
                       </button>
@@ -2010,7 +2010,7 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                         </span>
                         <span
                           aria-hidden="true"
-                          className="absolute bottom-0 left-0 h-[2px] bg-sky-400/80 transition-all"
+                          className="absolute bottom-0 left-0 h-[2px] bg-sky-400/80 transition-[width]"
                           style={{ width: `${ersPct}%` }}
                         />
                       </button>

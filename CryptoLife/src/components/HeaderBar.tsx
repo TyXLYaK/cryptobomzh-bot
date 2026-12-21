@@ -34,7 +34,7 @@ import {
 import { hasVipActive } from '../core/donate';
 import { useDaySecLeft, usePassiveRegenTimers } from '../utils/clockStore';
 import { AvatarDisplay } from './AvatarDisplay';
-import { EnergyIcon, StarHudIcon } from './HudIcons';
+import { EnergyIcon, MentalIcon, StarHudIcon } from './HudIcons';
 
 interface HeaderBarProps {
   state: GameState;
@@ -139,11 +139,9 @@ const HeaderVitalTimer: React.FC<HeaderVitalTimerProps> = React.memo(
 
     const renderVitalIcon = () =>
       kind === 'focus' ? (
-        <EnergyIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+        <EnergyIcon className="w-3 h-3 shrink-0" />
       ) : (
-        <span className="text-[10px] leading-none shrink-0" aria-hidden="true">
-          🧠
-        </span>
+        <MentalIcon className="w-3 h-3 shrink-0" />
       );
     if (displayFuturesDrainSec > 0) {
       return (
@@ -439,9 +437,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             disabled={quickStressStep <= 0}
             className="min-h-[34px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
           >
-            <span className="text-[12px] leading-none shrink-0" aria-hidden="true">
-              🧠
-            </span>
+            <MentalIcon className="w-3.5 h-3.5 shrink-0" />
             <span>
               {quickStressStep > 0
                 ? `+${quickStressStep} (${vault.antistressPool})`
@@ -605,10 +601,10 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     type="button"
                     tabIndex={isCompactHud ? 0 : -1}
                     onClick={() => setQuickVaultOpen((v) => !v)}
-                    className="inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap tabular-nums"
+                    className="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap tabular-nums"
                     title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
                   >
-                    <EnergyIcon className="w-2.5 h-2.5 shrink-0" />
+                    <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {focusVal}
                       <span className="text-slate-400 font-semibold">/{m.maxFocus}</span>
@@ -633,7 +629,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     type="button"
                     tabIndex={isCompactHud ? 0 : -1}
                     onClick={() => setQuickVaultOpen((v) => !v)}
-                    className={`inline-flex items-center gap-0.5 text-[10px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap tabular-nums ${
+                    className={`inline-flex items-center gap-1 text-[10px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap tabular-nums ${
                       m.stressTier === 'tilt'
                         ? 'text-rose-400'
                         : m.stressTier === 'panicked'
@@ -644,9 +640,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     }`}
                     title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
                   >
-                    <span className="text-[10.5px] leading-none shrink-0" aria-hidden="true">
-                      🧠
-                    </span>
+                    <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {stressVal}
                       <span className="text-slate-400 font-semibold">/{m.maxStress}</span>
@@ -922,17 +916,15 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               className="inline-flex items-center gap-2 text-[10.5px] font-mono-num font-bold text-slate-300 shrink-0 active:scale-95 whitespace-nowrap"
               title={en ? 'Quick Boost Vault' : 'Склад бустов'}
             >
-              <span className="inline-flex items-center gap-0.5 text-emerald-300">
-                <EnergyIcon className="w-3 h-3 shrink-0" />
+              <span className="inline-flex items-center gap-1 text-emerald-300">
+                <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {focusVal}
                   <span className="text-slate-400 font-semibold">/{m.maxFocus}</span>
                 </span>
               </span>
-              <span className="inline-flex items-center gap-0.5 text-sky-300">
-                <span className="text-[11px] leading-none shrink-0" aria-hidden="true">
-                  🧠
-                </span>
+              <span className="inline-flex items-center gap-1 text-sky-300">
+                <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {stressVal}
                   <span className="text-slate-400 font-semibold">/{m.maxStress}</span>
@@ -1021,8 +1013,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             }`}
           >
             <div className="flex items-center justify-between gap-0.5 leading-none w-full min-w-0">
-              <span className="inline-flex items-center gap-0.5 sm:gap-1 min-w-0 whitespace-nowrap">
-                <EnergyIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="inline-flex items-center gap-1 min-w-0 whitespace-nowrap">
+                <EnergyIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span
                   className={`inline-flex items-center font-mono-num text-[10.5px] sm:text-xs font-extrabold leading-none tabular-nums tracking-tighter sm:tracking-normal whitespace-nowrap ${
                     m.focusTier === 'burnout'
@@ -1087,10 +1079,8 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             }`}
           >
             <div className="flex items-center justify-between gap-0.5 leading-none w-full min-w-0">
-              <span className="inline-flex items-center gap-0.5 sm:gap-1 min-w-0 whitespace-nowrap">
-                <span className="text-[11px] sm:text-xs leading-none shrink-0" aria-hidden="true">
-                  🧠
-                </span>
+              <span className="inline-flex items-center gap-1 min-w-0 whitespace-nowrap">
+                <MentalIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span
                   className={`inline-flex items-center font-mono-num text-[10.5px] sm:text-xs font-extrabold leading-none tabular-nums tracking-tighter sm:tracking-normal whitespace-nowrap ${
                     m.stressTier === 'tilt'
@@ -1153,9 +1143,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   {focusTierLabel && stressTierLabel && <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>}
                   {stressTierLabel && (
                     <span className="inline-flex items-center gap-1 text-sky-300 whitespace-nowrap">
-                      <span className="text-[11px] leading-none shrink-0" aria-hidden="true">
-                        🧠
-                      </span>
+                      <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                       <span>{stressTierLabel}</span>
                     </span>
                   )}

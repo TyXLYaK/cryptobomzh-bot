@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Coin, GameState } from '../types/game';
+import { EnergyIcon } from './HudIcons';
 import {
   canBindReferralCode,
   getDailyReferralClaimsUsed,
@@ -146,8 +147,9 @@ const ReferralPanelInner: React.FC<ReferralPanelProps> = ({
           </div>
         </div>
         <div className="text-[11px] text-slate-300 flex items-center justify-between gap-2 pt-0.5 font-mono-num">
-          <span className="font-bold text-emerald-300">
-            🎁 +${REFERRAL_CONFIG.inviteeRewardCash} | +{REFERRAL_CONFIG.inviteeRewardFocus}⚡
+          <span className="font-bold text-emerald-300 inline-flex items-center gap-1">
+            <span>🎁 +${REFERRAL_CONFIG.inviteeRewardCash} | +{REFERRAL_CONFIG.inviteeRewardFocus}</span>
+            <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
           </span>
           <span className="text-slate-400 shrink-0 whitespace-nowrap">
             📆 {REFERRAL_CONFIG.maxClaimsPerUtcDay}/{isEn ? 'day' : 'д'} | ∞

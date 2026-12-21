@@ -1,7 +1,11 @@
 import { db, withTransaction } from '../db';
+import { notifyPlayerViaTelegramBot } from '../extraRoutes';
 import { depositRewardToBoostVault } from '../../src/core/boostVault';
+import { computeCopySessionState } from '../../src/core/copytrade';
 import { computeFuturesPnlAtPrice } from '../../src/core/futuresSettlement';
+import { getListingRoundOutcome, getListingRoundState } from '../../src/core/listing';
 import {
+  MIN_CLAN_TOURNAMENT_MEMBERS,
   TOURNAMENT_TIER_CONFIGS,
   computeExchangeTournamentRoiPct,
   getTournamentCycleWindow,
@@ -16,7 +20,13 @@ import {
   type TournamentSummaryDto,
   type TournamentTier,
 } from '../../src/core/tournaments';
-import type { FuturesPosition, GameState } from '../../src/types/game';
+import type {
+  ActiveCopyPos,
+  ActiveListingPos,
+  ActiveOptionPos,
+  FuturesPosition,
+  GameState,
+} from '../../src/types/game';
 import {
   getMemberRoleFromClan,
   resolveVerifiedNameStyleId,
@@ -45,13 +55,15 @@ function extractExchangeProfit(state: Record<string, unknown> | null | undefined
 }
 
 /**
- * Adds any positive unrealized profit from currently open Spot or Futures positions
- * to the registration baseline so players cannot open a profitable trade before entering,
- * register, and immediately close it for free tournament score.
+ * Adds any positive unrealized profit from currently open Spot, Futures, Option,
+ * Listing, or Copy-Trading positions to the registration baseline so players cannot
+ * open a profitable trade before entering, register, and immediately settle it for
+ * free tournament score.
  */
 function computePositiveUnrealizedExchangePnl(
   state: Record<string, unknown> | null | undefined,
-  coinsRaw: unknown
+  coinsRaw: unknown,
+  nowMs = Date.now()
 ): number {
   if (!state || typeof state !== 'object') return 0;
   const priceMap = new Map<string, number>();
@@ -67,58 +79,150 @@ function computePositiveUnrealizedExchangePnl(
       }
     }
   }
-  if (priceMap.size === 0) return 0;
 
   let total = 0;
 
-  // 1) Open futures position
-  const fp = state.futuresPos;
-  if (fp && typeof fp === 'object' && !Array.isArray(fp)) {
-    const pos = fp as Partial<FuturesPosition>;
-    const curPrice = typeof pos.coinId === 'string' ? priceMap.get(pos.coinId) : undefined;
+  if (priceMap.size > 0) {
+    // 1) Open futures position
+    const fp = state.futuresPos;
+    if (fp && typeof fp === 'object' && !Array.isArray(fp)) {
+      const pos = fp as Partial<FuturesPosition>;
+      const curPrice = typeof pos.coinId === 'string' ? priceMap.get(pos.coinId) : undefined;
+      if (
+        curPrice &&
+        Number.isFinite(Number(pos.entryPrice)) &&
+        Number(pos.entryPrice) > 0 &&
+        Number.isFinite(Number(pos.margin)) &&
+        Number(pos.margin) > 0 &&
+        Number.isFinite(Number(pos.leverage)) &&
+        Number(pos.leverage) > 0 &&
+        (pos.side === 'long' || pos.side === 'short')
+      ) {
+        const { pnl } = computeFuturesPnlAtPrice(pos as FuturesPosition, curPrice);
+        if (Number.isFinite(pnl) && pnl > 0) {
+          total += pnl;
+        }
+      }
+    }
+
+    // 2) Open spot holdings with positive unrealized gain
+    const holdings = state.holdings;
+    const avgPrices = state.avgEntryPrices;
     if (
-      curPrice &&
-      Number.isFinite(Number(pos.entryPrice)) &&
-      Number(pos.entryPrice) > 0 &&
-      Number.isFinite(Number(pos.margin)) &&
-      Number(pos.margin) > 0 &&
-      Number.isFinite(Number(pos.leverage)) &&
-      Number(pos.leverage) > 0 &&
-      (pos.side === 'long' || pos.side === 'short')
+      holdings &&
+      typeof holdings === 'object' &&
+      !Array.isArray(holdings) &&
+      avgPrices &&
+      typeof avgPrices === 'object' &&
+      !Array.isArray(avgPrices)
     ) {
-      const { pnl } = computeFuturesPnlAtPrice(pos as FuturesPosition, curPrice);
-      if (Number.isFinite(pnl) && pnl > 0) {
-        total += pnl;
+      const hRec = holdings as Record<string, unknown>;
+      const aRec = avgPrices as Record<string, unknown>;
+      for (const [coinId, rawQty] of Object.entries(hRec)) {
+        const qty = Number(rawQty);
+        const entry = Number(aRec[coinId]);
+        const curPrice = priceMap.get(coinId);
+        if (
+          Number.isFinite(qty) &&
+          qty > 0 &&
+          Number.isFinite(entry) &&
+          entry > 0 &&
+          curPrice &&
+          curPrice > entry
+        ) {
+          total += (curPrice - entry) * qty;
+        }
+      }
+    }
+
+    // 3) Open turbo option currently in-the-money
+    const ao = state.activeOption;
+    if (ao && typeof ao === 'object' && !Array.isArray(ao)) {
+      const opt = ao as Partial<ActiveOptionPos>;
+      const curPrice = typeof opt.coinId === 'string' ? priceMap.get(opt.coinId) : undefined;
+      const strike = Number(opt.strikePrice);
+      const stake = Number(opt.stake);
+      const mult = Number(opt.payoutMult);
+      if (
+        curPrice &&
+        Number.isFinite(strike) &&
+        strike > 0 &&
+        Number.isFinite(stake) &&
+        stake > 0 &&
+        Number.isFinite(mult) &&
+        mult > 1 &&
+        mult <= 5
+      ) {
+        const winning =
+          (opt.direction === 'up' && curPrice > strike) ||
+          (opt.direction === 'down' && curPrice < strike);
+        if (winning) {
+          total += stake * (mult - 1);
+        }
       }
     }
   }
 
-  // 2) Open spot holdings with positive unrealized gain
-  const holdings = state.holdings;
-  const avgPrices = state.avgEntryPrices;
-  if (
-    holdings &&
-    typeof holdings === 'object' &&
-    !Array.isArray(holdings) &&
-    avgPrices &&
-    typeof avgPrices === 'object' &&
-    !Array.isArray(avgPrices)
-  ) {
-    const hRec = holdings as Record<string, unknown>;
-    const aRec = avgPrices as Record<string, unknown>;
-    for (const [coinId, rawQty] of Object.entries(hRec)) {
-      const qty = Number(rawQty);
-      const entry = Number(aRec[coinId]);
-      const curPrice = priceMap.get(coinId);
-      if (
-        Number.isFinite(qty) &&
-        qty > 0 &&
-        Number.isFinite(entry) &&
-        entry > 0 &&
-        curPrice &&
-        curPrice > entry
-      ) {
-        total += (curPrice - entry) * qty;
+  // 4) Open Launchpad listing position (independent of spot priceMap)
+  const al = state.activeListing;
+  if (al && typeof al === 'object' && !Array.isArray(al)) {
+    const listing = al as Partial<ActiveListingPos>;
+    const roundId = Math.floor(Number(listing.roundId));
+    const invested = Number(listing.investedUsd);
+    const netStake = Number(listing.netStakeUsd);
+    if (
+      Number.isSafeInteger(roundId) &&
+      roundId > 0 &&
+      Number.isFinite(invested) &&
+      invested > 0 &&
+      Number.isFinite(netStake) &&
+      netStake > 0
+    ) {
+      const curRound = getListingRoundState(nowMs);
+      const mult =
+        curRound.roundId === roundId
+          ? curRound.currentMult
+          : curRound.roundId > roundId
+            ? getListingRoundOutcome(roundId).closeMult
+            : 1;
+      if (Number.isFinite(mult) && mult > 0) {
+        const estPnl = netStake * mult - invested;
+        if (Number.isFinite(estPnl) && estPnl > 0) {
+          total += estPnl;
+        }
+      }
+    }
+  }
+
+  // 5) Open Copy-Trading session (independent of spot priceMap)
+  const ac = state.activeCopy;
+  if (ac && typeof ac === 'object' && !Array.isArray(ac)) {
+    const copyPos = ac as Partial<ActiveCopyPos>;
+    const invested = Number(copyPos.investedUsd);
+    const netStake = Number(copyPos.netStakeUsd);
+    const startSlot = Number(copyPos.startSlotId);
+    const slPct = Number(copyPos.stopLossPct);
+    const profitShare = Number(copyPos.profitShareRate);
+    if (
+      typeof copyPos.traderId === 'string' &&
+      copyPos.traderId.length > 0 &&
+      Number.isFinite(invested) &&
+      invested > 0 &&
+      Number.isFinite(netStake) &&
+      netStake > 0 &&
+      Number.isFinite(startSlot) &&
+      Number.isFinite(slPct) &&
+      Number.isFinite(profitShare) &&
+      profitShare >= 0 &&
+      profitShare <= 1
+    ) {
+      try {
+        const computed = computeCopySessionState(copyPos as ActiveCopyPos, nowMs);
+        if (Number.isFinite(computed.pnlUsd) && computed.pnlUsd > 0) {
+          total += computed.pnlUsd;
+        }
+      } catch {
+        // Ignore malformed legacy copy session snapshots
       }
     }
   }
@@ -207,9 +311,13 @@ async function computeClanVerifiedWorth(clanTag: string): Promise<{ totalWorth: 
 
 /**
  * Ensures all 6 (scope x tier) active cycles exist and finalizes expired tournaments
- * using exchange-only realized profit ROI %.
+ * using exchange-only realized profit ROI %, notifying prize winners via Telegram/push.
  */
-export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), force = false): Promise<void> {
+export async function ensureActiveTournamentsAndFinalize(
+  nowMs = Date.now(),
+  force = false,
+  botToken = ''
+): Promise<void> {
   if (!force && nowMs - lastSyncMs < 15_000) return;
   lastSyncMs = nowMs;
 
@@ -227,6 +335,8 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
     const scope = asScope(row.scope);
     const tier = asTier(row.tier);
     const cfg = getTournamentTierConfig(scope, tier);
+
+    const pendingNotifications: Array<{ userId: number; title: string; body: string }> = [];
 
     await withTransaction(async (tx) => {
       const lockRes = await tx.query<{ status: string }>(
@@ -273,6 +383,7 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
 
         for (let i = 0; i < ranked.length; i++) {
           const item = ranked[i];
+          const rank = i + 1;
           await tx.query(
             `update tournament_entries
              set current_net_worth = $3,
@@ -280,8 +391,20 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
                  roi_pct = $5,
                  final_rank = $6
              where tournament_id = $1 and user_id = $2`,
-            [tId, item.userId, item.curWorth, item.profitDelta, item.roiPct, i + 1]
+            [tId, item.userId, item.curWorth, item.profitDelta, item.roiPct, rank]
           );
+          if (item.profitDelta > 0) {
+            const reward = getTournamentRewardForRank('solo', tier, rank);
+            const uidNum = Number(item.userId);
+            if (reward && Number.isSafeInteger(uidNum) && uidNum > 0) {
+              const cashStr = `$${Math.round(reward.cashUsd).toLocaleString('en-US')}`;
+              pendingNotifications.push({
+                userId: uidNum,
+                title: `🏆 ${cfg.titleRu} — #${rank}`,
+                body: `Турнир «${cfg.titleRu}» завершён! Вы заняли #${rank} (ROI +${item.roiPct.toFixed(2)}%). Заберите награду: ${cashStr}, +${reward.stars} ⭐, +${reward.seasonPoints} SP.`,
+              });
+            }
+          }
         }
       } else {
         const entries = await tx.query<{
@@ -301,10 +424,12 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
           profitDelta: number;
           roiPct: number;
           joinedAtMs: number;
+          notifyMemberIds: number[];
         }> = [];
         for (const e of entries.rows) {
           const baselines = parseMemberBaselines(e.member_baselines);
           const memberIds = Object.keys(baselines).map((id) => Number(id));
+          const notifyMemberIds: number[] = [];
           let profitDelta = 0;
           if (memberIds.length > 0) {
             const mRes = await tx.query<{ user_id: string; state: Record<string, unknown> | null }>(
@@ -316,6 +441,8 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
             );
             for (const m of mRes.rows) {
               const uidKey = String(m.user_id);
+              const uidNum = Number(uidKey);
+              if (Number.isSafeInteger(uidNum) && uidNum > 0) notifyMemberIds.push(uidNum);
               const base = baselines[uidKey] ?? 0;
               profitDelta = round2(profitDelta + (extractExchangeProfit(m.state) - base));
             }
@@ -335,11 +462,13 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
             profitDelta,
             roiPct,
             joinedAtMs: Date.parse(e.joined_at) || 0,
+            notifyMemberIds,
           });
         }
         ranked.sort((a, b) => b.roiPct - a.roiPct || b.profitDelta - a.profitDelta || a.joinedAtMs - b.joinedAtMs);
         for (let i = 0; i < ranked.length; i++) {
           const item = ranked[i];
+          const rank = i + 1;
           await tx.query(
             `update tournament_clan_entries
              set current_total_worth = $3,
@@ -347,13 +476,33 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
                  roi_pct = $5,
                  final_rank = $6
              where tournament_id = $1 and clan_tag = $2`,
-            [tId, item.clanTag, item.curWorth, item.profitDelta, item.roiPct, i + 1]
+            [tId, item.clanTag, item.curWorth, item.profitDelta, item.roiPct, rank]
           );
+          if (item.profitDelta > 0) {
+            const reward = getTournamentRewardForRank('clan', tier, rank);
+            if (reward) {
+              const cashStr = `$${Math.round(reward.cashUsd).toLocaleString('en-US')}`;
+              for (const uidNum of item.notifyMemberIds) {
+                pendingNotifications.push({
+                  userId: uidNum,
+                  title: `🏆 [${item.clanTag}] ${cfg.titleRu} — #${rank}`,
+                  body: `Клановый турнир «${cfg.titleRu}» завершён! Ваш клан [${item.clanTag}] занял #${rank} (ROI +${item.roiPct.toFixed(2)}%). Заберите награду: ${cashStr}, +${reward.stars} ⭐, +${reward.seasonPoints} SP.`,
+                });
+              }
+            }
+          }
         }
       }
 
       await tx.query(`update tournaments set status = 'finished' where id = $1`, [tId]);
     });
+
+    for (const n of pendingNotifications) {
+      void notifyPlayerViaTelegramBot(botToken, n.userId, n.body, {
+        category: 'tournament',
+        title: n.title,
+      }).catch(() => {});
+    }
   }
 
   // 2) Ensure current active cycle exists for every (scope, tier)
@@ -614,7 +763,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
 
   if (path === '/api/tournaments' && req.method === 'GET') {
     const nowMs = Date.now();
-    await ensureActiveTournamentsAndFinalize(nowMs);
+    await ensureActiveTournamentsAndFinalize(nowMs, false, ctx.botToken);
     const uid = authUserId(req);
 
     let playerNetWorth = 0;
@@ -622,6 +771,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
     let clanTag = '';
     let clanName = '';
     let clanTotalWorth = 0;
+    let clanMemberCount = 0;
     let clanRole = '';
     let playerClanJoinedAtMs = 0;
 
@@ -657,6 +807,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
           clanRole = getMemberRoleFromClan(String(c.founder_user_id || ''), c.member_roles, String(uid));
           const cw = await computeClanVerifiedWorth(clanTag);
           clanTotalWorth = cw.totalWorth;
+          clanMemberCount = cw.memberCount;
         }
       }
     }
@@ -786,6 +937,8 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
           ineligibleReason = 'no_clan';
         } else if (!canRegisterClan) {
           ineligibleReason = 'clan_role_required';
+        } else if (clanMemberCount < MIN_CLAN_TOURNAMENT_MEMBERS) {
+          ineligibleReason = 'clan_min_members';
         } else if (clanTotalWorth < cfg.minWorth) {
           ineligibleReason = 'worth_too_low';
         } else if (cfg.maxWorthExclusive !== null && clanTotalWorth >= cfg.maxWorthExclusive) {
@@ -910,7 +1063,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
     if (!Number.isSafeInteger(rawId) || rawId <= 0) {
       return sendJson({ ok: false, error: 'invalid_tournament_id' }, 400);
     }
-    await ensureActiveTournamentsAndFinalize(Date.now());
+    await ensureActiveTournamentsAndFinalize(Date.now(), false, ctx.botToken);
     const uid = authUserId(req);
     let viewerClanTag = '';
     if (uid) {
@@ -940,7 +1093,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
 
   if (path === '/api/tournaments/clan-active' && req.method === 'GET') {
     const nowMs = Date.now();
-    await ensureActiveTournamentsAndFinalize(nowMs);
+    await ensureActiveTournamentsAndFinalize(nowMs, false, ctx.botToken);
     const uid = authUserId(req);
     if (!uid) {
       return sendJson({
@@ -1109,7 +1262,8 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       return sendJson({ ok: false, error: 'invalid_tournament_id' }, 400);
     }
 
-    await ensureActiveTournamentsAndFinalize(Date.now());
+    const regNowMs = Date.now();
+    await ensureActiveTournamentsAndFinalize(regNowMs, false, ctx.botToken);
 
     const result = await withTransaction(async (tx) => {
       const pRes = await tx.query<{
@@ -1174,7 +1328,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         );
         const startExchangeProfit = round2(
           extractExchangeProfit(saveRes.rows[0]?.state) +
-            computePositiveUnrealizedExchangePnl(saveRes.rows[0]?.state, saveRes.rows[0]?.coins)
+            computePositiveUnrealizedExchangePnl(saveRes.rows[0]?.state, saveRes.rows[0]?.coins, regNowMs)
         );
 
         await tx.query(
@@ -1220,16 +1374,20 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         [clanTag]
       );
 
+      if (memRes.rows.length < MIN_CLAN_TOURNAMENT_MEMBERS) {
+        return { ok: false as const, status: 403, error: 'clan_min_members' };
+      }
+
       let totalWorth = 0;
       const memberBaselines: Record<string, number> = {};
       for (const m of memRes.rows) {
         totalWorth += safeWorth(m.net_worth);
         memberBaselines[String(m.user_id)] = round2(
-          extractExchangeProfit(m.state) + computePositiveUnrealizedExchangePnl(m.state, m.coins)
+          extractExchangeProfit(m.state) + computePositiveUnrealizedExchangePnl(m.state, m.coins, regNowMs)
         );
       }
       totalWorth = safeWorth(totalWorth);
-      const memberCount = Math.max(1, memRes.rows.length);
+      const memberCount = memRes.rows.length;
 
       if (totalWorth < cfg.minWorth) {
         return { ok: false as const, status: 403, error: 'worth_too_low' };
@@ -1264,7 +1422,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
     }
 
     const nowMs = Date.now();
-    await ensureActiveTournamentsAndFinalize(nowMs, true);
+    await ensureActiveTournamentsAndFinalize(nowMs, true, ctx.botToken);
 
     const out = await withTransaction(async (tx) => {
       const pRes = await tx.query<{

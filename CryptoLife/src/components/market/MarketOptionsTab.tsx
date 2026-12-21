@@ -223,7 +223,10 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
-                <span>⚡ 30s</span>
+                <span className="inline-flex items-center gap-0.5">
+                  <EnergyIcon className="w-3 h-3 shrink-0" />
+                  <span>30s</span>
+                </span>
                 <span className={dur === 30 ? 'text-amber-200 font-extrabold' : 'text-amber-400/75'}>x{p30.mult.toFixed(2)}</span>
               </button>
               <button

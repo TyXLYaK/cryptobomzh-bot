@@ -3,6 +3,7 @@ import { ArrowRightLeft, Briefcase, GraduationCap, HelpCircle, LayoutGrid, Packa
 import { I18N } from '../../data/gameData';
 import { GLOSSARY } from '../../data/glossaryData';
 import { SwipeSheet } from '../SwipeSheet';
+import { EnergyIcon, MentalIcon } from '../HudIcons';
 
 interface HelpModalProps {
   open: boolean;
@@ -29,10 +30,10 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
         {
           icon: <Package className="w-3.5 h-3.5 text-amber-300" />,
           badgeBg: 'bg-amber-500/15 border-amber-400/35',
-          title: 'Boost Vault (⚡, 🧠 & 24h Tickets)',
+          title: 'Boost Vault (Energy, Calm & 24h Tickets)',
           tone: 'text-amber-300',
-          body: '⚡/🧠 from Quests & Pass store safely instead of wasting at full bars (use cap 100⚡ / -80🧠/day). 24h VIP & boost tickets wait paused until Activate.',
-          chips: ['Tap ⚡/🧠 up top', 'Portfolio → Boosts (More tab)'],
+          body: 'Energy & calm from Quests & Pass store safely instead of wasting at full bars (use cap 100 / -80/day). 24h VIP & boost tickets wait paused until Activate.',
+          chips: ['Tap Energy / 🧠 up top', 'Portfolio → Boosts (More tab)'],
         },
         {
           icon: <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-300" />,
@@ -67,10 +68,10 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
         {
           icon: <Package className="w-3.5 h-3.5 text-amber-300" />,
           badgeBg: 'bg-amber-500/15 border-amber-400/35',
-          title: 'Склад бустов (⚡, 🧠 и билеты 24ч)',
+          title: 'Склад бустов (Энергия, 🧠 и билеты 24ч)',
           tone: 'text-amber-300',
-          body: '⚡ и 🧠 с квестов/пропуска не сгорают при полной шкале (лимит трат 100⚡ и -80🧠 в день). Суточные VIP и бусты лежат на паузе до кнопки «Включить».',
-          chips: ['Тап ⚡/🧠 сверху', 'Ещё → Портфель → Склад'],
+          body: 'Энергия и 🧠 с квестов/пропуска не сгорают при полной шкале (лимит трат 100 и -80 в день). Суточные VIP и бусты лежат на паузе до кнопки «Включить».',
+          chips: ['Тап по энергии / 🧠 сверху', 'Ещё → Портфель → Склад'],
         },
         {
           icon: <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-300" />,
@@ -95,16 +96,16 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
         },
       ];
 
-  const glossaryIcons: Record<string, string> = {
+  const glossaryIcons: Record<string, React.ReactNode> = {
     spot: '📈',
     limit_orders: '📋',
     options: '⏱️',
     listing: '🚀',
-    futures: '⚡',
+    futures: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
     copytrade: '🤝',
     leverage: '⚖️',
-    focus: '⚡',
-    stress: '🧠',
+    focus: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
+    stress: <MentalIcon className="w-3.5 h-3.5 shrink-0" />,
     boost_vault: '📦',
     bankruptcy: '💀',
     escrow: '🛡️',
@@ -198,7 +199,9 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
                   key={g.id}
                   className="border-b border-slate-800/60 last:border-b-0 pb-1.5 last:pb-0 flex items-start gap-2"
                 >
-                  <span className="text-sm leading-none mt-0.5 shrink-0">{glossaryIcons[g.id] ?? '•'}</span>
+                  <span className="text-sm leading-none mt-0.5 shrink-0 w-4 flex items-center justify-center">
+                    {glossaryIcons[g.id] ?? '•'}
+                  </span>
                   <div className="min-w-0">
                     <div className="font-bold text-slate-100">{en ? g.enTerm : g.ruTerm}</div>
                     <div className="text-slate-300 leading-relaxed">{en ? g.enBody : g.ruBody}</div>

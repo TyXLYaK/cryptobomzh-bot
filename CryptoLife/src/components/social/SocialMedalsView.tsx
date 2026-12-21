@@ -14,6 +14,7 @@ import { ACHIEVEMENTS, CAREER_TIERS, COSMETICS, I18N } from '../../data/gameData
 import type { GameState } from '../../types/game';
 import { formatUsd } from '../../utils/gameEngine';
 import { InfoNotePopover } from '../InfoNotePopover';
+import { RankPill } from '../RankBadge';
 
 export interface SocialMedalsViewProps {
   state: GameState;
@@ -77,8 +78,11 @@ export const SocialMedalsView: React.FC<SocialMedalsViewProps> = ({
                     <div className="text-xs font-bold text-white truncate">
                       {isEn ? medal.enTitle : medal.ruTitle}
                     </div>
-                    <div className="text-[11px] text-amber-200 font-mono-num">
-                      S{medal.season} | #{medal.rank}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{medal.points.toLocaleString('en-US')} pts
+                    <div className="text-[11px] text-amber-200 font-mono-num flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <span>S{medal.season}</span>
+                      <RankPill rank={medal.rank} />
+                      <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                      <span>{medal.points.toLocaleString('en-US')} pts</span>
                     </div>
                   </div>
                 </div>

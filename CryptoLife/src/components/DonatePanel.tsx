@@ -9,7 +9,9 @@ import {
   RotateCcw,
   Smile,
   Sparkles,
+  Type,
   UserCircle2,
+  Zap,
 } from 'lucide-react';
 import { MESSAGE_FRAMES } from '../data/gameData';
 import type { AvatarRarity, DonateTab, GameState } from '../types/game';
@@ -49,7 +51,7 @@ import {
 import { AvatarDisplay } from './AvatarDisplay';
 import { ChatStickerArt } from './ChatStickerArt';
 import { getDonateBoostChips } from '../utils/statChips';
-import { EnergyIcon, StarHudIcon } from './HudIcons';
+import { StarHudIcon } from './HudIcons';
 import { getClockMs, useClockMs } from '../utils/clockStore';
 import { StarsPromoBar } from './donate/StarsPromoBar';
 
@@ -254,7 +256,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
     {
       id: 'boosts',
       label: isEn ? 'Boosts' : 'Бусты',
-      icon: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
+      icon: <Zap className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'cash',
@@ -288,10 +290,14 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
     .filter((entry) => entry.remMs > 0);
 
   const renderTryOnPanel = () => (
-    <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-2.5 py-2 flex items-center justify-between gap-2.5">
+    <div
+      className={`rounded-xl bg-[#070a12] border px-2.5 py-2 flex items-center justify-between gap-2.5 transition-colors ${
+        isTryingOn ? 'border-amber-400/50' : 'border-slate-800/90'
+      }`}
+    >
       <div className="flex items-center gap-2.5 min-w-0">
         <div
-          className={`w-11 h-11 rounded-xl bg-slate-900 border overflow-hidden shrink-0 flex items-center justify-center ${shownCosmetic.ringClass}`}
+          className={`w-11 h-11 rounded-xl bg-[#0c101b] border overflow-hidden shrink-0 flex items-center justify-center ${shownCosmetic.ringClass}`}
         >
           <AvatarDisplay avatar={shownAvatar} emojiClassName="text-2xl" alt={playerName} />
         </div>
@@ -387,7 +393,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
 
       {/* One-Time Starter Pack Bundle (Featured until claimed) */}
       {starterPackSku && !state.donate.starterPackClaimed && (
-        <div className="rounded-2xl bg-gradient-to-r from-amber-950/60 via-[#0c101b] to-emerald-950/45 border border-amber-400/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="rounded-2xl bg-[linear-gradient(135deg,rgba(245,158,11,0.16)_0%,rgba(12,16,27,0.98)_58%,rgba(16,185,129,0.12)_100%)] border border-amber-400/45 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-base leading-none" aria-hidden="true">{starterPackSku.icon}</span>
@@ -404,8 +410,8 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
               <span className="text-amber-200">{isEn ? '24h VIP' : '24ч VIP'}</span>
               <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-sky-200 inline-flex items-center gap-0.5">
+                <Zap className="w-3 h-3 shrink-0" />
                 <span>{isEn ? '24h' : '24ч'}</span>
-                <EnergyIcon className="w-3 h-3 shrink-0" />
               </span>
             </div>
           </div>
@@ -428,7 +434,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
       {/* 4-Tab Underline Switcher */}
       <div
         data-tour="donate-tabs"
-        className="grid grid-cols-4 border-b border-slate-800/90 bg-[#0a0f1c]/70 rounded-t-xl"
+        className="grid grid-cols-4 border-b border-slate-800/90 bg-[#0c101b] rounded-t-xl"
       >
         {tabs.map((item) => {
           const active = tab === item.id;
@@ -452,7 +458,21 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
 
       {/* TAB 1: EXCLUSIVE AVATARS */}
       {tab === 'avatars' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
+        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
+          <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(245,158,11,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 rounded-t-2xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                <UserCircle2 className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-[13px] text-amber-200 tracking-tight truncate">
+                {isEn ? 'Exclusive Avatars' : 'Эксклюзивные аватарки'}
+              </span>
+            </div>
+            <span className="text-[11px] text-amber-300 font-mono-num font-bold shrink-0">
+              {ownedAvatarCount}/{PREMIUM_AVATARS.length}
+            </span>
+          </div>
+
           {/* Live Try-On right above Avatar items */}
           {renderTryOnPanel()}
 
@@ -495,14 +515,14 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
               return (
                 <div
                   key={sku.id}
-                  className={`rounded-xl bg-[#070a12] border p-2 flex flex-col justify-between gap-2 transition ${
+                  className={`card-hover-lift rounded-2xl bg-[#070a12] border p-2 flex flex-col justify-between gap-1.5 transition ${
                     equipped
                       ? 'border-emerald-400/60'
                       : previewing
                         ? 'border-amber-400/70'
                         : owned
                           ? 'border-slate-700'
-                          : 'border-slate-800/90'
+                          : 'border-slate-800/90 hover:border-slate-700/90'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -512,7 +532,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                         setPreviewAvatarId((cur) => (cur === avatarId ? null : avatarId))
                       }
                       aria-label={isEn ? `Preview ${def.enTitle}` : `Примерить ${def.ruTitle}`}
-                      className={`group relative w-full aspect-square rounded-lg border overflow-hidden flex items-center justify-center transition active:scale-[0.98] ${rarityBorder}`}
+                      className={`group relative w-full aspect-square rounded-xl border overflow-hidden flex items-center justify-center transition active:scale-[0.98] ${rarityBorder}`}
                     >
                       <AvatarDisplay
                         avatar={avatarId}
@@ -520,7 +540,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                         alt={isEn ? def.enTitle : def.ruTitle}
                       />
                       <span
-                        className={`absolute bottom-1 right-1 w-6 h-6 rounded-md bg-slate-950/80 border border-slate-700/80 flex items-center justify-center transition ${
+                        className={`absolute bottom-1.5 right-1.5 w-6 h-6 rounded-md bg-slate-950/85 border border-slate-700/80 flex items-center justify-center transition ${
                           previewing ? 'text-amber-300 border-amber-400/60' : 'text-slate-300 opacity-85'
                         }`}
                       >
@@ -528,11 +548,11 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                       </span>
                     </button>
 
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white leading-[1.3] min-h-[32px] line-clamp-2 flex items-start">
+                    <div className="min-w-0 text-center">
+                      <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug line-clamp-2">
                         {isEn ? def.enTitle : def.ruTitle}
                       </div>
-                      <div className="flex items-center justify-between gap-1 text-[11px] font-mono-num mt-0.5">
+                      <div className="mt-0.5 pt-1 border-t border-slate-800/70 flex items-center justify-center gap-1 text-[11px] font-mono-num">
                         <span className={`font-semibold leading-tight truncate ${rarityColor}`}>
                           {isEn ? sku.enTag : sku.ruTag}
                         </span>
@@ -548,10 +568,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                         setPreviewAvatarId(null);
                         onEquipAvatar(avatarId);
                       }}
-                      className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                      className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                         equipped
-                          ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                          : 'bg-slate-800 hover:bg-slate-700 text-white'
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                          : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
                       }`}
                     >
                       {equipped && <Check className="w-3.5 h-3.5" />}
@@ -570,7 +590,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onBuySku(sku)}
-                      className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                     >
                       {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                     </button>
@@ -619,7 +639,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span className="text-[11px] leading-none">✨</span>
+              <Type className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span>{isEn ? 'Names' : 'Ники'}</span>
             </button>
             <button
@@ -685,12 +705,12 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                 return (
                   <div
                     key={sku.id}
-                    className={`rounded-xl bg-[#070a12] border p-2.5 flex flex-col justify-between gap-2 transition ${
+                    className={`card-hover-lift rounded-2xl bg-[#070a12] border p-2 flex flex-col justify-between gap-1.5 transition ${
                       equipped
                         ? 'border-emerald-400/50'
                         : previewing
                           ? 'border-amber-400/65'
-                          : 'border-slate-800/90'
+                          : 'border-slate-800/90 hover:border-slate-700/90'
                     }`}
                   >
                     <button
@@ -703,22 +723,24 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                       }}
                       className="w-full flex flex-col items-center text-center gap-1.5 group"
                     >
-                      <div
-                        className={`w-12 h-12 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 transition group-active:scale-95 ${
-                          sku.previewRingClass || 'border-slate-700'
-                        }`}
-                      >
-                        <AvatarDisplay
-                          avatar={shownAvatar}
-                          emojiClassName="text-2xl"
-                          alt={playerName}
-                        />
+                      <div className="w-full h-16 rounded-xl bg-gradient-to-br from-amber-500/12 via-slate-900/60 to-[#070b14] border border-amber-500/20 flex items-center justify-center">
+                        <div
+                          className={`w-12 h-12 rounded-xl bg-[#0c101b] border overflow-hidden flex items-center justify-center shrink-0 transition group-active:scale-95 ${
+                            sku.previewRingClass || 'border-slate-700'
+                          }`}
+                        >
+                          <AvatarDisplay
+                            avatar={shownAvatar}
+                            emojiClassName="text-2xl"
+                            alt={playerName}
+                          />
+                        </div>
                       </div>
                       <div className="w-full min-w-0">
-                        <div className="text-xs font-bold text-white leading-[1.3] min-h-[32px] line-clamp-2 flex items-center justify-center">
+                        <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug line-clamp-2">
                           {isEn ? sku.enTitle : sku.ruTitle}
                         </div>
-                        <div className="flex items-center justify-center text-[11px] font-mono-num mt-0.5">
+                        <div className="mt-0.5 pt-1 border-t border-slate-800/70 flex items-center justify-center text-[11px] font-mono-num">
                           <span className={sku.previewAccentClass || 'text-slate-400'}>
                             {isEn ? sku.enTag : sku.ruTag}
                           </span>
@@ -734,10 +756,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                           setPreviewCosmeticId(null);
                           onEquipCosmetic(sku.cosmeticId!);
                         }}
-                        className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                        className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                           equipped
-                            ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                            : 'bg-slate-800 hover:bg-slate-700 text-white'
+                            ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                            : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
                         }`}
                       >
                         {equipped && <Check className="w-3.5 h-3.5" />}
@@ -756,7 +778,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => onBuySku(sku)}
-                        className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                        className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                       >
                         {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                       </button>
@@ -831,12 +853,12 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                   return (
                     <div
                       key={sku.id}
-                      className={`h-full rounded-xl bg-[#070a12] border p-2.5 flex flex-col justify-between gap-2 transition ${
+                      className={`card-hover-lift h-full rounded-2xl bg-[#070a12] border p-2 flex flex-col justify-between gap-1.5 transition ${
                         equipped
                           ? 'border-emerald-400/50'
                           : previewing
                             ? 'border-amber-400/65'
-                            : 'border-slate-800/90'
+                            : 'border-slate-800/90 hover:border-slate-700/90'
                       }`}
                     >
                       <button
@@ -877,10 +899,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                             setPreviewMessageFrameId(null);
                             onEquipMessageFrame(frameId);
                           }}
-                          className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                          className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                             equipped
-                              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                              : 'bg-slate-800 hover:bg-slate-700 text-white'
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
                           }`}
                         >
                           {equipped && <Check className="w-3.5 h-3.5" />}
@@ -899,7 +921,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={() => onBuySku(sku)}
-                          className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                          className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                         >
                           {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                         </button>
@@ -943,12 +965,12 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                   return (
                     <div
                       key={sku.id}
-                      className={`rounded-xl bg-[#070a12] border p-2.5 flex flex-col justify-between gap-2 transition ${
+                      className={`card-hover-lift rounded-2xl bg-[#070a12] border p-2 flex flex-col justify-between gap-1.5 transition ${
                         equipped
                           ? 'border-emerald-400/50'
                           : previewing
                             ? 'border-fuchsia-400/65'
-                            : 'border-slate-800/90'
+                            : 'border-slate-800/90 hover:border-slate-700/90'
                       }`}
                     >
                       <button
@@ -982,10 +1004,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                             setPreviewNameStyleId(null);
                             onEquipNameStyle?.(styleId);
                           }}
-                          className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                          className={`w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                             equipped
-                              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                              : 'bg-slate-800 hover:bg-slate-700 text-white'
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
                           }`}
                         >
                           {equipped && <Check className="w-3.5 h-3.5" />}
@@ -1004,7 +1026,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={() => onBuySku(sku)}
-                          className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                          className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                         >
                           {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                         </button>
@@ -1133,86 +1155,119 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
             </div>
           )}
 
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {boostSkus.map((sku) => {
-              const remMs = sku.boostId
-                ? getBoostRemainingMs(state.donate, sku.boostId, nowMs)
-                : 0;
-              const active = remMs > 0;
-              const busy = busySkuId === sku.id;
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
+            <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(245,158,11,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 rounded-t-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                  <Zap className="w-3.5 h-3.5" />
+                </span>
+                <span className="font-bold text-[13px] text-amber-200 tracking-tight truncate">
+                  {isEn ? 'Temporary Boosts' : 'Временные бусты'}
+                </span>
+              </div>
+              <span className="text-[11px] text-amber-300 font-mono-num font-bold shrink-0">
+                {activeBoostEntries.length}/{boostSkus.length}
+              </span>
+            </div>
 
-              return (
-                <div
-                  key={sku.id}
-                  className={`rounded-xl bg-[#070a12] border p-3 flex flex-col justify-between gap-2.5 ${
-                    active ? 'border-emerald-500/45' : 'border-slate-800/90'
-                  }`}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2 min-h-[34px]">
-                      <span className="text-xs font-bold text-white leading-snug">
-                        {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
-                      </span>
-                      <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
-                        {isEn ? sku.enTag : sku.ruTag}
-                      </span>
-                    </div>
+            <div className="grid grid-cols-2 gap-2">
+              {boostSkus.map((sku) => {
+                const remMs = sku.boostId
+                  ? getBoostRemainingMs(state.donate, sku.boostId, nowMs)
+                  : 0;
+                const active = remMs > 0;
+                const busy = busySkuId === sku.id;
 
-                    <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
-                      {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip, idx) => (
-                        <React.Fragment key={chip.text}>
-                          {idx > 0 && <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>}
-                          <span
-                            className={`whitespace-nowrap ${
-                              chip.tone === 'emerald'
-                                ? 'text-emerald-300'
-                                : chip.tone === 'amber'
-                                  ? 'text-amber-300'
-                                  : chip.tone === 'sky'
-                                    ? 'text-sky-300'
-                                    : chip.tone === 'indigo'
-                                      ? 'text-indigo-300'
-                                      : 'text-slate-300'
-                            }`}
-                          >
-                            {chip.text}
-                          </span>
-                        </React.Fragment>
-                      ))}
-                    </div>
-
-                    {active && (
-                      <div className="text-[10px] font-mono-num text-emerald-300 font-semibold text-center">
-                        {isEn ? 'Left:' : 'Осталось:'} {formatDurationHhMmSs(remMs, state.lang)}
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onBuySku(sku)}
-                    className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                return (
+                  <div
+                    key={sku.id}
+                    className={`card-hover-lift rounded-2xl bg-[#070a12] border p-2 flex flex-col justify-between gap-1.5 ${
+                      active ? 'border-emerald-500/45' : 'border-slate-800/90 hover:border-slate-700/90'
+                    }`}
                   >
-                    {busy
-                      ? isEn
-                        ? 'Processing...'
-                        : 'Покупка...'
-                      : formatBuyButtonLabel(sku, active)}
-                  </button>
-                </div>
-              );
-            })}
+                    <div className="space-y-1.5">
+                      <div
+                        className={`relative h-14 rounded-xl overflow-hidden border flex items-center justify-center ${
+                          active
+                            ? 'bg-gradient-to-br from-emerald-500/14 via-emerald-950/25 to-[#070b14] border-emerald-400/30'
+                            : 'bg-gradient-to-br from-amber-500/12 via-amber-950/24 to-[#070b14] border-amber-500/20'
+                        }`}
+                      >
+                        <span className="text-3xl leading-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]" aria-hidden="true">
+                          {sku.icon}
+                        </span>
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-slate-950/80 border border-slate-700/80 text-[10px] font-mono-num font-bold text-amber-200">
+                          {isEn ? sku.enTag : sku.ruTag}
+                        </span>
+                      </div>
+
+                      <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug line-clamp-2">
+                        {isEn ? sku.enTitle : sku.ruTitle}
+                      </div>
+
+                      <div className="pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-mono-num font-bold">
+                        {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip, idx) => (
+                          <React.Fragment key={chip.text}>
+                            {idx > 0 && <span className="text-slate-600 font-semibold select-none" aria-hidden="true">|</span>}
+                            <span
+                              className={`whitespace-nowrap ${
+                                chip.tone === 'emerald'
+                                  ? 'text-emerald-300'
+                                  : chip.tone === 'amber'
+                                    ? 'text-amber-300'
+                                    : chip.tone === 'sky'
+                                      ? 'text-sky-300'
+                                      : chip.tone === 'indigo'
+                                        ? 'text-indigo-300'
+                                        : 'text-slate-300'
+                              }`}
+                            >
+                              {chip.text}
+                            </span>
+                          </React.Fragment>
+                        ))}
+                      </div>
+
+                      {active && (
+                        <div className="text-[10px] font-mono-num text-emerald-300 font-semibold text-center">
+                          {isEn ? 'Left:' : 'Осталось:'} {formatDurationHhMmSs(remMs, state.lang)}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onBuySku(sku)}
+                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {busy
+                        ? isEn
+                          ? 'Processing...'
+                          : 'Покупка...'
+                        : formatBuyButtonLabel(sku, active)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
 
       {/* TAB 4: CASH PACKS */}
       {tab === 'cash' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-white">{isEn ? 'Cash Packs' : 'Наборы кэша'}</span>
-            <span className="font-mono-num text-slate-400 whitespace-nowrap">
+        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
+          <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(16,185,129,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 rounded-t-2xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <Banknote className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-[13px] text-emerald-200 tracking-tight truncate">
+                {isEn ? 'Cash Packs' : 'Наборы кэша'}
+              </span>
+            </div>
+            <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
               {isEn ? 'Today:' : 'Сегодня:'}{' '}
               <strong className={dailyCashLeft > 0 ? 'text-emerald-300' : 'text-rose-400'}>
                 {dailyCashUsed}/{DONATE_CONFIG.maxCashPacksPerUtcDay}
@@ -1228,21 +1283,28 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
               return (
                 <div
                   key={sku.id}
-                  className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 flex flex-col justify-between gap-2"
+                  className="card-hover-lift rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 p-2 flex flex-col justify-between gap-1.5"
                 >
-                  <div className="space-y-1 text-center">
-                    <div className="text-xs font-bold text-white leading-[1.3] min-h-[32px] line-clamp-2 flex items-center justify-center">
-                      {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
-                    </div>
-                    <div className="flex items-baseline justify-center gap-1.5 font-mono-num">
-                      <span className="text-base font-extrabold text-emerald-400">
-                        +{formatUsd(sku.cashAmount ?? 0, 0)}
+                  <div className="space-y-1.5">
+                    <div className="relative h-14 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500/12 via-emerald-950/28 to-[#070b14] border border-emerald-500/20 flex items-center justify-center">
+                      <span className="text-3xl leading-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]" aria-hidden="true">
+                        {sku.icon}
                       </span>
                       {sku.bonusPct && (
-                        <span className="text-[10px] font-bold text-amber-300">
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono-num font-black text-amber-200">
                           +{sku.bonusPct}%
                         </span>
                       )}
+                    </div>
+
+                    <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug line-clamp-2">
+                      {isEn ? sku.enTitle : sku.ruTitle}
+                    </div>
+
+                    <div className="pt-1 border-t border-slate-800/70 flex items-center justify-center font-mono-num">
+                      <span className="text-sm sm:text-base font-black text-emerald-400">
+                        +{formatUsd(sku.cashAmount ?? 0, 0)}
+                      </span>
                     </div>
                   </div>
 
@@ -1250,7 +1312,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                     type="button"
                     disabled={busy || capReached}
                     onClick={() => onBuySku(sku)}
-                    className="w-full min-h-[38px] rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 active:scale-[0.99] border border-emerald-400/45 text-emerald-100 text-xs font-extrabold font-mono-num transition disabled:opacity-45 whitespace-nowrap"
+                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 active:scale-[0.97] border border-emerald-400/45 text-emerald-100 text-xs font-black font-mono-num transition disabled:opacity-45 whitespace-nowrap"
                   >
                     {capReached
                       ? isEn

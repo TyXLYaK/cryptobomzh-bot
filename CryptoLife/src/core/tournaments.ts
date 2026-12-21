@@ -6,6 +6,7 @@ export type TournamentStatus = 'open' | 'active' | 'finished';
 
 export const TOURNAMENT_SCOPES: readonly TournamentScope[] = ['solo', 'clan'] as const;
 export const TOURNAMENT_TIERS: readonly TournamentTier[] = ['rookie', 'mid', 'whale'] as const;
+export const MIN_CLAN_TOURNAMENT_MEMBERS = 2;
 
 export interface TournamentRewardTierDef {
   minRank: number;
@@ -372,7 +373,14 @@ export interface TournamentSummaryDto {
   status: TournamentStatus;
   rewards: readonly TournamentRewardTierDef[];
   eligible: boolean;
-  ineligibleReason: '' | 'worth_too_low' | 'worth_too_high' | 'no_clan' | 'clan_role_required' | 'unverified';
+  ineligibleReason:
+    | ''
+    | 'worth_too_low'
+    | 'worth_too_high'
+    | 'no_clan'
+    | 'clan_role_required'
+    | 'clan_min_members'
+    | 'unverified';
   registered: boolean;
   myRank: number | null;
   myRoiPct: number | null;

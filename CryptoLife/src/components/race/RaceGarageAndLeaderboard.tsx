@@ -17,6 +17,7 @@ import type { Lang } from '../../types/game';
 import { tr } from '../../utils/i18n';
 import type { SoundKind } from '../../utils/soundFx';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { RankBadge } from '../RankBadge';
 import { VehicleCardIcon } from '../VehicleArt';
 
 interface RaceGarageTabProps {
@@ -255,9 +256,7 @@ export const RaceLeaderboardTab: React.FC<RaceLeaderboardTabProps> = ({
                 className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 text-center text-xs font-extrabold font-mono-num text-amber-300 shrink-0">
-                    #{row.rank}
-                  </span>
+                  <RankBadge rank={row.rank} size="sm" />
                   <AvatarDisplay avatar={row.avatar} sizeClass="w-8 h-8 rounded-full shrink-0" emojiClassName="text-base" />
                   <div className="min-w-0">
                     <div className="text-xs font-extrabold text-white truncate">
@@ -276,7 +275,7 @@ export const RaceLeaderboardTab: React.FC<RaceLeaderboardTabProps> = ({
                     {tr(lang, `${row.mmr} очков`, `${row.mmr} MMR`)}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    🏆{row.wins} | 🥇🥉{row.podiums}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{row.winRatePct}%
+                    🏆{row.wins}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{tr(lang, `Под. ${row.podiums}`, `Pod ${row.podiums}`)}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{row.winRatePct}%
                   </div>
                 </div>
               </div>

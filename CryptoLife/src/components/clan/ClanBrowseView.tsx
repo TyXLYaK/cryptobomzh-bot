@@ -97,11 +97,11 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
       {!inClan && (
         <form
           onSubmit={handleCreateSubmit}
-          className="rounded-2xl bg-[#0c101b] border border-amber-500/30 overflow-hidden"
+          className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden"
         >
-          <div className="px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between gap-2">
-            <div className="text-[13px] font-bold text-amber-200 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
+          <div className="px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(245,158,11,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 flex items-center justify-between gap-2">
+            <div className="text-[13px] font-bold text-amber-100 flex items-center gap-2">
+              <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
                 <Crown className="w-3.5 h-3.5" />
               </span>
               <span>{tr(state.lang, 'Создать клан ($50)', 'Found a Clan ($50)')}</span>
@@ -208,9 +208,9 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
 
       {/* Player Clans Directory */}
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 flex items-center justify-between gap-2">
-          <div className="text-[13px] font-bold text-emerald-200 flex items-center gap-2">
-            <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+        <div className="px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(16,185,129,0.1)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 flex items-center justify-between gap-2">
+          <div className="text-[13px] font-bold text-white flex items-center gap-2">
+            <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
               <Users className="w-3.5 h-3.5" />
             </span>
             <span>{tr(state.lang, 'Кланы игроков', 'Player Clans')}</span>
@@ -269,13 +269,16 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
                     isJoined ? 'bg-emerald-500/[0.06]' : ''
                   }`}
                 >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-base shrink-0">{syn.icon}</span>
-                      <span className="text-xs font-bold text-white truncate">
-                        [{syn.tag}] {syn.name}
-                      </span>
-                    </div>
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span className="w-9 h-9 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-center text-lg shrink-0 select-none">
+                      {syn.icon}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-xs font-bold text-white truncate">
+                          [{syn.tag}] {syn.name}
+                        </span>
+                      </div>
                     <div className="text-[11px] font-mono-num text-slate-400 flex flex-wrap items-center gap-x-1.5">
                       <span className="text-slate-200 font-semibold">Lv.{clanLevel}</span>
                       <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
@@ -300,6 +303,7 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
                     {syn.motto && (
                       <p className="text-[11px] text-slate-400 leading-snug line-clamp-1">{syn.motto}</p>
                     )}
+                    </div>
                   </div>
 
                   <button

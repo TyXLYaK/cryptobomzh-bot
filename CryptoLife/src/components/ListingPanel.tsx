@@ -17,6 +17,7 @@ import {
   getStatusModifiers,
 } from '../utils/gameEngine';
 import { useClockMs } from '../utils/clockStore';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 interface ListingPanelProps {
   state: GameState;
@@ -309,8 +310,9 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
               <div className="text-[11px] text-slate-400 truncate">
                 {isEn ? 'Calm cost' : 'Расход спокойствия'}
               </div>
-              <div className="text-sm font-bold text-sky-300 mt-0.5 whitespace-nowrap">
-                🧠 -{effStress}
+              <div className="text-sm font-bold text-sky-300 mt-0.5 whitespace-nowrap inline-flex items-center gap-1">
+                <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>-{effStress}</span>
               </div>
             </div>
           </div>
@@ -483,14 +485,25 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                 className="w-full min-h-[46px] px-4 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-45"
               >
                 <Rocket className="w-4 h-4 shrink-0" />
-                <span>
-                  {canAffordMin
-                    ? isEn
-                      ? `Subscribe ${formatUsd(effectiveStake)} | ⚡ -${focusCost}`
-                      : `Войти в листинг | ${formatUsd(effectiveStake)} | ⚡ -${focusCost}`
-                    : isEn
-                      ? `Need at least $${BALANCE.listing.minStake}`
-                      : `Нужно минимум $${BALANCE.listing.minStake}`}
+                <span className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+                  {canAffordMin ? (
+                    <>
+                      <span>
+                        {isEn
+                          ? `Subscribe ${formatUsd(effectiveStake)}`
+                          : `Войти в листинг | ${formatUsd(effectiveStake)}`}
+                      </span>
+                      <span className="opacity-60">|</span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>-{focusCost}</span>
+                      </span>
+                    </>
+                  ) : isEn ? (
+                    `Need at least $${BALANCE.listing.minStake}`
+                  ) : (
+                    `Нужно минимум $${BALANCE.listing.minStake}`
+                  )}
                 </span>
               </button>
             </div>

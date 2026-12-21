@@ -113,7 +113,7 @@ export const SocialSeasonView: React.FC<SocialSeasonViewProps> = ({
             </div>
             <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all"
+                className="h-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-[width]"
                 style={{ width: `${league.progressPct}%` }}
               />
             </div>
@@ -209,7 +209,7 @@ export const SocialSeasonView: React.FC<SocialSeasonViewProps> = ({
 
             <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all"
+                className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-[width]"
                 style={{ width: `${overallPct}%` }}
               />
             </div>
@@ -219,9 +219,9 @@ export const SocialSeasonView: React.FC<SocialSeasonViewProps> = ({
 
       {/* 2. Clean Top-10 Rewards Card */}
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
+        <div className="px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(99,102,241,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[13px] font-bold text-indigo-200">
-            <span className="w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
               <Gift className="w-3.5 h-3.5" />
             </span>
             <span>{isEn ? 'Top-10 Rewards' : 'Призы Топ-10'}</span>

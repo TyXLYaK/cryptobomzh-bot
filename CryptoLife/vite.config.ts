@@ -18,8 +18,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcImages = path.resolve(__dirname, 'src/assets/images');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcImages = path.resolve(import.meta.dirname, 'src/assets/images');
           const distImages = path.resolve(distDir, 'src/assets/images');
           if (fs.existsSync(distDir) && fs.existsSync(srcImages)) {
             fs.mkdirSync(distImages, {recursive: true});
@@ -77,7 +77,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {

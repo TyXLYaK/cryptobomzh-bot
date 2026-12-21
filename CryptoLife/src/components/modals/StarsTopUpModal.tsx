@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FileText, PlayCircle, RefreshCw, Sparkles, Star, X } from 'lucide-react';
+import { EnergyIcon } from '../HudIcons';
 import { DONATE_CATALOG, type DonateSkuDef } from '../../core/donate';
 import { AD_REWARD_CONFIG, getSkuRubPrice, getSkuTgStarsPrice } from '../../core/promosAndAds';
 import type { PendingRubPayment } from '../../hooks/useBillingActions';
@@ -273,8 +274,10 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
               <div className="text-[11px] font-bold text-white truncate">
                 {isEn ? 'Free Stars for video' : 'Бесплатные ⭐ за видео'}
               </div>
-              <div className="text-[10px] font-mono-num text-slate-400">
-                +{AD_REWARD_CONFIG.rewardStars} ⭐ | +{AD_REWARD_CONFIG.rewardFocus} ⚡ ({dailyAdsUsed}/{dailyAdsLimit})
+              <div className="text-[10px] font-mono-num text-slate-400 inline-flex items-center gap-1 flex-wrap">
+                <span>+{AD_REWARD_CONFIG.rewardStars} ⭐ | +{AD_REWARD_CONFIG.rewardFocus}</span>
+                <EnergyIcon className="w-3 h-3 shrink-0" />
+                <span>({dailyAdsUsed}/{dailyAdsLimit})</span>
               </div>
             </div>
 

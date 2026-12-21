@@ -174,12 +174,30 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
         {/* Quick Recovery Bridge when energy or calm blocks/hurts shifts */}
         {jobsUnlocked && !activeJob && !tourSandboxActive && (state.focus < 15 || state.stress >= 85) && (onOpenConsumablesShop || onSleep) && (
           <div className="rounded-xl bg-amber-950/30 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-semibold text-amber-200 truncate">
-              {state.focus < 15 && state.stress >= 85
-                ? tr(state.lang, '⚡ Мало энергии | 🧠 Стресс', '⚡ Low energy | 🧠 High stress')
-                : state.focus < 15
-                  ? tr(state.lang, '⚡ Не хватает энергии на смену', '⚡ Low energy for a shift')
-                  : tr(state.lang, '🧠 Высокий стресс перед сменой', '🧠 High stress before a shift')}
+            <span className="font-semibold text-amber-200 inline-flex items-center gap-1 min-w-0 truncate">
+              {state.focus < 15 && state.stress >= 85 ? (
+                <>
+                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{tr(state.lang, 'Мало энергии', 'Low energy')}</span>
+                  <span className="text-amber-300/60">|</span>
+                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{tr(state.lang, 'Стресс', 'Stress')}</span>
+                </>
+              ) : state.focus < 15 ? (
+                <>
+                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {tr(state.lang, 'Не хватает энергии на смену', 'Low energy for a shift')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {tr(state.lang, 'Высокий стресс перед сменой', 'High stress before a shift')}
+                  </span>
+                </>
+              )}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               {onSleep && !state.sleptToday && state.sleepSecLeft <= 0 && (

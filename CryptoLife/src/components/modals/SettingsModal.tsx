@@ -627,10 +627,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       {/* Main Compact Settings Hub */}
       <SwipeSheet
         onClose={activePanel ? closePanel : onClose}
-        className="w-full sm:max-w-[376px] max-h-[86dvh] rounded-t-3xl sm:rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden relative"
+        className="w-full sm:max-w-[376px] max-h-[86dvh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-800/90 shadow-2xl flex flex-col overflow-hidden relative"
       >
         {/* Compact Header */}
-        <div className="px-3.5 py-2.5 bg-[#080b14] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-2.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Settings className="w-4 h-4 text-amber-300 shrink-0" />
             <h2 className="font-extrabold text-sm text-white truncate">{t.settingsTitle}</h2>
@@ -647,7 +647,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="p-3 space-y-2 overflow-y-auto custom-scroll">
           {/* Compact Identity Strip */}
-          <div className="rounded-xl bg-[#080b14] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-extrabold text-white truncate">
@@ -683,7 +683,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => openPanel('audio')}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/30 flex items-center justify-center shrink-0">
@@ -705,7 +705,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => openPanel('region')}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-sky-500/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-sky-500/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-sky-500/12 border border-sky-500/30 flex items-center justify-center shrink-0 relative">
@@ -729,7 +729,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => openPanel('account')}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-amber-500/12 border border-amber-500/30 flex items-center justify-center shrink-0">
@@ -750,7 +750,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => openPanel('app')}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-indigo-400/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-indigo-400/40 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-indigo-500/12 border border-indigo-400/30 flex items-center justify-center shrink-0">
@@ -789,11 +789,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       {activePanel && (
         <div
           onClick={(e) => e.target === e.currentTarget && closePanel()}
-          className="fixed inset-0 z-[130] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3"
+          className="fixed inset-0 z-[130] bg-black/65 flex items-center justify-center p-3"
         >
-          <div className="w-full max-w-[356px] max-h-[82dvh] rounded-2xl bg-[#101626] border border-slate-600/80 shadow-[0_24px_70px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden animate-in">
+          <div className="w-full max-w-[356px] max-h-[82dvh] rounded-2xl bg-[#0c101b] border border-slate-800/90 shadow-[0_24px_70px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden animate-in">
             {/* Mini-panel Header */}
-            <div className="px-3 py-2.5 bg-[#080b14] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3 py-2.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
@@ -823,7 +823,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {activePanel === 'audio' && (
                 <>
                   {/* SFX Toggle + Volume Slider */}
-                  <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-2">
+                  <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2 text-xs font-bold text-slate-100">
                         {state.soundEnabled ? (
@@ -868,7 +868,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {/* Music Toggle + Volume Slider */}
                   {onToggleMusic && (
-                    <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-2">
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-2 text-xs font-bold text-slate-100">
                           <Music
@@ -918,7 +918,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className={`px-2.5 py-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 ${
                           state.hapticsEnabled !== false
                             ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-200'
-                            : 'bg-[#080b14] border-slate-800 text-slate-400'
+                            : 'bg-[#070a12] border-slate-800 text-slate-400'
                         }`}
                       >
                         <Smartphone className="w-4 h-4" />
@@ -934,7 +934,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       } ${
                         reduceMotion
                           ? 'bg-amber-500/12 border-amber-400/45 text-amber-200'
-                          : 'bg-[#080b14] border-slate-800 text-slate-300'
+                          : 'bg-[#070a12] border-slate-800 text-slate-300'
                       }`}
                     >
                       <Sparkles className="w-4 h-4" />
@@ -989,7 +989,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenHelp}
-                    className="w-full h-10 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-slate-600 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-slate-600 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <HelpCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -1002,7 +1002,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={onReplayTutorial}
-                      className="w-full h-10 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+                      className="w-full h-10 px-3 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <GraduationCap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1018,7 +1018,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={onOpenPrivacy}
-                      className="w-full h-10 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-emerald-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+                      className="w-full h-10 px-3 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-emerald-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1033,7 +1033,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void openExternalUrl('https://cryptohobo.ru/offer.html')}
-                    className="w-full h-10 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-sky-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-sky-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -1048,7 +1048,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={onRateApp}
-                      className="w-full h-10 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+                      className="w-full h-10 px-3 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1080,7 +1080,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
 
                   {pwa.isIOS && (
-                    <div className="rounded-xl bg-[#080b14] border border-slate-800 p-2.5 space-y-1">
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 space-y-1">
                       <button
                         type="button"
                         onClick={() => setShowIosInstallHint((v) => !v)}

@@ -4,6 +4,7 @@ import type { ClanActiveTournamentResponseDto, TournamentTier } from '../../core
 import type { GameState } from '../../types/game';
 import { fetchClanActiveTournament } from '../../utils/api/tournamentsApi';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { RankBadge, RankPill } from '../RankBadge';
 
 interface ClanWarViewProps {
   state: GameState;
@@ -232,9 +233,9 @@ export const ClanWarView: React.FC<ClanWarViewProps> = ({
               <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
                 {en ? 'Rank' : 'Место'}
               </div>
-              <div className="text-sm font-mono-num font-black text-white mt-0.5">
-                {tour.rank ? `#${tour.rank}` : '—'}
-                <span className="text-[10.5px] font-bold text-slate-500">/{tour.filledCount}</span>
+              <div className="mt-1 flex items-center justify-center gap-1">
+                {tour.rank ? <RankPill rank={tour.rank} /> : <span className="text-sm font-mono-num font-black text-white">—</span>}
+                <span className="text-[10.5px] font-mono-num font-bold text-slate-500">/{tour.filledCount}</span>
               </div>
             </div>
             <div className="rounded-xl bg-black/35 border border-white/10 px-2.5 py-2 text-center">
@@ -268,8 +269,9 @@ export const ClanWarView: React.FC<ClanWarViewProps> = ({
                 {fmtSignedUsd(tour.exchangeProfit)}
               </strong>
               {topPrize ? (
-                <span className="ml-2 text-slate-400">
-                  · #1: <span className="text-amber-300 font-bold">+{topPrize.stars} ⭐</span>
+                <span className="ml-2 inline-flex items-center gap-1 text-slate-400 align-middle">
+                  <RankPill rank={1} />
+                  <span className="text-amber-300 font-bold">+{topPrize.stars} ⭐</span>
                 </span>
               ) : null}
             </div>
@@ -311,7 +313,6 @@ export const ClanWarView: React.FC<ClanWarViewProps> = ({
               const rank = idx + 1;
               const isPos = m.exchangeProfit > 0;
               const isNeg = m.exchangeProfit < 0;
-              const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : null;
               const barPct = m.sharePct > 0 ? Math.min(100, Math.max(4, m.sharePct)) : 0;
 
               return (
@@ -334,9 +335,7 @@ export const ClanWarView: React.FC<ClanWarViewProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 text-center font-mono-num font-bold text-xs text-slate-400 shrink-0">
-                        {medal || `#${rank}`}
-                      </span>
+                      <RankBadge rank={rank} size="sm" />
                       <span className="relative shrink-0">
                         <span className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center">
                           <AvatarDisplay
@@ -386,7 +385,7 @@ export const ClanWarView: React.FC<ClanWarViewProps> = ({
                   {m.inBaseline && barPct > 0 && (
                     <div className="mt-1.5 ml-[66px] h-1 rounded-full bg-slate-800/90 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all"
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-[width]"
                         style={{ width: `${barPct}%` }}
                       />
                     </div>

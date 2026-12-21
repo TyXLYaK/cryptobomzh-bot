@@ -1917,11 +1917,26 @@ export default function App() {
       if (document.visibilityState === 'hidden') return;
       const res = await fetchTournaments();
       if (!alive || !res) return;
-      setTournamentBadge({
-        claimableCount: Math.max(0, Math.floor(Number(res.claimableCount) || 0)),
-        wins: Math.max(0, Math.floor(Number(res.playerTournamentWins) || 0)),
-        podiums: Math.max(0, Math.floor(Number(res.playerTournamentPodiums) || 0)),
-      });
+      const claimable = Math.max(0, Math.floor(Number(res.claimableCount) || 0));
+      const wins = Math.max(0, Math.floor(Number(res.playerTournamentWins) || 0));
+      const podiums = Math.max(0, Math.floor(Number(res.playerTournamentPodiums) || 0));
+      const hasJoined =
+        res.tournaments.some((t) => t.registered) ||
+        res.finished.some((t) => t.registered) ||
+        wins > 0 ||
+        podiums > 0;
+      try {
+        window.localStorage.setItem('ch_claimable_tournaments', String(claimable));
+        if (hasJoined) window.localStorage.setItem('ch_joined_tournament', '1');
+      } catch {
+        // ignore storage errors
+      }
+      setTournamentBadge({ claimableCount: claimable, wins, podiums });
+      window.dispatchEvent(
+        new CustomEvent('tournaments-updated', {
+          detail: { claimableCount: claimable, tournamentWins: wins, tournamentPodiums: podiums },
+        })
+      );
     };
     void syncBadge();
     const timer = window.setInterval(() => void syncBadge(), 90_000);

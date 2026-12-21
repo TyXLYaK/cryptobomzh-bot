@@ -12,6 +12,8 @@ import {
 import type { Coin, CopyTraderProfile, GameState } from '../types/game';
 import type { LeaderRow } from '../utils/api/transport';
 import { useClockMs } from '../utils/clockStore';
+import { EnergyIcon, MentalIcon } from './HudIcons';
+import { RankBadge, RankPill } from './RankBadge';
 import { BALANCE } from '../core/balance';
 import {
   buildCopyTraderFromLeaderRow,
@@ -420,9 +422,7 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xs font-mono-num font-extrabold text-amber-300 w-5 shrink-0">
-                            #{trader.rank}
-                          </span>
+                          <RankBadge rank={trader.rank} size="sm" />
                           <span className="relative w-8 h-8 shrink-0">
                             <span
                               className={`w-8 h-8 rounded-lg bg-slate-900 border overflow-hidden flex items-center justify-center ${cos.ringClass}`}
@@ -468,8 +468,9 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                           {isEn ? 'share' : 'доля'}
                         </span>
                         <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
-                        <span className="text-sky-300 font-bold whitespace-nowrap">
-                          🧠 -{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}
+                        <span className="text-sky-300 font-bold whitespace-nowrap inline-flex items-center gap-0.5">
+                          <MentalIcon className="w-3 h-3 shrink-0" />
+                          <span>-{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}</span>
                         </span>
                       </div>
 
@@ -498,10 +499,9 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
             <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
+                  <RankPill rank={selectedTrader.rank} />
                   <span className="font-bold text-white truncate">
-                    {isEn
-                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick}`
-                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick}`}
+                    {isEn ? `Copy ${selectedTrader.nick}` : `Копировать ${selectedTrader.nick}`}
                   </span>
                   {onInspectPlayer && /^\d+$/.test(selectedTrader.id) && (
                     <button
@@ -676,14 +676,25 @@ const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
                 className="w-full min-h-[46px] px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-45"
               >
                 <Users className="w-4 h-4 shrink-0" />
-                <span>
-                  {canAffordMin
-                    ? isEn
-                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} | ${formatUsd(effectiveStake)} | ⚡ -${copyFocusCost}`
-                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} | ${formatUsd(effectiveStake)} | ⚡ -${copyFocusCost}`
-                    : isEn
-                      ? `Need at least $${BALANCE.copy.minStake}`
-                      : `Нужно минимум $${BALANCE.copy.minStake}`}
+                <span className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+                  {canAffordMin ? (
+                    <>
+                      <span>
+                        {isEn
+                          ? `Copy ${selectedTrader.nick} | ${formatUsd(effectiveStake)}`
+                          : `Копировать ${selectedTrader.nick} | ${formatUsd(effectiveStake)}`}
+                      </span>
+                      <span className="opacity-60">|</span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>-{copyFocusCost}</span>
+                      </span>
+                    </>
+                  ) : isEn ? (
+                    `Need at least $${BALANCE.copy.minStake}`
+                  ) : (
+                    `Нужно минимум $${BALANCE.copy.minStake}`
+                  )}
                 </span>
               </button>
             </div>

@@ -225,12 +225,12 @@ export const SupportModal: React.FC<SupportModalProps> = ({
     >
       <SwipeSheet
         onClose={onClose}
-        className="w-full sm:max-w-xl max-h-[92vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl"
+        className="w-full sm:max-w-xl max-h-[92vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-800/90 flex flex-col overflow-hidden shadow-2xl"
       >
         {/* Header */}
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-xl bg-[#070a12] border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
               <LifeBuoy className="w-4 h-4" />
             </span>
             <div className="min-w-0">
@@ -318,7 +318,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({
                 {dropdownOpen && (
                   <div
                     role="listbox"
-                    className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl bg-[#0b101b] border border-slate-700/90 shadow-2xl overflow-hidden divide-y divide-slate-800/80"
+                    className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl bg-[#0c101b] border border-slate-800/90 shadow-2xl overflow-hidden divide-y divide-slate-800/80"
                   >
                     {SUPPORT_CATEGORIES.map((cat) => {
                       const selected = cat.id === category;

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { BOOST_ID_TO_TICKET_ID, BOOST_VAULT_TICKET_BY_ID } from '../core/boostVault';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 import {
   type TournamentRewardTierDef,
   type TournamentScope,
@@ -35,6 +36,7 @@ import {
 } from '../utils/api/tournamentsApi';
 import type { SoundKind } from '../utils/soundFx';
 import { AvatarDisplay } from './AvatarDisplay';
+import { RankBadge, RankPill } from './RankBadge';
 
 interface TournamentsPanelProps {
   state: GameState;
@@ -135,31 +137,40 @@ function tierVisuals(tier: TournamentTier) {
 function rewardTierStyle(minRank: number) {
   if (minRank === 1) {
     return {
-      medal: '🥇',
       box: 'bg-[linear-gradient(135deg,rgba(251,191,36,0.14)_0%,rgba(12,16,27,0.96)_65%)] border-amber-400/40',
       title: 'text-amber-200',
     };
   }
   if (minRank <= 3) {
     return {
-      medal: '🥈',
       box: 'bg-[linear-gradient(135deg,rgba(148,163,184,0.14)_0%,rgba(12,16,27,0.96)_65%)] border-slate-400/35',
       title: 'text-slate-100',
     };
   }
   return {
-    medal: '🥉',
     box: 'bg-[linear-gradient(135deg,rgba(217,119,6,0.12)_0%,rgba(12,16,27,0.96)_65%)] border-amber-700/40',
     title: 'text-amber-100/90',
   };
 }
 
-function rewardBoostLabel(r: TournamentRewardTierDef, en: boolean): string | null {
+function renderBoostIcon(rawIcon: string, className = 'w-3.5 h-3.5 shrink-0'): React.ReactNode {
+  if (rawIcon === '🧠') return <MentalIcon className={className} />;
+  if (rawIcon === '⚡') return <EnergyIcon className={className} />;
+  return <span className="leading-none">{rawIcon}</span>;
+}
+
+function rewardBoostInfo(
+  r: TournamentRewardTierDef,
+  en: boolean
+): { icon: React.ReactNode; title: string } | null {
   if (!r.boostId) return null;
   const ticketId = BOOST_ID_TO_TICKET_ID[r.boostId];
   const def = BOOST_VAULT_TICKET_BY_ID[ticketId];
   if (!def) return null;
-  return `${def.icon} ${en ? def.enTitle : def.ruTitle}`;
+  return {
+    icon: renderBoostIcon(def.icon),
+    title: en ? def.enTitle : def.ruTitle,
+  };
 }
 
 function ineligibleMessage(item: TournamentSummaryDto, en: boolean): string {
@@ -178,6 +189,10 @@ function ineligibleMessage(item: TournamentSummaryDto, en: boolean): string {
       return en
         ? 'Leader, Deputy, or Recruiter only'
         : 'Заявить клан может Глава, Зам или Вербовщик';
+    case 'clan_min_members':
+      return en
+        ? 'Requires at least 2 verified clan members'
+        : 'Нужно минимум 2 участника в клане';
     case 'unverified':
       return en ? 'Account restricted by anti-cheat' : 'Доступ ограничен проверкой аккаунта';
     default:
@@ -199,6 +214,10 @@ function registerErrorText(err: string | undefined, en: boolean): string {
       return en ? 'Join a clan first' : 'Сначала вступите в клан';
     case 'clan_role_required':
       return en ? 'Clan officer role required' : 'Нужна роль Главы, Зама или Вербовщика';
+    case 'clan_min_members':
+      return en
+        ? 'Clan needs at least 2 verified members'
+        : 'В клане должно быть минимум 2 участника';
     case 'score_unverified':
       return en ? 'Account verification required' : 'Доступ ограничен проверкой аккаунта';
     case 'tournament_ended':
@@ -233,6 +252,20 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
     const res = await fetchTournaments();
     if (res) {
       setData(res);
+      const claimable = Math.max(0, Math.floor(Number(res.claimableCount) || 0));
+      try {
+        window.localStorage.setItem('ch_claimable_tournaments', String(claimable));
+        if (
+          res.tournaments.some((t) => t.registered) ||
+          res.finished.some((t) => t.registered) ||
+          (res.playerTournamentWins ?? 0) > 0 ||
+          (res.playerTournamentPodiums ?? 0) > 0
+        ) {
+          window.localStorage.setItem('ch_joined_tournament', '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
       window.dispatchEvent(
         new CustomEvent('tournaments-updated', {
           detail: {
@@ -296,6 +329,11 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
         return;
       }
       playSfx('reward');
+      try {
+        window.localStorage.setItem('ch_joined_tournament', '1');
+      } catch {
+        // ignore storage errors
+      }
       notify(
         item.scope === 'clan'
           ? en
@@ -465,13 +503,12 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                           <div>
                             <div className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5">
                               <Trophy className="w-3.5 h-3.5 text-emerald-300" />
-                              {item.scope === 'clan'
-                                ? en
-                                  ? `Clan rank #${item.myRank ?? '—'}`
-                                  : `Место клана #${item.myRank ?? '—'}`
-                                : en
-                                  ? `Your rank #${item.myRank ?? '—'}`
-                                  : `Ваше место #${item.myRank ?? '—'}`}
+                              <span>
+                                {item.scope === 'clan'
+                                  ? en ? 'Clan rank' : 'Место клана'
+                                  : en ? 'Your rank' : 'Ваше место'}
+                              </span>
+                              {item.myRank ? <RankPill rank={item.myRank} /> : <span className="text-slate-400">—</span>}
                             </div>
                             <div className="text-[11px] font-mono-num text-slate-300 mt-0.5">
                               {en ? 'Exchange profit:' : 'Прибыль на бирже:'}{' '}
@@ -618,8 +655,6 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                             </div>
                           ) : (
                             rows.slice(0, 30).map((row) => {
-                              const medal =
-                                row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : null;
                               const rowCls = row.isMe
                                 ? 'bg-emerald-500/15 border border-emerald-400/45'
                                 : row.rank === 1
@@ -631,9 +666,7 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                                   className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs ${rowCls}`}
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <span className="w-6 text-center font-mono-num font-bold text-slate-300 shrink-0">
-                                      {medal || `#${row.rank}`}
-                                    </span>
+                                    <RankBadge rank={row.rank} size="sm" />
                                     <span className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800/90 overflow-hidden flex items-center justify-center shrink-0">
                                       {item.scope === 'solo' ? (
                                         <AvatarDisplay
@@ -696,12 +729,12 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                             const placeLabel =
                               r.minRank === r.maxRank
                                 ? en
-                                  ? `Place #${r.minRank}`
-                                  : `Место #${r.minRank}`
+                                  ? `Place ${r.minRank}`
+                                  : `${r.minRank} место`
                                 : en
-                                  ? `Places #${r.minRank}–${r.maxRank}`
-                                  : `Места #${r.minRank}–${r.maxRank}`;
-                            const boostLabel = rewardBoostLabel(r, en);
+                                  ? `Places ${r.minRank}–${r.maxRank}`
+                                  : `Места ${r.minRank}–${r.maxRank}`;
+                            const boostInfo = rewardBoostInfo(r, en);
                             const rStyle = rewardTierStyle(r.minRank);
                             return (
                               <div
@@ -709,8 +742,8 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                                 className={`rounded-xl border px-3.5 py-3 space-y-2 ${rStyle.box}`}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className={`text-xs font-extrabold flex items-center gap-1.5 ${rStyle.title}`}>
-                                    <span className="text-base leading-none">{rStyle.medal}</span>
+                                  <div className={`text-xs font-extrabold flex items-center gap-2 ${rStyle.title}`}>
+                                    <RankBadge rank={r.minRank} size="sm" />
                                     <span>{placeLabel}</span>
                                   </div>
                                   <span className="text-xs font-mono-num font-black text-emerald-300">
@@ -725,8 +758,11 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                                       {en ? 'Treasury' : 'Казна'} +{fmtUsd(r.clanTreasuryUsd)}
                                     </span>
                                   ) : null}
-                                  {boostLabel ? (
-                                    <span className="text-purple-200 font-semibold">{boostLabel}</span>
+                                  {boostInfo ? (
+                                    <span className="inline-flex items-center gap-1 text-purple-200 font-semibold">
+                                      {boostInfo.icon}
+                                      <span>{boostInfo.title}</span>
+                                    </span>
                                   ) : null}
                                 </div>
                               </div>
@@ -854,8 +890,9 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
               className="flex items-center justify-between gap-2 rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2"
             >
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
-                  {en ? item.titleEn : item.titleRu} · #{item.myRank}
+                <div className="text-xs font-bold text-white flex items-center gap-1.5 min-w-0">
+                  <span className="truncate">{en ? item.titleEn : item.titleRu}</span>
+                  {item.myRank ? <RankPill rank={item.myRank} /> : null}
                 </div>
                 {item.claimableReward && (
                   <div className="text-[11px] font-mono-num text-amber-200 mt-0.5">
@@ -908,7 +945,7 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
           {visibleTournaments.map((item) => {
             const vis = tierVisuals(item.tier);
             const topPrize = item.rewards[0];
-            const boostLabel = topPrize ? rewardBoostLabel(topPrize, en) : null;
+            const boostInfo = topPrize ? rewardBoostInfo(topPrize, en) : null;
             return (
               <button
                 key={item.id}
@@ -948,10 +985,14 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
 
                   <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                     {item.registered ? (
-                      <div className="text-right">
-                        <span className="inline-flex px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-[11px] font-black text-emerald-200 font-mono-num">
-                          {item.myRank ? `#${item.myRank}` : '✓'}
-                        </span>
+                      <div className="text-right flex flex-col items-end">
+                        {item.myRank ? (
+                          <RankBadge rank={item.myRank} size="sm" />
+                        ) : (
+                          <span className="inline-flex px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-[11px] font-black text-emerald-200 font-mono-num">
+                            ✓
+                          </span>
+                        )}
                         <div
                           className={`text-[11px] font-mono-num font-black mt-0.5 ${
                             (item.myRoiPct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'
@@ -998,15 +1039,15 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                       <strong className="text-slate-200">{item.filledCount}</strong>
                     </span>
                     <div className="flex items-center gap-2 min-w-0 truncate font-bold">
-                      <span className="text-[11px] text-amber-200 shrink-0">🥇</span>
+                      <RankBadge rank={1} size="xs" />
                       <span className="text-emerald-300">{fmtUsd(topPrize.cashUsd)}</span>
                       <span className="text-amber-300">+{topPrize.stars} ⭐</span>
                       <span className="text-sky-300 hidden sm:inline">+{topPrize.seasonPoints} SP</span>
-                      {boostLabel && (
-                        <span className="text-purple-200 truncate hidden sm:inline">
-                          {boostLabel.split(' ')[0]}
+                      {boostInfo ? (
+                        <span className="inline-flex items-center text-purple-200 shrink-0 hidden sm:inline-flex">
+                          {boostInfo.icon}
                         </span>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 )}
@@ -1029,9 +1070,9 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
               onClick={() => openTournamentModal(item.id)}
               className="w-full text-left rounded-xl bg-[#070a12] hover:bg-slate-900/90 border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs transition"
             >
-              <span className="font-bold text-slate-200 truncate">
-                {en ? item.titleEn : item.titleRu}
-                {item.myRank ? ` · #${item.myRank}` : ''}
+              <span className="font-bold text-slate-200 flex items-center gap-2 min-w-0">
+                <span className="truncate">{en ? item.titleEn : item.titleRu}</span>
+                {item.myRank ? <RankPill rank={item.myRank} /> : null}
               </span>
               <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
             </button>

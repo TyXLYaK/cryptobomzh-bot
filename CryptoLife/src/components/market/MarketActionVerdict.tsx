@@ -99,7 +99,10 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
     verdictTone = 'text-amber-200';
   } else if (inSpotProfit && unrealizedPct !== null) {
     const nearPeak = rsiZone === 'overbought' || rangePosPct >= 75;
-    shortBadge = `💰 +${unrealizedPct.toFixed(1)}% (0⚡)`;
+    shortBadge =
+      lang === 'en'
+        ? `💰 +${unrealizedPct.toFixed(1)}% (0 EN)`
+        : `💰 +${unrealizedPct.toFixed(1)}% (0 ЭН)`;
     shortCue = nearPeak
       ? lang === 'en'
         ? 'Near peak | Lock profit'
@@ -110,11 +113,11 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
     badgeCls = 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200';
     verdictText = nearPeak
       ? lang === 'en'
-        ? `In profit +${unrealizedPct.toFixed(1)}% near peak — great time to take profit (0⚡)`
-        : `В плюсе +${unrealizedPct.toFixed(1)}% у пика — отличный момент зафиксировать без ⚡`
+        ? `In profit +${unrealizedPct.toFixed(1)}% near peak — great time to take profit (0 EN)`
+        : `В плюсе +${unrealizedPct.toFixed(1)}% у пика — отличный момент зафиксировать без траты энергии`
       : lang === 'en'
-        ? `In profit +${unrealizedPct.toFixed(1)}% — safe to take profit (0⚡)`
-        : `В плюсе +${unrealizedPct.toFixed(1)}% — можно фиксировать без траты ⚡`;
+        ? `In profit +${unrealizedPct.toFixed(1)}% — safe to take profit (0 EN)`
+        : `В плюсе +${unrealizedPct.toFixed(1)}% — можно фиксировать без траты энергии`;
     verdictTone = 'text-emerald-300';
     showQuickFixSell = spotPresetFrac !== 1;
   } else if (rangePosPct <= 25 && rsiZone === 'oversold') {

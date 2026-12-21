@@ -26,7 +26,10 @@ import {
 } from './realtime';
 import { handleSocialRoutes } from './routes/socialRoutes';
 import { handleClanRoutes } from './routes/clanRoutes';
-import { handleTournamentRoutes } from './routes/tournamentRoutes';
+import {
+  ensureActiveTournamentsAndFinalize,
+  handleTournamentRoutes,
+} from './routes/tournamentRoutes';
 import { handleFriendsRoutes } from './routes/friendsRoutes';
 import { handleAdminSupportRoutes } from './routes/adminSupportRoutes';
 import { handleMafiaRoutes } from './routes/mafiaRoutes';
@@ -1329,6 +1332,8 @@ let retentionTimer: ReturnType<typeof setInterval> | null = null;
 let retentionBootTimer: ReturnType<typeof setTimeout> | null = null;
 let offlineLimitBootTimer: ReturnType<typeof setTimeout> | null = null;
 let offlineLimitTimer: ReturnType<typeof setInterval> | null = null;
+let tournamentBootTimer: ReturnType<typeof setTimeout> | null = null;
+let tournamentSweepTimer: ReturnType<typeof setInterval> | null = null;
 if (!DEV_MODE) {
   retentionBootTimer = setTimeout(() => {
     void runOfflineRetentionSweep(Date.now()).catch((e) =>
@@ -1373,6 +1378,23 @@ if (!DEV_MODE) {
   if (typeof offlineLimitTimer.unref === 'function') {
     offlineLimitTimer.unref();
   }
+
+  tournamentBootTimer = setTimeout(() => {
+    void ensureActiveTournamentsAndFinalize(Date.now(), false, BOT_TOKEN).catch((e) =>
+      console.error('[tournaments] boot sweep error', e)
+    );
+  }, 30_000);
+  if (typeof tournamentBootTimer.unref === 'function') {
+    tournamentBootTimer.unref();
+  }
+  tournamentSweepTimer = setInterval(() => {
+    void ensureActiveTournamentsAndFinalize(Date.now(), false, BOT_TOKEN).catch((e) =>
+      console.error('[tournaments] sweep error', e)
+    );
+  }, 2 * 60_000);
+  if (typeof tournamentSweepTimer.unref === 'function') {
+    tournamentSweepTimer.unref();
+  }
 }
 
 let shuttingDown = false;
@@ -1385,6 +1407,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (retentionTimer) clearInterval(retentionTimer);
   if (offlineLimitBootTimer) clearTimeout(offlineLimitBootTimer);
   if (offlineLimitTimer) clearInterval(offlineLimitTimer);
+  if (tournamentBootTimer) clearTimeout(tournamentBootTimer);
+  if (tournamentSweepTimer) clearInterval(tournamentSweepTimer);
   attachRealtimeServer(null);
   try {
     server.stop(false);

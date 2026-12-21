@@ -474,10 +474,13 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                         <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       </>
                     ) : null}
-                    <span>
-                      {state.lang === 'en'
-                        ? `-${levDrain.focus}⚡/-${levDrain.stress}🧠/20s`
-                        : `-${levDrain.focus}⚡/-${levDrain.stress}🧠/20с`}
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      <span>-{levDrain.focus}</span>
+                      <EnergyIcon className="w-3 h-3 shrink-0" />
+                      <span className="opacity-60">/</span>
+                      <span>-{levDrain.stress}</span>
+                      <MentalIcon className="w-3 h-3 shrink-0" />
+                      <span>{state.lang === 'en' ? '/20s' : '/20с'}</span>
                     </span>
                   </span>
                 </div>
