@@ -2,7 +2,7 @@ import { db, withTransaction } from '../db';
 import { depositRewardToBoostVault } from '../../src/core/boostVault';
 import {
   TOURNAMENT_TIER_CONFIGS,
-  computeTournamentRoiPct,
+  computeExchangeTournamentRoiPct,
   getTournamentCycleWindow,
   getTournamentRewardForRank,
   getTournamentTierConfig,
@@ -29,6 +29,31 @@ function safeWorth(v: unknown): number {
   return Math.round(n * 100) / 100;
 }
 
+function round2(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+function extractExchangeProfit(state: Record<string, unknown> | null | undefined): number {
+  if (!state || typeof state !== 'object') return 0;
+  const stats = state.stats;
+  if (!stats || typeof stats !== 'object') return 0;
+  return round2((stats as Record<string, unknown>).exchangeProfitTotal);
+}
+
+function parseMemberBaselines(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanId = String(k || '').trim();
+    if (!/^\d+$/.test(cleanId)) continue;
+    const n = Number(v);
+    out[cleanId] = Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  }
+  return out;
+}
+
 function asScope(raw: string): TournamentScope {
   return raw === 'clan' ? 'clan' : 'solo';
 }
@@ -53,7 +78,7 @@ async function computeClanVerifiedWorth(clanTag: string): Promise<{ totalWorth: 
     `select coalesce(sum(greatest(0, p.net_worth)), 0) as total_worth,
             count(*)::int as member_count
      from players p
-     where p.syndicate_tag = $1 and p.is_banned = false and p.score_verified = true`,
+     where p.syndicate_tag = $1 and p.is_banned = false and (p.score_verified = true or coalesce(p.cheat_strikes, 0) = 0)`,
     [clanTag]
   );
   return {
@@ -63,8 +88,8 @@ async function computeClanVerifiedWorth(clanTag: string): Promise<{ totalWorth: 
 }
 
 /**
- * Ensures all 6 (scope × tier) active cycles exist and finalizes any expired tournaments
- * with locked final ranks and ROI snapshots.
+ * Ensures all 6 (scope x tier) active cycles exist and finalizes expired tournaments
+ * using exchange-only realized profit ROI %.
  */
 export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), force = false): Promise<void> {
   if (!force && nowMs - lastSyncMs < 15_000) return;
@@ -96,13 +121,17 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
         const entries = await tx.query<{
           user_id: string;
           start_net_worth: number;
+          start_exchange_profit: number;
           joined_at: string;
           live_worth: number;
+          state: Record<string, unknown> | null;
         }>(
-          `select e.user_id, e.start_net_worth, e.joined_at,
-                  coalesce(greatest(0, p.net_worth), e.current_net_worth) as live_worth
+          `select e.user_id, e.start_net_worth, e.start_exchange_profit, e.joined_at,
+                  coalesce(greatest(0, p.net_worth), e.current_net_worth) as live_worth,
+                  s.state
            from tournament_entries e
-           left join players p on p.user_id = e.user_id and p.is_banned = false and p.score_verified = true
+           left join players p on p.user_id = e.user_id and p.is_banned = false
+           left join saves s on s.user_id = e.user_id
            where e.tournament_id = $1`,
           [tId]
         );
@@ -110,66 +139,97 @@ export async function ensureActiveTournamentsAndFinalize(nowMs = Date.now(), for
           .map((e) => {
             const startWorth = safeWorth(e.start_net_worth);
             const curWorth = safeWorth(e.live_worth);
-            const roiPct = computeTournamentRoiPct(startWorth, curWorth, cfg.roiBaselineFloor);
+            const startEx = round2(e.start_exchange_profit);
+            const curEx = extractExchangeProfit(e.state);
+            const profitDelta = round2(curEx - startEx);
+            const roiPct = computeExchangeTournamentRoiPct(profitDelta, startWorth, cfg.roiBaselineFloor);
             return {
               userId: String(e.user_id),
               curWorth,
+              profitDelta,
               roiPct,
               joinedAtMs: Date.parse(e.joined_at) || 0,
             };
           })
-          .sort((a, b) => b.roiPct - a.roiPct || a.joinedAtMs - b.joinedAtMs);
+          .sort((a, b) => b.roiPct - a.roiPct || b.profitDelta - a.profitDelta || a.joinedAtMs - b.joinedAtMs);
 
         for (let i = 0; i < ranked.length; i++) {
           const item = ranked[i];
           await tx.query(
             `update tournament_entries
              set current_net_worth = $3,
-                 roi_pct = $4,
-                 final_rank = $5
+                 current_exchange_profit = $4,
+                 roi_pct = $5,
+                 final_rank = $6
              where tournament_id = $1 and user_id = $2`,
-            [tId, item.userId, item.curWorth, item.roiPct, i + 1]
+            [tId, item.userId, item.curWorth, item.profitDelta, item.roiPct, i + 1]
           );
         }
       } else {
         const entries = await tx.query<{
           clan_tag: string;
           start_total_worth: number;
+          member_baselines: unknown;
           joined_at: string;
         }>(
-          `select clan_tag, start_total_worth, joined_at
+          `select clan_tag, start_total_worth, member_baselines, joined_at
            from tournament_clan_entries
            where tournament_id = $1`,
           [tId]
         );
-        const ranked: Array<{ clanTag: string; curWorth: number; roiPct: number; joinedAtMs: number }> = [];
+        const ranked: Array<{
+          clanTag: string;
+          curWorth: number;
+          profitDelta: number;
+          roiPct: number;
+          joinedAtMs: number;
+        }> = [];
         for (const e of entries.rows) {
+          const baselines = parseMemberBaselines(e.member_baselines);
+          const memberIds = Object.keys(baselines).map((id) => Number(id));
+          let profitDelta = 0;
+          if (memberIds.length > 0) {
+            const mRes = await tx.query<{ user_id: string; state: Record<string, unknown> | null }>(
+              `select p.user_id, s.state
+               from players p
+               left join saves s on s.user_id = p.user_id
+               where p.user_id = any($1::bigint[]) and p.is_banned = false`,
+              [memberIds]
+            );
+            for (const m of mRes.rows) {
+              const uidKey = String(m.user_id);
+              const base = baselines[uidKey] ?? 0;
+              profitDelta = round2(profitDelta + (extractExchangeProfit(m.state) - base));
+            }
+          }
           const wRes = await tx.query<{ total_worth: string | number }>(
             `select coalesce(sum(greatest(0, p.net_worth)), 0) as total_worth
              from players p
-             where p.syndicate_tag = $1 and p.is_banned = false and p.score_verified = true`,
+             where p.syndicate_tag = $1 and p.is_banned = false`,
             [e.clan_tag]
           );
           const startWorth = safeWorth(e.start_total_worth);
           const curWorth = safeWorth(wRes.rows[0]?.total_worth);
-          const roiPct = computeTournamentRoiPct(startWorth, curWorth, cfg.roiBaselineFloor);
+          const roiPct = computeExchangeTournamentRoiPct(profitDelta, startWorth, cfg.roiBaselineFloor);
           ranked.push({
             clanTag: e.clan_tag,
             curWorth,
+            profitDelta,
             roiPct,
             joinedAtMs: Date.parse(e.joined_at) || 0,
           });
         }
-        ranked.sort((a, b) => b.roiPct - a.roiPct || a.joinedAtMs - b.joinedAtMs);
+        ranked.sort((a, b) => b.roiPct - a.roiPct || b.profitDelta - a.profitDelta || a.joinedAtMs - b.joinedAtMs);
         for (let i = 0; i < ranked.length; i++) {
           const item = ranked[i];
           await tx.query(
             `update tournament_clan_entries
              set current_total_worth = $3,
-                 roi_pct = $4,
-                 final_rank = $5
+                 current_exchange_profit = $4,
+                 roi_pct = $5,
+                 final_rank = $6
              where tournament_id = $1 and clan_tag = $2`,
-            [tId, item.clanTag, item.curWorth, item.roiPct, i + 1]
+            [tId, item.clanTag, item.curWorth, item.profitDelta, item.roiPct, i + 1]
           );
         }
       }
@@ -213,6 +273,8 @@ async function computeLiveSoloStandings(
     syndicate_tag: string | null;
     start_net_worth: number;
     current_net_worth: number;
+    start_exchange_profit: number;
+    current_exchange_profit: number;
     roi_pct: number;
     final_rank: number | null;
     joined_at: string;
@@ -220,7 +282,9 @@ async function computeLiveSoloStandings(
     state: Record<string, unknown> | null;
   }>(
     `select e.user_id, p.display_name, p.avatar, p.syndicate_tag,
-            e.start_net_worth, e.current_net_worth, e.roi_pct, e.final_rank, e.joined_at,
+            e.start_net_worth, e.current_net_worth,
+            e.start_exchange_profit, e.current_exchange_profit,
+            e.roi_pct, e.final_rank, e.joined_at,
             coalesce(greatest(0, p.net_worth), e.current_net_worth) as live_worth,
             s.state
      from tournament_entries e
@@ -236,12 +300,14 @@ async function computeLiveSoloStandings(
     const hidden = Boolean(r.state?.profileHidden) && !isMe;
     const startWorth = safeWorth(r.start_net_worth);
     const currentWorth = status === 'finished' ? safeWorth(r.current_net_worth) : safeWorth(r.live_worth);
+    const exchangeProfit =
+      status === 'finished'
+        ? round2(r.current_exchange_profit)
+        : round2(extractExchangeProfit(r.state) - round2(r.start_exchange_profit));
     const roiPct =
       status === 'finished'
-        ? Number.isFinite(Number(r.roi_pct))
-          ? Math.round(Number(r.roi_pct) * 100) / 100
-          : computeTournamentRoiPct(startWorth, currentWorth, cfg.roiBaselineFloor)
-        : computeTournamentRoiPct(startWorth, currentWorth, cfg.roiBaselineFloor);
+        ? round2(r.roi_pct)
+        : computeExchangeTournamentRoiPct(exchangeProfit, startWorth, cfg.roiBaselineFloor);
     return {
       subjectId: String(r.user_id),
       name: hidden ? 'Скрытый трейдер' : String(r.display_name || 'CryptoBum'),
@@ -250,6 +316,7 @@ async function computeLiveSoloStandings(
       clanTag: hidden ? '' : String(r.syndicate_tag || '').trim().toUpperCase(),
       startWorth,
       currentWorth,
+      exchangeProfit,
       roiPct,
       isMe,
       finalRank: r.final_rank ? Math.max(1, Math.floor(Number(r.final_rank))) : null,
@@ -259,7 +326,7 @@ async function computeLiveSoloStandings(
 
   mapped.sort((a, b) => {
     if (status === 'finished' && a.finalRank && b.finalRank) return a.finalRank - b.finalRank;
-    return b.roiPct - a.roiPct || a.joinedAtMs - b.joinedAtMs;
+    return b.roiPct - a.roiPct || b.exchangeProfit - a.exchangeProfit || a.joinedAtMs - b.joinedAtMs;
   });
 
   return mapped.map((item, idx) => {
@@ -273,6 +340,7 @@ async function computeLiveSoloStandings(
       clanTag: item.clanTag || undefined,
       startWorth: item.startWorth,
       currentWorth: item.currentWorth,
+      exchangeProfit: item.exchangeProfit,
       roiPct: item.roiPct,
       isMe: item.isMe,
       reward: getTournamentRewardForRank('solo', tier, rank),
@@ -294,12 +362,15 @@ async function computeLiveClanStandings(
     start_total_worth: number;
     start_member_count: number;
     current_total_worth: number;
+    member_baselines: unknown;
+    current_exchange_profit: number;
     roi_pct: number;
     final_rank: number | null;
     joined_at: string;
   }>(
     `select e.clan_tag, c.name as clan_name, c.icon as clan_icon,
             e.start_total_worth, e.start_member_count, e.current_total_worth,
+            e.member_baselines, e.current_exchange_profit,
             e.roi_pct, e.final_rank, e.joined_at
      from tournament_clan_entries e
      left join clans c on c.tag = e.clan_tag
@@ -308,9 +379,33 @@ async function computeLiveClanStandings(
     [tId]
   );
 
+  const memberCurrentExMap = new Map<string, number>();
   const worthByTag = new Map<string, { totalWorth: number; memberCount: number }>();
+
   if (status !== 'finished' && res.rows.length > 0) {
-    const tags = res.rows.map((r) => r.clan_tag);
+    const allMemberIds = new Set<number>();
+    const tags: string[] = [];
+    for (const r of res.rows) {
+      tags.push(r.clan_tag);
+      const baselines = parseMemberBaselines(r.member_baselines);
+      for (const uidStr of Object.keys(baselines)) {
+        allMemberIds.add(Number(uidStr));
+      }
+    }
+
+    if (allMemberIds.size > 0) {
+      const mRes = await db.query<{ user_id: string; state: Record<string, unknown> | null }>(
+        `select p.user_id, s.state
+         from players p
+         left join saves s on s.user_id = p.user_id
+         where p.user_id = any($1::bigint[]) and p.is_banned = false`,
+        [Array.from(allMemberIds)]
+      );
+      for (const m of mRes.rows) {
+        memberCurrentExMap.set(String(m.user_id), extractExchangeProfit(m.state));
+      }
+    }
+
     const aggRes = await db.query<{
       syndicate_tag: string;
       total_worth: string | number;
@@ -322,7 +417,6 @@ async function computeLiveClanStandings(
        from players p
        where p.syndicate_tag = any($1::text[])
          and p.is_banned = false
-         and p.score_verified = true
        group by p.syndicate_tag`,
       [tags]
     );
@@ -339,12 +433,24 @@ async function computeLiveClanStandings(
     const live = worthByTag.get(r.clan_tag);
     const currentWorth = status === 'finished' ? safeWorth(r.current_total_worth) : live?.totalWorth ?? startWorth;
     const memberCount = live?.memberCount ?? Math.max(1, Math.floor(Number(r.start_member_count) || 1));
+
+    let exchangeProfit = round2(r.current_exchange_profit);
+    if (status !== 'finished') {
+      const baselines = parseMemberBaselines(r.member_baselines);
+      let deltaSum = 0;
+      for (const [uidStr, base] of Object.entries(baselines)) {
+        const cur = memberCurrentExMap.get(uidStr);
+        if (cur !== undefined) {
+          deltaSum += cur - base;
+        }
+      }
+      exchangeProfit = round2(deltaSum);
+    }
+
     const roiPct =
       status === 'finished'
-        ? Number.isFinite(Number(r.roi_pct))
-          ? Math.round(Number(r.roi_pct) * 100) / 100
-          : computeTournamentRoiPct(startWorth, currentWorth, cfg.roiBaselineFloor)
-        : computeTournamentRoiPct(startWorth, currentWorth, cfg.roiBaselineFloor);
+        ? round2(r.roi_pct)
+        : computeExchangeTournamentRoiPct(exchangeProfit, startWorth, cfg.roiBaselineFloor);
     return {
       subjectId: r.clan_tag,
       name: String(r.clan_name || r.clan_tag),
@@ -353,6 +459,7 @@ async function computeLiveClanStandings(
       memberCount,
       startWorth,
       currentWorth,
+      exchangeProfit,
       roiPct,
       isMe: Boolean(viewerClanTag) && r.clan_tag === viewerClanTag,
       finalRank: r.final_rank ? Math.max(1, Math.floor(Number(r.final_rank))) : null,
@@ -362,7 +469,7 @@ async function computeLiveClanStandings(
 
   mapped.sort((a, b) => {
     if (status === 'finished' && a.finalRank && b.finalRank) return a.finalRank - b.finalRank;
-    return b.roiPct - a.roiPct || a.joinedAtMs - b.joinedAtMs;
+    return b.roiPct - a.roiPct || b.exchangeProfit - a.exchangeProfit || a.joinedAtMs - b.joinedAtMs;
   });
 
   return mapped.map((item, idx) => {
@@ -376,6 +483,7 @@ async function computeLiveClanStandings(
       memberCount: item.memberCount,
       startWorth: item.startWorth,
       currentWorth: item.currentWorth,
+      exchangeProfit: item.exchangeProfit,
       roiPct: item.roiPct,
       isMe: item.isMe,
       reward: getTournamentRewardForRank('clan', tier, rank),
@@ -572,6 +680,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       let registered = false;
       let myRank: number | null = null;
       let myRoiPct: number | null = null;
+      let myExchangeProfit: number | null = null;
       let myStartWorth: number | null = null;
       let myCurrentWorth: number | null = null;
       let rewardClaimed = false;
@@ -585,6 +694,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         if (me) {
           myRank = me.rank;
           myRoiPct = me.roiPct;
+          myExchangeProfit = me.exchangeProfit;
           myStartWorth = me.startWorth;
           myCurrentWorth = me.currentWorth;
           if (status === 'finished' && !rewardClaimed && me.reward) {
@@ -598,6 +708,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
           registered = true;
           myRank = mine.rank;
           myRoiPct = mine.roiPct;
+          myExchangeProfit = mine.exchangeProfit;
           myStartWorth = mine.startWorth;
           myCurrentWorth = mine.currentWorth;
           rewardClaimed = uid ? myClanClaims.has(tId) : false;
@@ -632,6 +743,7 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         registered,
         myRank,
         myRoiPct,
+        myExchangeProfit,
         myStartWorth,
         myCurrentWorth,
         rewardClaimed,
@@ -772,15 +884,22 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         );
         if (dup.rows[0]) return { ok: false as const, status: 409, error: 'already_registered' };
 
+        const saveRes = await tx.query<{ state: Record<string, unknown> | null }>(
+          `select state from saves where user_id = $1`,
+          [uid]
+        );
+        const startExchangeProfit = extractExchangeProfit(saveRes.rows[0]?.state);
+
         await tx.query(
-          `insert into tournament_entries (tournament_id, user_id, start_net_worth, current_net_worth, roi_pct)
-           values ($1, $2, $3, $3, 0)`,
-          [tournamentId, uid, playerWorth]
+          `insert into tournament_entries
+             (tournament_id, user_id, start_net_worth, current_net_worth, start_exchange_profit, current_exchange_profit, roi_pct)
+           values ($1, $2, $3, $3, $4, 0, 0)`,
+          [tournamentId, uid, playerWorth, startExchangeProfit]
         );
         return { ok: true as const, scope, tier, startWorth: playerWorth };
       }
 
-      // Clan registration
+      // Clan registration — snapshot member roster exchange-profit baselines
       const clanTag = String(p.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
       if (!clanTag) return { ok: false as const, status: 403, error: 'no_clan' };
 
@@ -801,15 +920,26 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       );
       if (dup.rows[0]) return { ok: false as const, status: 409, error: 'already_registered' };
 
-      const cwRes = await tx.query<{ total_worth: string | number; member_count: string | number }>(
-        `select coalesce(sum(greatest(0, p.net_worth)), 0) as total_worth,
-                count(*)::int as member_count
+      const memRes = await tx.query<{
+        user_id: string;
+        net_worth: number;
+        state: Record<string, unknown> | null;
+      }>(
+        `select p.user_id, greatest(0, p.net_worth) as net_worth, s.state
          from players p
+         left join saves s on s.user_id = p.user_id
          where p.syndicate_tag = $1 and p.is_banned = false and (p.score_verified = true or coalesce(p.cheat_strikes, 0) = 0)`,
         [clanTag]
       );
-      const totalWorth = safeWorth(cwRes.rows[0]?.total_worth);
-      const memberCount = Math.max(1, Math.floor(Number(cwRes.rows[0]?.member_count) || 1));
+
+      let totalWorth = 0;
+      const memberBaselines: Record<string, number> = {};
+      for (const m of memRes.rows) {
+        totalWorth += safeWorth(m.net_worth);
+        memberBaselines[String(m.user_id)] = extractExchangeProfit(m.state);
+      }
+      totalWorth = safeWorth(totalWorth);
+      const memberCount = Math.max(1, memRes.rows.length);
 
       if (totalWorth < cfg.minWorth) {
         return { ok: false as const, status: 403, error: 'worth_too_low' };
@@ -820,9 +950,9 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
 
       await tx.query(
         `insert into tournament_clan_entries
-           (tournament_id, clan_tag, registered_by_user, start_total_worth, start_member_count, current_total_worth, roi_pct)
-         values ($1, $2, $3, $4, $5, $4, 0)`,
-        [tournamentId, clanTag, uid, totalWorth, memberCount]
+           (tournament_id, clan_tag, registered_by_user, start_total_worth, start_member_count, current_total_worth, member_baselines, current_exchange_profit, roi_pct)
+         values ($1, $2, $3, $4, $5, $4, $6::jsonb, 0, 0)`,
+        [tournamentId, clanTag, uid, totalWorth, memberCount, JSON.stringify(memberBaselines)]
       );
       return { ok: true as const, scope, tier, startWorth: totalWorth, clanTag };
     });

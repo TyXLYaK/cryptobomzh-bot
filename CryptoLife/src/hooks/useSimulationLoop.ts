@@ -289,6 +289,7 @@ export function useSimulationLoop({
         const statusMods = getStatusModifiers(s);
         let lastProtNote = '';
         let lastProtWin = false;
+        let protExchangePnl = 0;
 
         for (const [cidKey, prot] of activeProtEntries) {
           if (!prot) continue;
@@ -341,6 +342,7 @@ export function useSimulationLoop({
             protCashDelta += proceeds;
             if (proceeds >= 10) protCountedTrades += 1;
             const tInfo = getTournamentBonusMult(s, 'spot', cid, tickNowMs);
+            protExchangePnl += realizedPnl;
             protTourneyPnl += realizedPnl * tInfo.mult;
             const ev = getActiveDailyEvent(undefined, tickNowMs);
             const weekend = getWeekendSprintInfo(tickNowMs);
@@ -396,7 +398,11 @@ export function useSimulationLoop({
               p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
               minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
             },
-            stats: { ...s.stats, tradesCount: s.stats.tradesCount + protCountedTrades },
+            stats: {
+              ...s.stats,
+              tradesCount: s.stats.tradesCount + protCountedTrades,
+              exchangeProfitTotal: Number(((s.stats.exchangeProfitTotal ?? 0) + protExchangePnl).toFixed(2)),
+            },
           };
           shouldPersistNow = true;
           playSfx(lastProtWin ? 'win' : 'trade');

@@ -278,6 +278,7 @@ export function handleTradingCommand(
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (countsAsTrade ? 1 : 0),
+            exchangeProfitTotal: round2((state.stats.exchangeProfitTotal ?? 0) + realizedPnl),
           },
         },
       };
@@ -685,6 +686,7 @@ export function handleTradingCommand(
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+            exchangeProfitTotal: round2((state.stats.exchangeProfitTotal ?? 0) + pnl),
           },
           tradeHistory: [
             {
@@ -1120,6 +1122,7 @@ export function handleTradingCommand(
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+            exchangeProfitTotal: round2((state.stats.exchangeProfitTotal ?? 0) + pnlUsd),
           },
         },
       };
@@ -1175,6 +1178,7 @@ export function handleTradingCommand(
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+            exchangeProfitTotal: round2((state.stats.exchangeProfitTotal ?? 0) + pnlUsd),
           },
         },
       };
@@ -1328,6 +1332,7 @@ export function handleTradingCommand(
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (counted ? 1 : 0),
+            exchangeProfitTotal: round2((state.stats.exchangeProfitTotal ?? 0) + pnlUsd),
           },
         },
       };
@@ -1496,6 +1501,7 @@ export function handleTradingCommand(
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (counted ? 1 : 0),
+            exchangeProfitTotal: round2((state.stats.exchangeProfitTotal ?? 0) + computed.pnlUsd),
           },
         },
       };

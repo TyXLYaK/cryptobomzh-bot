@@ -52,7 +52,7 @@ export const TOURNAMENT_TIER_CONFIGS: readonly TournamentTierConfig[] = [
     maxWorthExclusive: 5_000,
     maxParticipants: 50,
     durationHours: 24,
-    roiBaselineFloor: 150,
+    roiBaselineFloor: 250,
     rewards: [
       { minRank: 1, maxRank: 1, cashUsd: 2_500, stars: 25, seasonPoints: 120, boostId: 'boost_energy_24h', boostHours: 24 },
       { minRank: 2, maxRank: 3, cashUsd: 1_200, stars: 15, seasonPoints: 75, boostId: 'boost_job_24h', boostHours: 24 },
@@ -112,7 +112,7 @@ export const TOURNAMENT_TIER_CONFIGS: readonly TournamentTierConfig[] = [
     maxWorthExclusive: 50_000,
     maxParticipants: 16,
     durationHours: 48,
-    roiBaselineFloor: 1_000,
+    roiBaselineFloor: 1_500,
     rewards: [
       {
         minRank: 1,
@@ -289,11 +289,26 @@ export function computeTournamentRoiPct(
 ): number {
   const safeStart = Number.isFinite(startWorth) ? Math.max(0, startWorth) : 0;
   const safeCurrent = Number.isFinite(currentWorth) ? Math.max(0, currentWorth) : 0;
-  const floor = Number.isFinite(roiBaselineFloor) && roiBaselineFloor > 0 ? roiBaselineFloor : 100;
+  return computeExchangeTournamentRoiPct(safeCurrent - safeStart, safeStart, roiBaselineFloor);
+}
+
+/**
+ * Pure exchange-profit ROI %:
+ * Only realized profit/loss earned on the exchange since tournament entry counts.
+ * Spending cash on shop/housing/cars or claiming Season Pass/promos has zero effect.
+ */
+export function computeExchangeTournamentRoiPct(
+  exchangeProfitDelta: number,
+  startCapital: number,
+  roiBaselineFloor: number
+): number {
+  const safeProfit = Number.isFinite(exchangeProfitDelta) ? exchangeProfitDelta : 0;
+  const safeStart = Number.isFinite(startCapital) ? Math.max(0, startCapital) : 0;
+  const floor = Number.isFinite(roiBaselineFloor) && roiBaselineFloor > 0 ? roiBaselineFloor : 250;
   const baseline = Math.max(floor, safeStart);
-  const raw = ((safeCurrent - safeStart) / baseline) * 100;
+  const raw = (safeProfit / baseline) * 100;
   if (!Number.isFinite(raw)) return 0;
-  const clamped = Math.max(-99.99, Math.min(99999, raw));
+  const clamped = Math.max(-999.99, Math.min(99999, raw));
   return Math.round(clamped * 100) / 100;
 }
 
@@ -361,6 +376,7 @@ export interface TournamentSummaryDto {
   registered: boolean;
   myRank: number | null;
   myRoiPct: number | null;
+  myExchangeProfit: number | null;
   myStartWorth: number | null;
   myCurrentWorth: number | null;
   rewardClaimed: boolean;
@@ -377,6 +393,7 @@ export interface TournamentStandingRowDto {
   memberCount?: number;
   startWorth: number;
   currentWorth: number;
+  exchangeProfit: number;
   roiPct: number;
   isMe: boolean;
   reward: TournamentRewardTierDef | null;

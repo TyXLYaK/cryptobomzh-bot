@@ -492,22 +492,14 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
   return (
     <div className="space-y-3.5 pb-2">
       {/* 1. Hero Header Card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#2a1f09] via-[#17121f] to-[#121024] border border-amber-400/55 border-l-4 border-l-amber-400 p-4 space-y-3 shadow-lg shadow-amber-500/10">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-amber-400/15 blur-2xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-violet-500/15 blur-2xl"
-        />
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#141524] via-[#0c101b] to-[#17120a] border border-amber-500/45 p-4 space-y-3">
         <div className="relative flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-yellow-300 to-amber-500 shadow-md shadow-amber-400/30 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/45 flex items-center justify-center shrink-0">
               <MedalHudIcon className="w-5 h-5 shrink-0" />
             </div>
             <div className="min-w-0 space-y-1">
-              <h2 className="text-base sm:text-lg font-black text-amber-50 tracking-tight leading-tight">
+              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight leading-tight">
                 {isEn
                   ? `Season Pass #${seasonClock.seasonNumber}`
                   : `Сезонный пропуск #${seasonClock.seasonNumber}`}

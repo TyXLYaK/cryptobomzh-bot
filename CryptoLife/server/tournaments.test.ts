@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import {
   TOURNAMENT_TIER_CONFIGS,
+  computeExchangeTournamentRoiPct,
   computeTournamentRoiPct,
   getTournamentCycleWindow,
   getTournamentRewardForRank,
@@ -84,13 +85,23 @@ describe('Tournaments domain rules and security invariants', () => {
     expect(computeTournamentRoiPct(10000, 8500, 5000)).toBe(-15);
     expect(computeTournamentRoiPct(1000, 1000, 150)).toBe(0);
     expect(computeTournamentRoiPct(NaN, 500, 150)).toBe(333.33);
+
+    // Pure exchange-only ROI: Season Pass rewards & shop spending do not alter exchangeProfitDelta
+    expect(computeExchangeTournamentRoiPct(0, 1000, 250)).toBe(0);
+    expect(computeExchangeTournamentRoiPct(250, 100, 250)).toBe(100);
+    expect(computeExchangeTournamentRoiPct(1500, 10000, 5000)).toBe(15);
+    expect(computeExchangeTournamentRoiPct(-500, 5000, 5000)).toBe(-10);
+    expect(computeExchangeTournamentRoiPct(NaN, 5000, 250)).toBe(0);
   });
 
-  test('migration SQL enforces RLS and revokes anon/authenticated access', async () => {
-    const sql = await readFile(
-      new URL('./migrations/202612210029_tournaments.sql', import.meta.url),
-      'utf8'
-    );
+  test('migration SQL enforces RLS, revokes anon/authenticated access, and adds exchange-profit columns', async () => {
+    const [sql, exchangeSql] = await Promise.all([
+      readFile(new URL('./migrations/202612210029_tournaments.sql', import.meta.url), 'utf8'),
+      readFile(
+        new URL('./migrations/202612210030_tournaments_exchange_profit.sql', import.meta.url),
+        'utf8'
+      ),
+    ]);
     for (const tbl of [
       'public.tournaments',
       'public.tournament_entries',
@@ -102,10 +113,13 @@ describe('Tournaments domain rules and security invariants', () => {
       expect(sql.includes(`grant select, insert, update on table ${tbl} to service_role;`)).toBe(true);
     }
     expect(sql.includes('grant usage, select on sequence public.tournaments_id_seq to service_role;')).toBe(true);
+    expect(exchangeSql.includes('start_exchange_profit')).toBe(true);
+    expect(exchangeSql.includes('current_exchange_profit')).toBe(true);
+    expect(exchangeSql.includes('member_baselines')).toBe(true);
   });
 
-  test('server routes and client tab wiring are complete', async () => {
-    const [routeSrc, indexSrc, typesSrc, saveSrc, navSrc, routerSrc, panelSrc, clientApiSrc] =
+  test('server routes, anti-cheat, and client tab wiring are complete', async () => {
+    const [routeSrc, indexSrc, typesSrc, saveSrc, navSrc, routerSrc, panelSrc, clientApiSrc, antiCheatSrc] =
       await Promise.all([
         readFile(new URL('./routes/tournamentRoutes.ts', import.meta.url), 'utf8'),
         readFile(new URL('./index.ts', import.meta.url), 'utf8'),
@@ -115,6 +129,7 @@ describe('Tournaments domain rules and security invariants', () => {
         readFile(new URL('../src/components/AppTabRouter.tsx', import.meta.url), 'utf8'),
         readFile(new URL('../src/components/TournamentsPanel.tsx', import.meta.url), 'utf8'),
         readFile(new URL('../src/utils/api/tournamentsApi.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/core/antiCheat.ts', import.meta.url), 'utf8'),
       ]);
     expect(routeSrc.includes("'/api/tournaments'")).toBe(true);
     expect(routeSrc.includes("'/api/tournaments/standings'")).toBe(true);
@@ -122,13 +137,17 @@ describe('Tournaments domain rules and security invariants', () => {
     expect(routeSrc.includes("'/api/tournaments/claim'")).toBe(true);
     expect(routeSrc.includes('for update')).toBe(true);
     expect(routeSrc.includes('tournament_full')).toBe(false);
+    expect(routeSrc.includes('start_exchange_profit')).toBe(true);
+    expect(routeSrc.includes('member_baselines')).toBe(true);
     expect(indexSrc.includes('handleTournamentRoutes')).toBe(true);
     expect(typesSrc.includes("'tournaments'")).toBe(true);
+    expect(typesSrc.includes('exchangeProfitTotal')).toBe(true);
     expect(saveSrc.includes("'tournaments'")).toBe(true);
     expect(navSrc.includes("data-tour=\"nav-tournaments\"")).toBe(true);
     expect(routerSrc.includes("state.activeTab === 'tournaments'")).toBe(true);
     expect(panelSrc.includes('TournamentsPanel')).toBe(true);
-    expect(panelSrc.includes('SwipeSheet')).toBe(true);
+    expect(panelSrc.includes('createPortal')).toBe(true);
     expect(clientApiSrc.includes('authJsonHeaders()')).toBe(true);
+    expect(antiCheatSrc.includes('exchangeProfitTotal')).toBe(true);
   });
 });

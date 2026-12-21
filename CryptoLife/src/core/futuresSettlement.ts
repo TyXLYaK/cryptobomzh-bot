@@ -185,6 +185,7 @@ export function settleFuturesPositionAtPrice(
     stats: {
       ...state.stats,
       tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+      exchangeProfitTotal: Number(((state.stats.exchangeProfitTotal ?? 0) + effectivePnl).toFixed(2)),
     },
     tradeHistory: [
       {

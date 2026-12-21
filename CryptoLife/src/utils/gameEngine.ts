@@ -200,6 +200,7 @@ export function createInitialState(): GameState {
       futuresOpened: 0,
       p2pDealsCount: 0,
       streetEventsResolved: 0,
+      exchangeProfitTotal: 0,
       mafiaWins: 0,
       mafiaGames: 0,
       battleshipWins: 0,

@@ -895,6 +895,12 @@ export async function initSchema(): Promise<void> {
       claimed_at    timestamptz not null default now(),
       primary key (tournament_id, user_id)
     );
+    alter table tournament_entries
+      add column if not exists start_exchange_profit   double precision not null default 0,
+      add column if not exists current_exchange_profit double precision not null default 0;
+    alter table tournament_clan_entries
+      add column if not exists member_baselines        jsonb not null default '{}'::jsonb,
+      add column if not exists current_exchange_profit double precision not null default 0;
   `);
   await db.exec(SCHEMA_INDEX);
   await db.exec(`create index if not exists players_clan_joined_idx on players (syndicate_tag, clan_joined_at asc) where syndicate_tag is not null;`);

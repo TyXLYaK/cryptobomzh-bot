@@ -202,6 +202,7 @@ export function matchSpotLimitOrders(
   let extraTourneyPnl = 0;
   let extraSeasonPts = 0;
   const nextUnlocked = [...state.unlockedCosmetics];
+  let extraExchangePnl = 0;
   for (let i = 0; i < limitFilled; i++) {
     const entry = newTradeLogs[i];
     if (!entry) continue;
@@ -210,6 +211,7 @@ export function matchSpotLimitOrders(
       nextUnlocked.push('cos_whale');
     }
     if (typeof entry.pnlUsd === 'number') {
+      extraExchangePnl += entry.pnlUsd;
       extraTourneyPnl += entry.pnlUsd * tInfo.mult;
       const ev = getActiveDailyEvent(undefined, nowMs);
       const weekend = getWeekendSprintInfo(nowMs);
@@ -235,7 +237,11 @@ export function matchSpotLimitOrders(
       p2pWeek: state.weeklyStats?.p2pWeek ?? 0,
       minigamesWeek: state.weeklyStats?.minigamesWeek ?? 0,
     },
-    stats: { ...state.stats, tradesCount: state.stats.tradesCount + countedLimitTrades },
+    stats: {
+      ...state.stats,
+      tradesCount: state.stats.tradesCount + countedLimitTrades,
+      exchangeProfitTotal: Number(((state.stats.exchangeProfitTotal ?? 0) + extraExchangePnl).toFixed(2)),
+    },
   };
 
   return {

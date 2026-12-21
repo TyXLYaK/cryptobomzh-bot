@@ -144,6 +144,10 @@ const tournamentsMigrationUrl = new URL(
   './migrations/202612210029_tournaments.sql',
   import.meta.url
 );
+const tournamentsExchangeProfitMigrationUrl = new URL(
+  './migrations/202612210030_tournaments_exchange_profit.sql',
+  import.meta.url
+);
 
 async function readCombinedFiles(relPaths: string[]): Promise<string> {
   const parts = await Promise.all(
@@ -302,12 +306,17 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       await db.exec(await readFile(adReceiptsMigrationUrl, 'utf8'));
       await db.exec(await readFile(robokassaOrdersMigrationUrl, 'utf8'));
       await db.exec(await readFile(tournamentsMigrationUrl, 'utf8'));
+      await db.exec(await readFile(tournamentsExchangeProfitMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications', 'ad_reward_receipts', 'robokassa_orders')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications', 'ad_reward_receipts', 'robokassa_orders', 'tournament_entries', 'tournament_clan_entries')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('tournament_entries.start_exchange_profit')).toBe(true);
+      expect(names.has('tournament_entries.current_exchange_profit')).toBe(true);
+      expect(names.has('tournament_clan_entries.member_baselines')).toBe(true);
+      expect(names.has('tournament_clan_entries.current_exchange_profit')).toBe(true);
       expect(names.has('ad_reward_receipts.tx_id')).toBe(true);
       expect(names.has('ad_reward_receipts.user_id')).toBe(true);
       expect(names.has('robokassa_orders.inv_id')).toBe(true);

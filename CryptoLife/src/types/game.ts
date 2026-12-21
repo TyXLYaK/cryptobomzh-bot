@@ -878,6 +878,7 @@ export interface GameState {
     minigameStreakRewards?: number;
     seasonMinigameWins?: number;
     seasonMinigameGames?: number;
+    exchangeProfitTotal?: number;
   };
   peakNetWorth: number;
   activeSeasonNumber: number;

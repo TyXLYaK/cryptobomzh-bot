@@ -1687,6 +1687,19 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       nextState.dailyTournamentPnl = prevDailyPnl;
     }
 
+    const prevStatsObj = asObj(existing.stats) || {};
+    const nextStatsObj = asObj(nextState.stats) || {};
+    const prevExchangeProfit = Number(prevStatsObj.exchangeProfitTotal) || 0;
+    const nextExchangeProfit = Number(nextStatsObj.exchangeProfitTotal) || 0;
+    if (
+      (activityDelta === 0 && !prevExposed && nextExchangeProfit > prevExchangeProfit + 50) ||
+      nextExchangeProfit - prevExchangeProfit > maxVelocityGain
+    ) {
+      flag('invalid_payload_values');
+      nextStatsObj.exchangeProfitTotal = prevExchangeProfit;
+      nextState.stats = nextStatsObj;
+    }
+
     // Unearned asset injection (upgrades, housing, cars added without spending gross assets or earning)
     let addedAssetCost = 0;
     const prevUpgrades = asObj(existing.upgrades) || {};
