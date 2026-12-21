@@ -414,6 +414,8 @@ export interface TournamentsListResponseDto {
   tournaments: TournamentSummaryDto[];
   finished: TournamentSummaryDto[];
   claimableCount: number;
+  playerTournamentWins?: number;
+  playerTournamentPodiums?: number;
 }
 
 export interface ClanTournamentMemberContributionDto {

@@ -158,6 +158,8 @@ export interface AppModalsLayerProps {
   storeChannel: StoreChannel;
   serverRegion: ServerRegion;
   nicknameChangesLeft: number;
+  tournamentWins?: number;
+  tournamentPodiums?: number;
   canInviteToClan: boolean;
   unlockedFeatures: Record<FeatureUnlockId, boolean>;
   isTutorialOverlayOpen: boolean;
@@ -272,6 +274,8 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
   storeChannel,
   serverRegion,
   nicknameChangesLeft,
+  tournamentWins = 0,
+  tournamentPodiums = 0,
   canInviteToClan,
   unlockedFeatures,
   isTutorialOverlayOpen,
@@ -530,6 +534,8 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
             tgActive={telegram.isActive()}
             hasOnlineSession={social.sessionReady}
             nicknameChangesLeft={nicknameChangesLeft}
+            tournamentWins={tournamentWins}
+            tournamentPodiums={tournamentPodiums}
             onOpenChangeNickname={() => {
               playSfx('nav');
               setNicknameModalOpen(true);

@@ -123,6 +123,7 @@ import { AppFeedbackOverlays } from './components/AppFeedbackOverlays';
 import { StartupAuthGateView, TelegramServerGateView } from './components/AppGateScreens';
 import { HeaderBar } from './components/HeaderBar';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
+import { fetchTournaments } from './utils/api/tournamentsApi';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
 import { AppTabRouter } from './components/AppTabRouter';
@@ -1886,6 +1887,50 @@ export default function App() {
 
   const t = I18N[state.lang];
   const claimableReferralCount = getClaimableReferralCount(state, getNetWorth(state, coins), coarseNowMs);
+  const [tournamentBadge, setTournamentBadge] = useState<{
+    claimableCount: number;
+    wins: number;
+    podiums: number;
+  }>({ claimableCount: 0, wins: 0, podiums: 0 });
+
+  useEffect(() => {
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ claimableCount?: number; tournamentWins?: number; tournamentPodiums?: number }>).detail;
+      if (!detail) return;
+      setTournamentBadge((prev) => ({
+        claimableCount: Math.max(0, Math.floor(Number(detail.claimableCount ?? prev.claimableCount) || 0)),
+        wins: Math.max(0, Math.floor(Number(detail.tournamentWins ?? prev.wins) || 0)),
+        podiums: Math.max(0, Math.floor(Number(detail.tournamentPodiums ?? prev.podiums) || 0)),
+      }));
+    };
+    window.addEventListener('tournaments-updated', onUpdated);
+    return () => window.removeEventListener('tournaments-updated', onUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!social.sessionReady) {
+      setTournamentBadge({ claimableCount: 0, wins: 0, podiums: 0 });
+      return;
+    }
+    let alive = true;
+    const syncBadge = async () => {
+      if (document.visibilityState === 'hidden') return;
+      const res = await fetchTournaments();
+      if (!alive || !res) return;
+      setTournamentBadge({
+        claimableCount: Math.max(0, Math.floor(Number(res.claimableCount) || 0)),
+        wins: Math.max(0, Math.floor(Number(res.playerTournamentWins) || 0)),
+        podiums: Math.max(0, Math.floor(Number(res.playerTournamentPodiums) || 0)),
+      });
+    };
+    void syncBadge();
+    const timer = window.setInterval(() => void syncBadge(), 90_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [social.sessionReady]);
+
   const canInviteToClan =
     social.sessionReady && hasClan(state) && getClanRoleDef(getPlayerClanRoleId(state)).canInvite;
 
@@ -1988,6 +2033,7 @@ export default function App() {
       supportOpen,
       hideMobileNav: hideMobileNavForTour,
       claimableReferralCount,
+      claimableTournamentCount: tournamentBadge.claimableCount,
       pendingClanInvitesCount: social.clanInvites.length,
       waitingMinigamesCount: minigamesSummary.totalWaiting,
       incomingFriendsCount: social.incomingFriendRequests.length,
@@ -2006,6 +2052,7 @@ export default function App() {
     }),
     [
       claimableReferralCount,
+      tournamentBadge.claimableCount,
       coins,
       handleLockedFeature,
       handleOpenDailyModal,
@@ -2459,6 +2506,8 @@ export default function App() {
               storeChannel={storeChannel}
               serverRegion={serverRegion}
               nicknameChangesLeft={nicknameChangesLeft}
+              tournamentWins={tournamentBadge.wins}
+              tournamentPodiums={tournamentBadge.podiums}
               canInviteToClan={canInviteToClan}
               unlockedFeatures={unlockedFeatures}
               isTutorialOverlayOpen={isTutorialOverlayOpen}

@@ -1,5 +1,6 @@
 import { db, withTransaction } from '../db';
 import { depositRewardToBoostVault } from '../../src/core/boostVault';
+import { computeFuturesPnlAtPrice } from '../../src/core/futuresSettlement';
 import {
   TOURNAMENT_TIER_CONFIGS,
   computeExchangeTournamentRoiPct,
@@ -15,7 +16,7 @@ import {
   type TournamentSummaryDto,
   type TournamentTier,
 } from '../../src/core/tournaments';
-import type { GameState } from '../../src/types/game';
+import type { FuturesPosition, GameState } from '../../src/types/game';
 import {
   getMemberRoleFromClan,
   resolveVerifiedNameStyleId,
@@ -41,6 +42,122 @@ function extractExchangeProfit(state: Record<string, unknown> | null | undefined
   const stats = state.stats;
   if (!stats || typeof stats !== 'object') return 0;
   return round2((stats as Record<string, unknown>).exchangeProfitTotal);
+}
+
+/**
+ * Adds any positive unrealized profit from currently open Spot or Futures positions
+ * to the registration baseline so players cannot open a profitable trade before entering,
+ * register, and immediately close it for free tournament score.
+ */
+function computePositiveUnrealizedExchangePnl(
+  state: Record<string, unknown> | null | undefined,
+  coinsRaw: unknown
+): number {
+  if (!state || typeof state !== 'object') return 0;
+  const priceMap = new Map<string, number>();
+  if (Array.isArray(coinsRaw)) {
+    for (const c of coinsRaw) {
+      if (c && typeof c === 'object') {
+        const rec = c as Record<string, unknown>;
+        const id = typeof rec.id === 'string' ? rec.id : '';
+        const price = Number(rec.price);
+        if (id && Number.isFinite(price) && price > 0) {
+          priceMap.set(id, price);
+        }
+      }
+    }
+  }
+  if (priceMap.size === 0) return 0;
+
+  let total = 0;
+
+  // 1) Open futures position
+  const fp = state.futuresPos;
+  if (fp && typeof fp === 'object' && !Array.isArray(fp)) {
+    const pos = fp as Partial<FuturesPosition>;
+    const curPrice = typeof pos.coinId === 'string' ? priceMap.get(pos.coinId) : undefined;
+    if (
+      curPrice &&
+      Number.isFinite(Number(pos.entryPrice)) &&
+      Number(pos.entryPrice) > 0 &&
+      Number.isFinite(Number(pos.margin)) &&
+      Number(pos.margin) > 0 &&
+      Number.isFinite(Number(pos.leverage)) &&
+      Number(pos.leverage) > 0 &&
+      (pos.side === 'long' || pos.side === 'short')
+    ) {
+      const { pnl } = computeFuturesPnlAtPrice(pos as FuturesPosition, curPrice);
+      if (Number.isFinite(pnl) && pnl > 0) {
+        total += pnl;
+      }
+    }
+  }
+
+  // 2) Open spot holdings with positive unrealized gain
+  const holdings = state.holdings;
+  const avgPrices = state.avgEntryPrices;
+  if (
+    holdings &&
+    typeof holdings === 'object' &&
+    !Array.isArray(holdings) &&
+    avgPrices &&
+    typeof avgPrices === 'object' &&
+    !Array.isArray(avgPrices)
+  ) {
+    const hRec = holdings as Record<string, unknown>;
+    const aRec = avgPrices as Record<string, unknown>;
+    for (const [coinId, rawQty] of Object.entries(hRec)) {
+      const qty = Number(rawQty);
+      const entry = Number(aRec[coinId]);
+      const curPrice = priceMap.get(coinId);
+      if (
+        Number.isFinite(qty) &&
+        qty > 0 &&
+        Number.isFinite(entry) &&
+        entry > 0 &&
+        curPrice &&
+        curPrice > entry
+      ) {
+        total += (curPrice - entry) * qty;
+      }
+    }
+  }
+
+  return round2(Math.max(0, total));
+}
+
+export async function loadPlayerTournamentStats(
+  uid: number
+): Promise<{ tournamentWins: number; tournamentPodiums: number }> {
+  try {
+    const soloRes = await db.query<{ wins: string | number; podiums: string | number }>(
+      `select
+         count(*) filter (where final_rank = 1)::int as wins,
+         count(*) filter (where final_rank is not null and final_rank <= 3)::int as podiums
+       from tournament_entries
+       where user_id = $1`,
+      [uid]
+    );
+    const clanRes = await db.query<{ wins: string | number; podiums: string | number }>(
+      `select
+         count(*) filter (where e.final_rank = 1)::int as wins,
+         count(*) filter (where e.final_rank is not null and e.final_rank <= 3)::int as podiums
+       from tournament_clan_entries e
+       join tournaments t on t.id = e.tournament_id
+       where t.status = 'finished'
+         and (e.member_baselines ? $1::text)`,
+      [String(uid)]
+    );
+    const wins =
+      Math.max(0, Math.floor(Number(soloRes.rows[0]?.wins) || 0)) +
+      Math.max(0, Math.floor(Number(clanRes.rows[0]?.wins) || 0));
+    const podiums =
+      Math.max(0, Math.floor(Number(soloRes.rows[0]?.podiums) || 0)) +
+      Math.max(0, Math.floor(Number(clanRes.rows[0]?.podiums) || 0));
+    return { tournamentWins: wins, tournamentPodiums: podiums };
+  } catch {
+    return { tournamentWins: 0, tournamentPodiums: 0 };
+  }
 }
 
 function parseMemberBaselines(raw: unknown): Record<string, number> {
@@ -344,7 +461,7 @@ async function computeLiveSoloStandings(
       exchangeProfit: item.exchangeProfit,
       roiPct: item.roiPct,
       isMe: item.isMe,
-      reward: getTournamentRewardForRank('solo', tier, rank),
+      reward: item.exchangeProfit > 0 ? getTournamentRewardForRank('solo', tier, rank) : null,
     };
   });
 }
@@ -487,7 +604,7 @@ async function computeLiveClanStandings(
       exchangeProfit: item.exchangeProfit,
       roiPct: item.roiPct,
       isMe: item.isMe,
-      reward: getTournamentRewardForRank('clan', tier, rank),
+      reward: item.exchangeProfit > 0 ? getTournamentRewardForRank('clan', tier, rank) : null,
     };
   });
 }
@@ -764,6 +881,9 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
     }
 
     const claimableCount = finished.filter((t) => Boolean(t.claimableReward)).length;
+    const tStats = uid
+      ? await loadPlayerTournamentStats(uid)
+      : { tournamentWins: 0, tournamentPodiums: 0 };
 
     return sendJson({
       ok: true,
@@ -780,6 +900,8 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       tournaments,
       finished,
       claimableCount,
+      playerTournamentWins: tStats.tournamentWins,
+      playerTournamentPodiums: tStats.tournamentPodiums,
     });
   }
 
@@ -1046,11 +1168,14 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         );
         if (dup.rows[0]) return { ok: false as const, status: 409, error: 'already_registered' };
 
-        const saveRes = await tx.query<{ state: Record<string, unknown> | null }>(
-          `select state from saves where user_id = $1`,
+        const saveRes = await tx.query<{ state: Record<string, unknown> | null; coins: unknown }>(
+          `select state, coins from saves where user_id = $1`,
           [uid]
         );
-        const startExchangeProfit = extractExchangeProfit(saveRes.rows[0]?.state);
+        const startExchangeProfit = round2(
+          extractExchangeProfit(saveRes.rows[0]?.state) +
+            computePositiveUnrealizedExchangePnl(saveRes.rows[0]?.state, saveRes.rows[0]?.coins)
+        );
 
         await tx.query(
           `insert into tournament_entries
@@ -1086,8 +1211,9 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         user_id: string;
         net_worth: number;
         state: Record<string, unknown> | null;
+        coins: unknown;
       }>(
-        `select p.user_id, greatest(0, p.net_worth) as net_worth, s.state
+        `select p.user_id, greatest(0, p.net_worth) as net_worth, s.state, s.coins
          from players p
          left join saves s on s.user_id = p.user_id
          where p.syndicate_tag = $1 and p.is_banned = false and (p.score_verified = true or coalesce(p.cheat_strikes, 0) = 0)`,
@@ -1098,7 +1224,9 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       const memberBaselines: Record<string, number> = {};
       for (const m of memRes.rows) {
         totalWorth += safeWorth(m.net_worth);
-        memberBaselines[String(m.user_id)] = extractExchangeProfit(m.state);
+        memberBaselines[String(m.user_id)] = round2(
+          extractExchangeProfit(m.state) + computePositiveUnrealizedExchangePnl(m.state, m.coins)
+        );
       }
       totalWorth = safeWorth(totalWorth);
       const memberCount = Math.max(1, memRes.rows.length);
@@ -1171,8 +1299,12 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
       let clanTag = '';
 
       if (scope === 'solo') {
-        const eRes = await tx.query<{ final_rank: number | null; reward_claimed_at: string | null }>(
-          `select final_rank, reward_claimed_at
+        const eRes = await tx.query<{
+          final_rank: number | null;
+          current_exchange_profit: number;
+          reward_claimed_at: string | null;
+        }>(
+          `select final_rank, current_exchange_profit, reward_claimed_at
            from tournament_entries
            where tournament_id = $1 and user_id = $2
            for update`,
@@ -1181,6 +1313,9 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         const e = eRes.rows[0];
         if (!e) return { ok: false as const, status: 404, error: 'entry_not_found' };
         if (e.reward_claimed_at) return { ok: false as const, status: 409, error: 'already_claimed' };
+        if (round2(e.current_exchange_profit) <= 0) {
+          return { ok: false as const, status: 400, error: 'no_exchange_profit' };
+        }
         rank = e.final_rank ? Math.max(1, Math.floor(Number(e.final_rank))) : null;
         reward = getTournamentRewardForRank('solo', tier, rank);
         if (!reward) return { ok: false as const, status: 400, error: 'no_reward_for_rank' };
@@ -1196,8 +1331,12 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         if (!joinedAtMs || joinedAtMs > endsAtMs) {
           return { ok: false as const, status: 403, error: 'joined_after_end' };
         }
-        const eRes = await tx.query<{ final_rank: number | null; treasury_paid_at: string | null }>(
-          `select final_rank, treasury_paid_at
+        const eRes = await tx.query<{
+          final_rank: number | null;
+          current_exchange_profit: number;
+          treasury_paid_at: string | null;
+        }>(
+          `select final_rank, current_exchange_profit, treasury_paid_at
            from tournament_clan_entries
            where tournament_id = $1 and clan_tag = $2
            for update`,
@@ -1205,6 +1344,9 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         );
         const e = eRes.rows[0];
         if (!e) return { ok: false as const, status: 404, error: 'entry_not_found' };
+        if (round2(e.current_exchange_profit) <= 0) {
+          return { ok: false as const, status: 400, error: 'no_exchange_profit' };
+        }
         rank = e.final_rank ? Math.max(1, Math.floor(Number(e.final_rank))) : null;
         reward = getTournamentRewardForRank('clan', tier, rank);
         if (!reward) return { ok: false as const, status: 400, error: 'no_reward_for_rank' };

@@ -16,6 +16,7 @@ import {
   Shield,
   Sparkles,
   Star,
+  Trophy,
   Wallet,
   X,
 } from 'lucide-react';
@@ -61,6 +62,8 @@ interface ProfileCardModalProps {
   tgActive: boolean;
   hasOnlineSession?: boolean;
   nicknameChangesLeft?: number;
+  tournamentWins?: number;
+  tournamentPodiums?: number;
   onClose: () => void;
   onSelectAvatar: (av: string) => void;
   onEquipCosmetic?: (cosmeticId: string) => void;
@@ -86,6 +89,8 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   tgActive,
   hasOnlineSession,
   nicknameChangesLeft = 1,
+  tournamentWins = 0,
+  tournamentPodiums = 0,
   onClose,
   onSelectAvatar,
   onEquipCosmetic,
@@ -696,48 +701,76 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                     <Gamepad2 className="w-3.5 h-3.5 text-indigo-300" />
                     <span>{isEn ? 'Mini-Games' : 'Мини-игры'}</span>
                   </span>
-                  <span className="text-[11px] font-mono-num text-amber-300 font-bold">
-                    {isEn ? 'Daily cups:' : 'Турниры дня:'} {state.dailyTournamentWins}
+                  <span className="text-[11px] font-mono-num text-amber-300 font-bold flex items-center gap-1">
+                    <Trophy className="w-3 h-3" />
+                    <span>
+                      {isEn ? 'Tournaments:' : 'Турниры:'} {tournamentWins}
+                      {tournamentPodiums > 0 ? ` · 🏅${tournamentPodiums}` : ''}
+                    </span>
                   </span>
                 </div>
 
-                <div className="p-2.5 grid grid-cols-3 gap-2 font-mono-num">
-                  <div className="rounded-xl bg-[#0c101b] border border-slate-800/85 p-2.5 text-center space-y-1">
-                    <div className="text-lg leading-none">🏎️</div>
-                    <div className="text-[10px] font-bold text-slate-200">{isEn ? 'Racing' : 'Гонки'}</div>
-                    <div className="text-base font-extrabold text-white">{state.stats.raceWins || 0}</div>
-                    <div className="text-[10px] text-slate-400 leading-tight">
-                      {isEn ? 'wins' : 'побед'} | 🏅{state.stats.racePodiums || 0}
-                    </div>
-                    <div className="text-[10px] text-amber-300/90 font-bold">
-                      {state.stats.raceMmr || 1000} MMR
-                    </div>
-                  </div>
+                {(() => {
+                  const fmtWr = (wins: number, games: number) =>
+                    games > 0 ? `${Math.min(100, Math.round((wins / games) * 100))}%` : '—';
+                  const rWins = Math.max(0, Math.floor(Number(state.stats.raceWins) || 0));
+                  const rGames = Math.max(rWins, Math.floor(Number(state.stats.raceGames) || 0));
+                  const rPodiums = Math.max(rWins, Math.floor(Number(state.stats.racePodiums) || 0));
+                  const mWins = Math.max(0, Math.floor(Number(state.stats.mafiaWins) || 0));
+                  const mGames = Math.max(mWins, Math.floor(Number(state.stats.mafiaGames) || 0));
+                  const bWins = Math.max(0, Math.floor(Number(state.stats.battleshipWins) || 0));
+                  const bGames = Math.max(bWins, Math.floor(Number(state.stats.battleshipGames) || 0));
+                  const bBotWins = Math.max(0, Math.floor(Number(state.stats.battleshipBotWins) || 0));
 
-                  <div className="rounded-xl bg-[#0c101b] border border-slate-800/85 p-2.5 text-center space-y-1">
-                    <div className="text-lg leading-none">🎭</div>
-                    <div className="text-[10px] font-bold text-slate-200">{isEn ? 'Mafia' : 'Мафия'}</div>
-                    <div className="text-base font-extrabold text-white">{state.stats.mafiaWins || 0}</div>
-                    <div className="text-[10px] text-slate-400 leading-tight">
-                      {isEn ? 'wins' : 'побед'}
-                    </div>
-                    <div className="text-[10px] text-slate-500">
-                      {state.stats.mafiaGames || 0} {isEn ? 'games' : 'игр'}
-                    </div>
-                  </div>
+                  return (
+                    <div className="p-2.5 grid grid-cols-3 gap-2 font-mono-num">
+                      <div className="rounded-xl bg-[#0c101b] border border-amber-500/25 p-2.5 text-center space-y-1">
+                        <div className="text-lg leading-none">🏎️</div>
+                        <div className="text-[10px] font-bold text-amber-200">{isEn ? 'Racing' : 'Гонки'}</div>
+                        <div className="text-base font-extrabold text-white leading-tight">{rWins}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          {rGames} {isEn ? 'g.' : 'игр'} ·{' '}
+                          <span className={rGames > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
+                            {fmtWr(rWins, rGames)}
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-amber-300/90 font-bold leading-tight">
+                          🏅{rPodiums} · {state.stats.raceMmr || 1000}
+                        </div>
+                      </div>
 
-                  <div className="rounded-xl bg-[#0c101b] border border-slate-800/85 p-2.5 text-center space-y-1">
-                    <div className="text-lg leading-none">⚓</div>
-                    <div className="text-[10px] font-bold text-slate-200">{isEn ? 'Battleship' : 'Морской бой'}</div>
-                    <div className="text-base font-extrabold text-white">{state.stats.battleshipWins || 0}</div>
-                    <div className="text-[10px] text-slate-400 leading-tight">
-                      PvP {(state.stats.battleshipBotWins || 0) > 0 ? `| 🤖${state.stats.battleshipBotWins}` : ''}
+                      <div className="rounded-xl bg-[#0c101b] border border-fuchsia-500/25 p-2.5 text-center space-y-1">
+                        <div className="text-lg leading-none">🎭</div>
+                        <div className="text-[10px] font-bold text-fuchsia-200">{isEn ? 'Mafia' : 'Мафия'}</div>
+                        <div className="text-base font-extrabold text-white leading-tight">{mWins}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          {mGames} {isEn ? 'g.' : 'игр'} ·{' '}
+                          <span className={mGames > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
+                            {fmtWr(mWins, mGames)}
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-slate-500 leading-tight">
+                          {isEn ? 'win rate' : 'побед'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0c101b] border border-sky-500/25 p-2.5 text-center space-y-1">
+                        <div className="text-lg leading-none">⚓</div>
+                        <div className="text-[10px] font-bold text-sky-200">{isEn ? 'Battleship' : 'Морской бой'}</div>
+                        <div className="text-base font-extrabold text-white leading-tight">{bWins}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          {bGames} {isEn ? 'g.' : 'игр'} ·{' '}
+                          <span className={bGames > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
+                            {fmtWr(bWins, bGames)}
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-slate-500 leading-tight">
+                          PvP{bBotWins > 0 ? ` · 🤖${bBotWins}` : ''}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-500">
-                      {state.stats.battleshipGames || 0} {isEn ? 'games' : 'игр'}
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
             </>
           )}

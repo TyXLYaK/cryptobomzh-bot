@@ -293,7 +293,8 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
                       <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
                       <span className={syn.teamPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                         {syn.teamPnl >= 0 ? '+' : ''}
-                        {formatUsd(syn.teamPnl, 0)}
+                        {formatUsd(syn.teamPnl, 0)}{' '}
+                        <span className="text-slate-500 font-normal">24ч</span>
                       </span>
                     </div>
                     {syn.motto && (

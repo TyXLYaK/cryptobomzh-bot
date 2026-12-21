@@ -188,6 +188,8 @@ export interface PublicPlayerProfile {
   achievementsCount: number;
   loginStreak: number;
   dailyTournamentWins: number;
+  tournamentWins?: number;
+  tournamentPodiums?: number;
   mafiaWins?: number;
   mafiaGames?: number;
   battleshipWins?: number;

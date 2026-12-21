@@ -226,7 +226,9 @@ export const ClanRosterView: React.FC<ClanRosterViewProps> = ({
                       {m.dailyPnl >= 0 ? '+' : ''}
                       {formatUsd(m.dailyPnl, 0)}
                     </div>
-                    <div className="text-[11px] text-slate-400">PnL</div>
+                    <div className="text-[11px] text-slate-400">
+                      {isEn ? 'PnL 24h' : 'PnL 24ч'}
+                    </div>
                   </div>
                   {canInspect && <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />}
                 </div>

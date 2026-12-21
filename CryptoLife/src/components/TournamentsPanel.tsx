@@ -231,7 +231,18 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
   const loadList = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
     const res = await fetchTournaments();
-    if (res) setData(res);
+    if (res) {
+      setData(res);
+      window.dispatchEvent(
+        new CustomEvent('tournaments-updated', {
+          detail: {
+            claimableCount: res.claimableCount,
+            tournamentWins: res.playerTournamentWins ?? 0,
+            tournamentPodiums: res.playerTournamentPodiums ?? 0,
+          },
+        })
+      );
+    }
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -315,9 +326,13 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
             ? en
               ? 'Reward already claimed'
               : 'Награда уже получена'
-            : en
-              ? 'Failed to claim reward'
-              : 'Не удалось забрать награду'
+            : res.error === 'no_exchange_profit'
+              ? en
+                ? 'Positive exchange profit is required for a prize'
+                : 'Для награды нужна прибыль на бирже > $0'
+              : en
+                ? 'Failed to claim reward'
+                : 'Не удалось забрать награду'
         );
         return;
       }
@@ -487,8 +502,8 @@ export const TournamentsPanel: React.FC<TournamentsPanelProps> = ({
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                         <span>
                           {en
-                            ? 'Exchange trading ROI only. Purchases & pass rewards excluded.'
-                            : 'В зачёт идёт только ROI с биржи. Покупки и пропуск не влияют.'}
+                            ? 'Exchange trading ROI only. Prizes require profit > $0.'
+                            : 'Только ROI с биржи. Для приза нужна прибыль > $0.'}
                         </span>
                       </div>
 

@@ -409,8 +409,8 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   // Build key-value boost ledger with visual icons for Research view
   const activeBoostLedger: { icon: string; label: string; value: string; tone: 'emerald' | 'sky' | 'indigo' | 'amber' }[] = [
     {
-      icon: '⚔️',
-      label: isEn ? 'Tournament PnL Bonus' : 'Бонус к турнирному PnL',
+      icon: '📈',
+      label: isEn ? 'Rating PnL Bonus' : 'Бонус к рейтингу PnL',
       value: `+${researchSummary.totalWarPnlPct}%`,
       tone: 'emerald',
     },

@@ -19,6 +19,7 @@ import {
   touchPlayerPresence,
   type ServerRouteContext,
 } from './shared';
+import { loadPlayerTournamentStats } from './tournamentRoutes';
 
 export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Response | null> {
   const { req, path, url, sendJson, readJson, authUserId, isAdminUser } = ctx;
@@ -364,6 +365,8 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
           achievementsCount: 0,
           loginStreak: 0,
           dailyTournamentWins: 0,
+          tournamentWins: 0,
+          tournamentPodiums: 0,
           seasonMedals: [],
           joinedAt: player.created_at || null,
         },
@@ -380,6 +383,7 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
     ).length;
     const netWorth = Math.max(0, Math.round(Number(player.net_worth || 0) * 100) / 100);
     const peakNetWorth = Math.max(netWorth, Math.round(Number(snap?.peakNetWorth || netWorth) * 100) / 100);
+    const tStats = await loadPlayerTournamentStats(Number(player.user_id));
 
     return sendJson({
       profile: {
@@ -409,6 +413,8 @@ export async function handleSocialRoutes(ctx: ServerRouteContext): Promise<Respo
         achievementsCount,
         loginStreak: Math.max(0, Math.trunc(Number(snap?.loginStreak) || 0)),
         dailyTournamentWins: Math.max(0, Math.trunc(Number(snap?.dailyTournamentWins) || 0)),
+        tournamentWins: tStats.tournamentWins,
+        tournamentPodiums: tStats.tournamentPodiums,
         mafiaWins: Math.max(
           Math.max(0, Math.trunc(Number(player.mafia_wins) || 0)),
           Math.max(0, Math.trunc(Number(statsObj.mafiaWins) || 0))

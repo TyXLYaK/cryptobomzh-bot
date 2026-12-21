@@ -53,6 +53,7 @@ interface NavMenusSharedProps {
   supportOpen?: boolean;
   hideMobileNav?: boolean;
   claimableReferralCount: number;
+  claimableTournamentCount?: number;
   pendingClanInvitesCount?: number;
   waitingMinigamesCount?: number;
   incomingFriendsCount?: number;
@@ -78,6 +79,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     settingsOpen,
     supportOpen = false,
     claimableReferralCount,
+    claimableTournamentCount = 0,
     pendingClanInvitesCount = 0,
     waitingMinigamesCount = 0,
     incomingFriendsCount = 0,
@@ -151,7 +153,11 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     unlockedFeatures.clans &&
     (pendingClanInvitesCount > 0 || (inClan && (state.unreadClanChat || unreadClanAnn)));
   const moreAlertCount =
-    readyTotalCount + claimableReferralCount + claimablePassCount + incomingFriendsCount;
+    readyTotalCount +
+    claimableReferralCount +
+    claimablePassCount +
+    claimableTournamentCount +
+    incomingFriendsCount;
   const hasMoreAlert = moreAlertCount > 0;
 
   const isMoreActive =
@@ -239,7 +245,13 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             {state.lang === 'en' ? 'Tournaments' : 'Турниры'}
           </span>
         </div>
-        <span className="text-xs font-bold text-slate-400 shrink-0">→</span>
+        {claimableTournamentCount > 0 ? (
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shrink-0">
+            {claimableTournamentCount}
+          </span>
+        ) : (
+          <span className="text-xs font-bold text-slate-400 shrink-0">→</span>
+        )}
       </button>
 
       {/* Compact 3x2 Grid (icon top + full unwrapped/2-line text below, zero truncation) */}
@@ -460,6 +472,7 @@ function areNavPropsEqual(prev: NavMenusSharedProps, next: NavMenusSharedProps):
     prev.supportOpen !== next.supportOpen ||
     prev.hideMobileNav !== next.hideMobileNav ||
     prev.claimableReferralCount !== next.claimableReferralCount ||
+    prev.claimableTournamentCount !== next.claimableTournamentCount ||
     prev.pendingClanInvitesCount !== next.pendingClanInvitesCount ||
     prev.waitingMinigamesCount !== next.waitingMinigamesCount ||
     prev.incomingFriendsCount !== next.incomingFriendsCount ||

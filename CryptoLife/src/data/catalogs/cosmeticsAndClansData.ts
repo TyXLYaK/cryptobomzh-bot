@@ -731,10 +731,10 @@ export const CLAN_RESEARCH_BRANCHES: ClanResearchBranchDef[] = [
     icon: '📡',
     ruTab: 'Киты',
     enTab: 'Whales',
-    ruName: 'Радар китов и турниры',
-    enName: 'Whale Radar & Wars',
-    ruSummary: 'Усиление турнирного PnL и мощные бонусы во время волны китов',
-    enSummary: 'Daily tournament PnL multipliers & Whale Wave surge bonuses',
+    ruName: 'Радар китов и рейтинг',
+    enName: 'Whale Radar & Rating',
+    ruSummary: 'Усиление рейтинга PnL и бонусы во время волны китов на бирже',
+    enSummary: 'Daily PnL rating multipliers & Whale Wave surge bonuses on exchange',
     badgeColorClass: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
   },
   {
@@ -775,8 +775,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Клановый терминал I',
     enName: 'Clan Trading Desk I',
-    ruDesc: 'Комиссия спота -6% | Турнирный PnL +2%',
-    enDesc: 'Spot fee -6% | Tournament PnL +2%',
+    ruDesc: 'Комиссия спота -6% | Рейтинг PnL +2%',
+    enDesc: 'Spot fee -6% | Rating PnL +2%',
   },
   {
     id: 'clan_trade_2',
@@ -827,8 +827,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Цитадель терминала V',
     enName: 'Terminal Citadel V',
-    ruDesc: 'Комиссия спота -10% | Маржа P2P +1% | Турнирный PnL +8%',
-    enDesc: 'Spot fee -10% | P2P spread +1% | Tournament PnL +8%',
+    ruDesc: 'Комиссия спота -10% | Маржа P2P +1% | Рейтинг PnL +8%',
+    enDesc: 'Spot fee -10% | P2P spread +1% | Rating PnL +8%',
   },
 
   // ВЕТКА 2: ПСИХОЛОГИЯ И ШТАБ (mind)
@@ -880,8 +880,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Совет стратегов IV',
     enName: 'Strategy Council IV',
-    ruDesc: 'Лимит энергии и спокойствия +16 | Утром +5⚡ | Реген 🧠 -15 сек | Турнирный PnL +4%',
-    enDesc: 'Energy & calm caps +16 | Morning +5⚡ | Calm regen -15s | Tournament PnL +4%',
+    ruDesc: 'Лимит энергии и спокойствия +16 | Утром +5⚡ | Реген 🧠 -15 сек | Рейтинг PnL +4%',
+    enDesc: 'Energy & calm caps +16 | Morning +5⚡ | Calm regen -15s | Rating PnL +4%',
   },
   {
     id: 'clan_mind_5',
@@ -946,8 +946,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Арбитражный мост IV',
     enName: 'Arbitrage Bridge IV',
-    ruDesc: 'Надбавка монет в P2P +1.2% | Турнирный PnL +3%',
-    enDesc: 'Extra coins in P2P +1.2% | Tournament PnL +3%',
+    ruDesc: 'Надбавка монет в P2P +1.2% | Рейтинг PnL +3%',
+    enDesc: 'Extra coins in P2P +1.2% | Rating PnL +3%',
   },
   {
     id: 'clan_p2p_5',
@@ -973,8 +973,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Сенсор объёмов I',
     enName: 'Volume Sensor I',
-    ruDesc: 'Турнирный PnL +3% по всем сделкам клана',
-    enDesc: 'Tournament PnL +3% on all clan trades',
+    ruDesc: 'Рейтинг PnL +3% по всем сделкам клана',
+    enDesc: 'Rating PnL +3% on all clan trades',
   },
   {
     id: 'clan_whale_2',
@@ -986,8 +986,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'Эхолот пампов II',
     enName: 'Pump Sonar II',
-    ruDesc: 'Турнирный PnL +6% во время волны китов',
-    enDesc: 'Tournament PnL +6% during Whale Waves',
+    ruDesc: 'Рейтинг PnL +6% во время волны китов',
+    enDesc: 'Rating PnL +6% during Whale Waves',
   },
   {
     id: 'clan_whale_radar',
@@ -999,8 +999,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Китовый радар III',
     enName: 'Whale Radar III',
-    ruDesc: 'Турнирный PnL +12% во время волны китов',
-    enDesc: 'Tournament PnL +12% during Whale Waves',
+    ruDesc: 'Рейтинг PnL +12% во время волны китов',
+    enDesc: 'Rating PnL +12% during Whale Waves',
   },
   {
     id: 'clan_whale_4',
@@ -1012,8 +1012,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Штаб аналитиков IV',
     enName: 'Analytics Command IV',
-    ruDesc: 'Турнирный PnL +5% по всем сделкам клана',
-    enDesc: 'Tournament PnL +5% on all clan trades',
+    ruDesc: 'Рейтинг PnL +5% по всем сделкам клана',
+    enDesc: 'Rating PnL +5% on all clan trades',
   },
   {
     id: 'clan_whale_5',
@@ -1025,8 +1025,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Гарпун Левиафана V',
     enName: 'Leviathan Harpoon V',
-    ruDesc: 'На волне китов +12% | Турнирный PnL +6% по всем сделкам',
-    enDesc: 'Whale Wave +12% | Tournament PnL +6% on all trades',
+    ruDesc: 'На волне китов +12% | Рейтинг PnL +6% по всем сделкам',
+    enDesc: 'Whale Wave +12% | Rating PnL +6% on all trades',
   },
 
   // ВЕТКА 5: ОПЕРАЦИИ И КОМФОРТ (hustle)
@@ -1091,7 +1091,7 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Операционный центр V',
     enName: 'Operations Hub V',
-    ruDesc: 'Комиссия спота -6% | Сон +5 энергии | Турнирный PnL +4%',
-    enDesc: 'Spot fee -6% | Sleep +5 energy | Tournament PnL +4%',
+    ruDesc: 'Комиссия спота -6% | Сон +5 энергии | Рейтинг PnL +4%',
+    enDesc: 'Spot fee -6% | Sleep +5 energy | Rating PnL +4%',
   },
 ];

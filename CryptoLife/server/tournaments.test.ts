@@ -141,11 +141,15 @@ describe('Tournaments domain rules and security invariants', () => {
     expect(routeSrc.includes('tournament_full')).toBe(false);
     expect(routeSrc.includes('start_exchange_profit')).toBe(true);
     expect(routeSrc.includes('member_baselines')).toBe(true);
+    expect(routeSrc.includes('computePositiveUnrealizedExchangePnl')).toBe(true);
+    expect(routeSrc.includes('no_exchange_profit')).toBe(true);
+    expect(routeSrc.includes('loadPlayerTournamentStats')).toBe(true);
     expect(indexSrc.includes('handleTournamentRoutes')).toBe(true);
     expect(typesSrc.includes("'tournaments'")).toBe(true);
     expect(typesSrc.includes('exchangeProfitTotal')).toBe(true);
     expect(saveSrc.includes("'tournaments'")).toBe(true);
     expect(navSrc.includes("data-tour=\"nav-tournaments\"")).toBe(true);
+    expect(navSrc.includes('claimableTournamentCount')).toBe(true);
     expect(routerSrc.includes("state.activeTab === 'tournaments'")).toBe(true);
     expect(panelSrc.includes('TournamentsPanel')).toBe(true);
     expect(panelSrc.includes('createPortal')).toBe(true);
