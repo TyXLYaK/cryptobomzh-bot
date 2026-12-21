@@ -46,7 +46,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
               <div className="font-extrabold text-sm text-white truncate">
                 {lang === 'en' ? 'How to analyze the market' : 'Как анализировать рынок'}
               </div>
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-[11px] text-slate-400 truncate">
                 {lang === 'en'
                   ? 'Short mentor tips — zero dry math'
                   : 'Советы наставника — просто и без лишних формул'}
@@ -81,7 +81,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
               <span className="font-bold text-white flex-1">
                 {lang === 'en' ? '1. Timeframes, AVG Line & Crosshair' : '1. Таймфреймы, линия ВХОД и прицел'}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-num font-bold text-emerald-300 shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-mono-num font-bold text-emerald-300 shrink-0">
                 2м | 15м | 1ч | 4ч
               </span>
             </div>
@@ -90,7 +90,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 ? 'Just like on real crypto exchanges, each timeframe (2m, 15m, 1h, 4h) calculates its own RSI & EMA trend. First check 1h/4h and the 24h L—H bar to see the big trend, use 15m as your balanced work view, and switch to 2m for exact entries and the dashed AVG line.'
                 : 'Как и на реальной криптобирже, у каждого таймфрейма (2м, 15м, 1ч, 4ч) свой RSI и тренд: 1ч/4ч показывают глобальное направление, 15м даёт рабочий баланс без лишнего шума, а 2м служит точным прицелом для входа и контроля пунктира «ВХОД».'}
             </p>
-            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
               <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
                 🔭 <span className="font-bold text-white">1ч / 4ч:</span>{' '}
                 {lang === 'en' ? 'main trend' : 'общий тренд'}
@@ -115,7 +115,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
               <span className="font-bold text-white flex-1">
                 {lang === 'en' ? '2. Yellow trend line (EMA)' : '2. Жёлтая линия тренда (EMA)'}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-[10px] font-mono-num font-bold text-amber-300 shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-[11px] font-mono-num font-bold text-amber-300 shrink-0">
                 EMA
               </span>
             </div>
@@ -124,7 +124,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 ? 'The yellow curve tracks average recent price and acts like a wind vane. When candles stay above a rising line, pullbacks down to the line often bounce. When price sits under a falling line, sellers control the tape — wait until candles break back above it.'
                 : 'Жёлтая кривая показывает среднюю цену последних свечей — как флюгер для направления ветра. Если свечи держатся над растущей линией, откаты к ней часто выкупают. Если курс под падающей линией, рынок давят вниз — не спеши ловить падение до разворота.'}
             </p>
-            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
               <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-2 py-1 text-emerald-200 leading-snug">
                 ▲ {lang === 'en' ? 'Above rising EMA → buyers rule' : 'Над растущей EMA → сильнее покупатели'}
               </div>
@@ -143,7 +143,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
               <span className="font-bold text-white flex-1">
                 {lang === 'en' ? '3. Market thermometer (RSI & 24h L—H)' : '3. Термометр рынка (RSI и шкала 24ч L—H)'}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-mono-num font-bold text-sky-300 shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[11px] font-mono-num font-bold text-sky-300 shrink-0">
                 RSI | 0–100
               </span>
             </div>
@@ -152,7 +152,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 ? 'RSI measures momentum specifically on the selected timeframe (so 15m can dip while 1h stays bullish), whereas the 24h L—H bar shows where price sits between the 24-hour Low and High. Best setups happen when BOTH align (e.g. near 24h Low + oversold RSI).'
                 : 'RSI показывает усталость движения именно на выбранном таймфрейме (поэтому на 15м может быть откат, пока 1ч растёт), а полоса 24ч L—H всегда показывает положение за сутки. Лучшие сделки — когда оба фактора совпадают (например, дно 24ч + низкий RSI).'}
             </p>
-            <div className="space-y-1 text-[10px]">
+            <div className="space-y-1 text-[11px]">
               <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-2 py-1 text-emerald-200 leading-snug">
                 🟢 <span className="font-bold">RSI &le; 33 / {lang === 'en' ? 'Near L' : 'у края L'}:</span>{' '}
                 {lang === 'en'
@@ -183,7 +183,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
               <span className="font-bold text-white flex-1">
                 {lang === 'en' ? '4. Candle tails, News & BTC weather' : '4. Хвосты свечей, Новости и BTC'}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/40 text-[10px] font-mono-num font-bold text-indigo-200 shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/40 text-[11px] font-mono-num font-bold text-indigo-200 shrink-0">
                 ${newsCost} ($3–$15)
               </span>
             </div>
@@ -218,7 +218,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
               <span className="font-bold text-white flex-1">
                 {lang === 'en' ? '5. Whale Waves: What happens & how to play' : '5. Волна китов: что происходит и как понимать'}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/45 text-[10px] font-mono-num font-bold text-sky-200 shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/45 text-[11px] font-mono-num font-bold text-sky-200 shrink-0">
                 :50–:59 | +10%
               </span>
             </div>
@@ -227,7 +227,7 @@ export const MarketGuideModal: React.FC<MarketGuideModalProps> = ({
                 ? 'Every hour from :50 to :59 (UTC), whales target 1 coin (marked with 🐋). Profitable closed trades on that coin get +10% bonus PnL — but the tape turns wild!'
                 : 'Каждый час с :50 по :59 на одной монете (помечена 🐋) активируется Волна китов. Прибыльные сделки по ней дают бонус +10% к PnL — но рынок в эти 10 минут ведёт себя агрессивно:'}
             </p>
-            <div className="space-y-1 text-[10.5px] leading-snug">
+            <div className="space-y-1 text-[11px] leading-snug">
               <div className="rounded-lg bg-[#070a12]/90 border border-sky-500/25 px-2.5 py-1.5 text-sky-100">
                 🌊 <span className="font-bold">{lang === 'en' ? '1.8x volatility + fair-price magnet:' : 'Волатильность ×1.8 и притяжение к норме:'}</span>{' '}
                 {lang === 'en'

@@ -2,14 +2,24 @@ import { telegram } from './telegram';
 
 export type StoreChannel = 'google_play' | 'rustore' | 'telegram' | 'web';
 
+export interface AdSsvProof {
+  txId: string;
+  ts: number;
+  sig: string;
+}
+
 declare global {
   interface Window {
     CryptoBomzhAndroidAds?: {
       requestRewardedAd?: (requestId: string) => void;
     };
-    __onCryptoBomzhAdResult?: (requestId: string, status: string) => void;
+    __onCryptoBomzhAdResult?: (
+      requestId: string,
+      status: string,
+      proof?: AdSsvProof | string | null
+    ) => void;
     CryptoBomzhAds?: {
-      showRewardedAd?: () => Promise<boolean>;
+      showRewardedAd?: () => Promise<boolean | { ok: boolean; proof?: AdSsvProof }>;
     };
     Capacitor?: {
       isNativePlatform?: () => boolean;
@@ -76,14 +86,36 @@ export function getSafeTelegramCommunityUrl(): string {
 export interface RewardedAdRunResult {
   ok: boolean;
   provider: 'native' | 'sponsor_card';
+  proof?: AdSsvProof;
   error?: 'cancelled' | 'no_fill' | 'unavailable';
 }
 
-function runAndroidYandexRewardedAd(): Promise<'rewarded' | 'cancelled' | 'no_fill'> {
+function parseAdSsvProof(raw: unknown): AdSsvProof | undefined {
+  let obj: unknown = raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!obj || typeof obj !== 'object') return undefined;
+  const rec = obj as Record<string, unknown>;
+  const txId = typeof rec.txId === 'string' ? rec.txId.trim() : '';
+  const ts = typeof rec.ts === 'number' ? rec.ts : Number(rec.ts);
+  const sig = typeof rec.sig === 'string' ? rec.sig.trim() : '';
+  if (!txId || !Number.isFinite(ts) || ts <= 0 || !sig) return undefined;
+  return { txId, ts: Math.trunc(ts), sig };
+}
+
+function runAndroidYandexRewardedAd(): Promise<{
+  status: 'rewarded' | 'cancelled' | 'no_fill';
+  proof?: AdSsvProof;
+}> {
   return new Promise((resolve) => {
     const bridge = window.CryptoBomzhAndroidAds;
     if (!bridge || typeof bridge.requestRewardedAd !== 'function') {
-      resolve('no_fill');
+      resolve({ status: 'no_fill' });
       return;
     }
 
@@ -91,22 +123,22 @@ function runAndroidYandexRewardedAd(): Promise<'rewarded' | 'cancelled' | 'no_fi
     let settled = false;
     const prevHandler = window.__onCryptoBomzhAdResult;
 
-    const finish = (status: 'rewarded' | 'cancelled' | 'no_fill') => {
+    const finish = (status: 'rewarded' | 'cancelled' | 'no_fill', proof?: AdSsvProof) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
       if (window.__onCryptoBomzhAdResult === handler) {
         window.__onCryptoBomzhAdResult = prevHandler;
       }
-      resolve(status);
+      resolve({ status, proof });
     };
 
-    const handler = (cbId: string, status: string) => {
+    const handler = (cbId: string, status: string, rawProof?: AdSsvProof | string | null) => {
       if (cbId !== requestId) {
-        prevHandler?.(cbId, status);
+        prevHandler?.(cbId, status, rawProof);
         return;
       }
-      if (status === 'rewarded') finish('rewarded');
+      if (status === 'rewarded') finish('rewarded', parseAdSsvProof(rawProof));
       else if (status === 'cancelled') finish('cancelled');
       else finish('no_fill');
     };
@@ -126,8 +158,8 @@ function runAndroidYandexRewardedAd(): Promise<'rewarded' | 'cancelled' | 'no_fi
  * Runs a rewarded ad using the active platform SDK:
  * - Telegram Mini App -> disabled (returns unavailable)
  * - Android native Yandex Mobile Ads bridge (CryptoBomzhAndroidAds) -> real Yandex RewardedAd
- * - Custom native bridge (CryptoBomzhAds) -> native rewarded video
- * - Web fallback -> 5s interactive sponsor countdown (still capped 5/day on server)
+ * - Web / custom bridge (CryptoBomzhAds) -> web ad SDK when attached (supports optional SSV proof)
+ * - Web fallback -> 5s interactive sponsor countdown until a browser ad SDK is attached (capped 5/day on server)
  */
 export async function runRewardedAd(options?: {
   onCountdownTick?: (secondsLeft: number) => void;
@@ -140,24 +172,29 @@ export async function runRewardedAd(options?: {
     window.CryptoBomzhAndroidAds &&
     typeof window.CryptoBomzhAndroidAds.requestRewardedAd === 'function'
   ) {
-    const status = await runAndroidYandexRewardedAd();
-    if (status === 'rewarded') return { ok: true, provider: 'native' };
-    if (status === 'cancelled') return { ok: false, provider: 'native', error: 'cancelled' };
+    const res = await runAndroidYandexRewardedAd();
+    if (res.status === 'rewarded') return { ok: true, provider: 'native', proof: res.proof };
+    if (res.status === 'cancelled') return { ok: false, provider: 'native', error: 'cancelled' };
     return { ok: false, provider: 'native', error: 'no_fill' };
   }
 
   if (window.CryptoBomzhAds && typeof window.CryptoBomzhAds.showRewardedAd === 'function') {
     try {
-      const completed = await window.CryptoBomzhAds.showRewardedAd();
-      return completed
-        ? { ok: true, provider: 'native' }
+      const result = await window.CryptoBomzhAds.showRewardedAd();
+      if (typeof result === 'boolean') {
+        return result
+          ? { ok: true, provider: 'native' }
+          : { ok: false, provider: 'native', error: 'cancelled' };
+      }
+      return result?.ok
+        ? { ok: true, provider: 'native', proof: parseAdSsvProof(result.proof) }
         : { ok: false, provider: 'native', error: 'cancelled' };
     } catch {
       return { ok: false, provider: 'native', error: 'no_fill' };
     }
   }
 
-  // Clean 5-second sponsor countdown fallback on Web / before ad network setup
+  // Clean 5-second sponsor countdown fallback on Web before a browser ad SDK (e.g. RSYa / H5) is attached
   for (let sec = 5; sec >= 1; sec -= 1) {
     options?.onCountdownTick?.(sec);
     await new Promise((resolve) => window.setTimeout(resolve, 1000));

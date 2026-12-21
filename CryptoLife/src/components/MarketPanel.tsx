@@ -895,7 +895,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                 {formatUsdUnit(activeCoin.price)}
               </span>
               <span
-                className={`text-[10px] sm:text-[11px] font-bold whitespace-nowrap ${
+                className={`text-[11px] font-bold whitespace-nowrap ${
                   pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
@@ -908,13 +908,13 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
           <div className="flex items-center gap-1.5 min-w-0 justify-end">
             <div className="flex flex-col items-end leading-tight font-mono-num min-w-0 text-right">
               <span
-                className={`text-[10.5px] sm:text-xs font-bold whitespace-nowrap ${
+                className={`text-[11px] sm:text-xs font-bold whitespace-nowrap ${
                   heldQty > 0 ? 'text-sky-300' : 'text-slate-500'
                 }`}
               >
                 {formatCoinQty(heldQty, activeCoin.id)} {activeCoin.name}
               </span>
-              <div className="flex items-center gap-1 text-[10px] sm:text-[11px] whitespace-nowrap">
+              <div className="flex items-center gap-1 text-[11px] whitespace-nowrap">
                 <span className={heldQty > 0 ? 'text-slate-200 font-semibold' : 'text-slate-500'}>
                   {formatUsd(heldQty * activeCoin.price)}
                 </span>
@@ -952,7 +952,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                       : 'Переключить на линию'
                 }
                 aria-label={state.chartStyle === 'line' ? t.chartCandlesLabel : t.chartLineLabel}
-                className="h-8 w-8 sm:w-auto px-0 sm:px-2 rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 transition active:scale-95 bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 text-white shrink-0"
+                className="h-8 w-8 sm:w-auto px-0 sm:px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 text-white shrink-0"
               >
                 {state.chartStyle === 'candles' ? (
                   <>
@@ -1022,7 +1022,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                       : 'Переключить на линию'
                 }
                 aria-label={state.chartStyle === 'line' ? t.chartCandlesLabel : t.chartLineLabel}
-                className="h-7 w-7 sm:w-auto px-0 sm:px-2 rounded-md text-[10.5px] font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 text-white"
+                className="h-7 w-7 sm:w-auto px-0 sm:px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 text-white"
               >
                 {state.chartStyle === 'candles' ? (
                   <>
@@ -1079,7 +1079,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                   setProChartToolsOpen((v) => !v);
                 }}
                 aria-expanded={proChartToolsOpen}
-                className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1 transition active:scale-95 whitespace-nowrap ${
+                className={`h-7 px-2 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition active:scale-95 whitespace-nowrap ${
                   proChartToolsOpen || activeProCount > 0
                     ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 border border-sky-300/75 text-slate-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_8px_rgba(125,211,252,0.14)]'
                     : 'bg-[#070a12] border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800/60'
@@ -1088,7 +1088,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                 <SlidersHorizontal className="w-3 h-3 shrink-0" />
                 <span>{state.lang === 'en' ? 'Pro' : 'Про'}</span>
                 {activeProCount > 0 && (
-                  <span className="font-mono-num text-[9.5px] text-sky-200 font-extrabold">
+                  <span className="font-mono-num text-[11px] text-sky-200 font-extrabold">
                     {activeProCount}
                   </span>
                 )}
@@ -1129,7 +1129,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
           {/* Customizable Pro Chart Tools Checklist (each user picks exact tools to show) */}
           {!isRookieMarket && proChartToolsOpen && (
             <div className="px-2 py-2 bg-[#090d18]/95 border-b border-slate-800/80 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 font-semibold px-0.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-semibold px-0.5">
                 <span>
                   {state.lang === 'en'
                     ? 'Choose indicators & tools to display:'
@@ -1269,7 +1269,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                     </span>
                     <span className="min-w-0 leading-tight">
                       <span className="block text-[11px] font-extrabold truncate">{opt.label}</span>
-                      <span className="block text-[9.5px] opacity-75 truncate">{opt.sub}</span>
+                      <span className="block text-[11px] opacity-75 truncate">{opt.sub}</span>
                     </span>
                   </button>
                 ))}
@@ -1354,7 +1354,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
               className="w-full flex items-center justify-between gap-2 text-[11px] text-left"
             >
               <div className="flex items-center gap-1.5 min-w-0 shrink">
-                <span className="px-1 py-[1px] rounded bg-slate-800/90 border border-slate-700/80 text-[9.5px] font-mono-num font-bold text-slate-300 shrink-0 leading-none">
+                <span className="px-1.5 py-0.5 rounded bg-slate-800/70 text-[11px] font-mono-num font-bold text-slate-300 shrink-0 leading-none">
                   {tfBadgeLabel}
                 </span>
                 {showRsi && (
@@ -1421,10 +1421,10 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
               <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 justify-end font-mono-num shrink-0">
                 {showRange24h && (
                   <>
-                    <span className="text-[9px] sm:text-[9.5px] text-slate-500 font-semibold shrink-0">
+                    <span className="text-[11px] text-slate-400 font-semibold shrink-0">
                       {state.lang === 'en' ? '24h' : '24ч'}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-bold shrink-0">L</span>
+                    <span className="text-[11px] text-slate-400 font-bold shrink-0">L</span>
                     <div className="relative w-10 sm:w-20 h-1.5 rounded-full bg-slate-800 overflow-visible">
                       <div
                         className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-emerald-500/70 via-amber-400/70 to-rose-500/70"
@@ -1441,8 +1441,8 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                         style={{ left: `${rangePosPct}%` }}
                       />
                     </div>
-                    <span className="text-[10px] text-slate-400 font-bold shrink-0">H</span>
-                    <span className="text-[10.5px] text-slate-200 font-bold shrink-0">{rangePosPct}%</span>
+                    <span className="text-[11px] text-slate-400 font-bold shrink-0">H</span>
+                    <span className="text-[11px] text-slate-200 font-bold shrink-0">{rangePosPct}%</span>
                   </>
                 )}
                 {!analyticsExpanded &&
@@ -1868,7 +1868,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                     )}
                   </span>
                   {buySpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+                    <span className="text-[11px] text-white/90 font-bold truncate max-w-full">
                       +{formatCoinQty(buySpotQty, activeCoin.id)} {activeCoin.name}
                     </span>
                   )}
@@ -1906,7 +1906,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                     )}
                   </span>
                   {sellSpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+                    <span className="text-[11px] text-white/90 font-bold truncate max-w-full">
                       {formatCoinQty(sellSpotQty, activeCoin.id)} {activeCoin.name}
                       {spotSellEstPnl !== null
                         ? ` | ${spotSellEstPnl >= 0 ? '+' : ''}${formatUsd(
@@ -1923,7 +1923,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
                 <div className="flex items-center justify-between gap-2 h-11 px-2.5 rounded-xl bg-[#0c101b] border border-indigo-500/45">
                   <div className="min-w-0 flex items-center gap-2">
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold shrink-0 ${
                         activePos.side === 'long'
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
                           : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'

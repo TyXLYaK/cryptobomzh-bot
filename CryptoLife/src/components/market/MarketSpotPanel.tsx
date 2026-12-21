@@ -573,7 +573,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                     <span className="text-slate-400">@ {formatUsdUnit(ord.targetPrice)}</span>
                   </div>
                   {ord.side === 'sell' && typeof entryBasis === 'number' && entryBasis > 0 && estPnl !== null ? (
-                    <div className="text-[10px] leading-tight truncate text-slate-400">
+                    <div className="text-[11px] leading-tight truncate text-slate-400">
                       <span>
                         {en ? 'Entry' : 'Вход'} {formatUsdUnit(entryBasis)} →{' '}
                       </span>
@@ -583,7 +583,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
                       </span>
                     </div>
                   ) : ord.side === 'buy' && ord.lockedUsd > 0 ? (
-                    <div className="text-[10px] leading-tight truncate text-slate-400">
+                    <div className="text-[11px] leading-tight truncate text-slate-400">
                       {en ? 'Locked' : 'Заморожено'}: {formatUsd(ord.lockedUsd, ord.lockedUsd >= 100 ? 0 : 2)}
                     </div>
                   ) : null}

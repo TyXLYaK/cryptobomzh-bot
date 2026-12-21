@@ -255,18 +255,18 @@ export const CoinPickerSheet: React.FC<CoinPickerSheetProps> = ({
                         <span className="text-[11px] text-slate-400 truncate">{c.full}</span>
                         {isWhale && <span className="text-xs shrink-0">🐋</span>}
                         {isBottomZone && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-bold text-emerald-300 whitespace-nowrap">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-300 whitespace-nowrap">
                             {en ? '24h Low' : 'Дно 24ч'}
                           </span>
                         )}
                         {isTopZone && (
-                          <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/40 text-[9px] font-bold text-rose-300 whitespace-nowrap">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/40 text-[11px] font-bold text-rose-300 whitespace-nowrap">
                             {en ? '24h High' : 'Пик 24ч'}
                           </span>
                         )}
                       </div>
                       {qty > 0 && (
-                        <div className="text-[10px] text-sky-300 font-mono-num">
+                        <div className="text-[11px] text-sky-300 font-mono-num">
                           {formatCoinQty(qty, c.id)} {c.name}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{formatUsd(qty * c.price)}
                         </div>
                       )}
@@ -283,7 +283,7 @@ export const CoinPickerSheet: React.FC<CoinPickerSheetProps> = ({
                     </div>
                     <div className="text-right font-mono-num shrink-0 min-w-[78px]">
                       <div className="text-xs font-bold text-white">{formatUsdUnit(c.price)}</div>
-                      <div className="flex items-center justify-end gap-1.5 text-[10px]">
+                      <div className="flex items-center justify-end gap-1.5 text-[11px]">
                         <span
                           className={`font-bold ${
                             change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'

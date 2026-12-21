@@ -146,7 +146,7 @@ export const RookieMissionStrip: React.FC<RookieMissionStripProps> = React.memo(
             <div className="text-xs font-extrabold text-white leading-tight truncate">
               {activeStep.title}
             </div>
-            <div className="text-[10.5px] text-slate-400 leading-tight truncate mt-0.5">
+            <div className="text-[11px] text-slate-400 leading-tight truncate mt-0.5">
               {activeStep.hint}
             </div>
           </div>

@@ -12,7 +12,7 @@ const NewsStatusBadge: React.FC<{ fallbackSecLeft: number; lang: Lang }> = React
     return (
       <>
         <span
-          className={`inline-flex items-center gap-0.5 text-[10px] font-bold shrink-0 whitespace-nowrap ${
+          className={`inline-flex items-center gap-0.5 text-[11px] font-bold shrink-0 whitespace-nowrap ${
             secLeft >= 29
               ? 'text-sky-300'
               : secLeft >= 6
@@ -33,7 +33,7 @@ const NewsStatusBadge: React.FC<{ fallbackSecLeft: number; lang: Lang }> = React
             'Отыграно'
           )}
         </span>
-        <span className="text-[10px] font-mono-num text-slate-500 shrink-0 tabular-nums">
+        <span className="text-[11px] font-mono-num text-slate-400 shrink-0 tabular-nums">
           {secLeft}s
         </span>
       </>
@@ -112,7 +112,7 @@ export const MarketNewsBar: React.FC<MarketNewsBarProps> = ({
             setIsNewsExpanded(true);
           }}
           title={t.analyzeBtn}
-          className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+          className="h-7 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
         >
           <Search className="w-2.5 h-2.5" />
           {!newsUnlocked ? <span className="font-mono-num">${newsCost}</span> : <span>{t.analyzeBtn}</span>}
@@ -130,7 +130,7 @@ export const MarketNewsBar: React.FC<MarketNewsBarProps> = ({
                   : `Киты: ${whale.coinId} (+10% PnL)`}
               </span>
             </div>
-            <div className="text-[10px] text-amber-200/85 leading-tight truncate">
+            <div className="text-[11px] text-amber-200/90 leading-tight truncate">
               {en
                 ? '1.8x swings & stop-hunts | go light on leverage'
                 : 'Волатильность ×1.8 и ложные шипы | осторожнее с плечами'}
@@ -142,7 +142,7 @@ export const MarketNewsBar: React.FC<MarketNewsBarProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectCoin(whale.coinId)}
-                className="px-1.5 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[10px] font-bold transition whitespace-nowrap"
+                className="px-2 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[11px] font-bold transition whitespace-nowrap"
               >
                 {whale.coinId} →
               </button>
@@ -164,7 +164,7 @@ export const MarketNewsBar: React.FC<MarketNewsBarProps> = ({
                   playSfx?.('click');
                   setShowArchive((v) => !v);
                 }}
-                className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 shrink-0 transition ${
+                className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
                   showArchive
                     ? 'bg-slate-800 border-slate-600 text-white'
                     : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
@@ -195,7 +195,7 @@ export const MarketNewsBar: React.FC<MarketNewsBarProps> = ({
                           key={cid}
                           type="button"
                           onClick={() => onSelectCoin(cid as CoinId)}
-                          className={`h-6 px-2 rounded-md border text-[10px] font-bold font-mono-num inline-flex items-center gap-1 transition active:scale-95 ${
+                          className={`h-7 px-2 rounded-md border text-[11px] font-bold font-mono-num inline-flex items-center gap-1 transition active:scale-95 ${
                             positive
                               ? isCur
                                 ? 'bg-emerald-500/30 border-emerald-300 text-emerald-100'

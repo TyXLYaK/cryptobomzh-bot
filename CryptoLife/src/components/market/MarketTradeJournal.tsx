@@ -59,7 +59,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
           <span className="text-[11px] sm:text-xs font-extrabold text-white truncate">
             {t.tradeHistoryTitle}
           </span>
-          <span className="text-[10.5px] font-mono-num text-slate-400 truncate">
+          <span className="text-[11px] font-mono-num text-slate-400 truncate">
             ({tradeHistory.length}
             {histStats.closedCount > 0 ? (
               <span

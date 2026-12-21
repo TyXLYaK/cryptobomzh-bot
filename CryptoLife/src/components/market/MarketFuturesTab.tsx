@@ -259,7 +259,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                   {activePos.side === 'long' ? 'LONG' : 'SHORT'} {activePos.coinId} x{activePos.leverage}
                 </span>
                 {activePosRoe <= -65 && (
-                  <span className="px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-400/60 text-[10.5px] font-black text-rose-200 uppercase tracking-wide shrink-0">
+                  <span className="px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-400/60 text-[11px] font-black text-rose-200 uppercase tracking-wide shrink-0">
                     {state.lang === 'en' ? 'LIQ RISK' : 'РИСК ЛИКВ.'}
                   </span>
                 )}

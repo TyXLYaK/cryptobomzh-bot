@@ -31,6 +31,19 @@
       ]
     },
     {
+      "source": "/ads.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
@@ -66,7 +79,7 @@
       "destination": "https://eu.cryptohobo.ru/functions/v1/:path*"
     },
     {
-      "source": "/((?!assets/|src/assets/|downloads/|api/|functions/v1/|sw\\.js|manifest\\.webmanifest).*)",
+      "source": "/((?!assets/|src/assets/|downloads/|api/|functions/v1/|sw\\.js|manifest\\.webmanifest|ads\\.txt).*)",
       "destination": "/index.html"
     }
   ]

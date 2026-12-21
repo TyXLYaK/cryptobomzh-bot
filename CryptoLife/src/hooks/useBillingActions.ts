@@ -451,7 +451,7 @@ export function useBillingActions({
       if (hasPendingSync()) {
         await flushPendingSync({ keepalive: false });
       }
-      const claim = await claimAdReward();
+      const claim = await claimAdReward(adRes.proof);
       if (!claim.ok) {
         if (claim.error === 'ad_daily_limit_reached') {
           setDailyAdsUsed(dailyAdsLimit);
@@ -468,6 +468,12 @@ export function useBillingActions({
             stateRef.current.lang === 'en'
               ? `Please wait ${sec}s before next ad.`
               : `Подожди ${sec} сек. до следующего просмотра.`
+          );
+        } else if (claim.error === 'ad_reward_already_claimed') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'This ad reward was already claimed.'
+              : 'Награда за этот просмотр уже начислена.'
           );
         } else {
           notify(

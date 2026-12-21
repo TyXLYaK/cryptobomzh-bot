@@ -132,6 +132,10 @@ const serverTransferMigrationUrl = new URL(
   './migrations/202612180026_server_transfer.sql',
   import.meta.url
 );
+const adReceiptsMigrationUrl = new URL(
+  './migrations/202612210027_ad_reward_receipts.sql',
+  import.meta.url
+);
 
 async function readCombinedFiles(relPaths: string[]): Promise<string> {
   const parts = await Promise.all(
@@ -286,12 +290,15 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       await db.exec(await readFile(raceLapRecordsMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanContractsMigrationUrl, 'utf8'));
       await db.exec(await readFile(serverTransferMigrationUrl, 'utf8'));
+      await db.exec(await readFile(adReceiptsMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications', 'ad_reward_receipts')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('ad_reward_receipts.tx_id')).toBe(true);
+      expect(names.has('ad_reward_receipts.user_id')).toBe(true);
       expect(names.has('clans.weekly_contracts')).toBe(true);
       expect(names.has('players.migrated_from_region')).toBe(true);
       expect(names.has('players.exported_to_region')).toBe(true);
@@ -653,6 +660,19 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       expect(otpNotifGrants.rows[0]?.service_tokens).toBe(true);
       expect(otpNotifGrants.rows[0]?.anon_notif).toBe(false);
       expect(otpNotifGrants.rows[0]?.service_notif).toBe(true);
+
+      const adReceiptGrants = await db.query<{
+        anon_receipts: boolean;
+        auth_receipts: boolean;
+        service_receipts: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.ad_reward_receipts', 'SELECT') as anon_receipts,
+                has_table_privilege('authenticated', 'public.ad_reward_receipts', 'SELECT') as auth_receipts,
+                has_table_privilege('service_role', 'public.ad_reward_receipts', 'INSERT') as service_receipts`
+      );
+      expect(adReceiptGrants.rows[0]?.anon_receipts).toBe(false);
+      expect(adReceiptGrants.rows[0]?.auth_receipts).toBe(false);
+      expect(adReceiptGrants.rows[0]?.service_receipts).toBe(true);
     } finally {
       await db.close();
     }

@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import { BALANCE } from '../../core/balance';
 import { getOptionHardCap, getOptionPayoutMult } from '../../core/options';
 import type { I18N } from '../../data/gameData';
@@ -53,6 +53,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
   onSetOptionStake,
   onSetOptionDuration,
 }) => {
+  const [showHistory, setShowHistory] = useState(false);
   const clockNowMs = useClockMs(state.activeOption ? 1000 : 15_000, propNowMs === undefined);
   const nowMs = propNowMs ?? clockNowMs;
   const optHardCap = getOptionHardCap(netWorth, state.housingId);
@@ -123,7 +124,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
               <CoinIcon coinId={optCoin.id} className="w-4 h-4" />
               <span className="text-xs font-extrabold text-white">{optCoin.name}</span>
               <span
-                className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold border shrink-0 whitespace-nowrap ${
                   activeOpt.direction === 'up'
                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                     : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
@@ -137,7 +138,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                     ? '▼ LOWER'
                     : '▼ НИЖЕ'}
               </span>
-              <span className="text-[10px] font-mono-num text-slate-400">
+              <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap">
                 {activeOpt.durationSec}s | x{activeOpt.payoutMult.toFixed(2)}
               </span>
             </div>
@@ -155,17 +156,17 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num">
-            <div className="rounded-lg bg-slate-900/70 px-2 py-1">
-              <div className="text-[9px] text-slate-400">
+          <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono-num pt-0.5">
+            <div className="rounded-lg bg-slate-900/50 px-2 py-1">
+              <div className="text-[11px] text-slate-400 leading-tight">
                 {state.lang === 'en' ? 'Strike' : 'Страйк'}
               </div>
-              <div className="font-bold text-slate-200 truncate">
+              <div className="font-bold text-slate-100 truncate">
                 {formatUsdUnit(activeOpt.strikePrice)}
               </div>
             </div>
-            <div className="rounded-lg bg-slate-900/70 px-2 py-1">
-              <div className="text-[9px] text-slate-400">
+            <div className="rounded-lg bg-slate-900/50 px-2 py-1">
+              <div className="text-[11px] text-slate-400 leading-tight">
                 {state.lang === 'en' ? 'Now' : 'Сейчас'}
               </div>
               <div
@@ -176,12 +177,12 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                 {formatUsdUnit(optCoin.price)}
               </div>
             </div>
-            <div className="rounded-lg bg-slate-900/70 px-2 py-1 text-right">
-              <div className="text-[9px] text-slate-400">
+            <div className="rounded-lg bg-slate-900/50 px-2 py-1 text-right">
+              <div className="text-[11px] text-slate-400 leading-tight">
                 {state.lang === 'en' ? 'Status' : 'Прогноз'}
               </div>
               <div
-                className={`font-extrabold ${
+                className={`font-extrabold truncate ${
                   optIsTie ? 'text-amber-300' : optWinning ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
@@ -200,7 +201,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
             <button
               type="button"
               onClick={() => onSelectCoin(activeOpt.coinId)}
-              className="w-full h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-amber-200 transition"
+              className="w-full h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-amber-200 transition"
             >
               {state.lang === 'en'
                 ? `View ${activeOpt.coinId} chart →`
@@ -385,46 +386,85 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
         </>
       )}
 
-      {state.optionHistory.length > 0 && (
-        <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
-          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            {state.lang === 'en' ? 'Recent options' : 'Последние опционы'}
-          </div>
-          <div className="space-y-1 max-h-28 overflow-y-auto custom-scroll">
-            {state.optionHistory.slice(0, 5).map((h) => (
-              <div
-                key={h.id}
-                className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num"
-              >
-                <div className="min-w-0 truncate">
-                  <span className={h.direction === 'up' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                    {h.direction === 'up' ? '▲' : '▼'}
-                  </span>{' '}
-                  <span className="text-white font-bold">{h.coinId}</span>{' '}
-                  <span className="text-slate-400">{h.durationSec}s | ${h.stake}</span>
-                </div>
-                <span
-                  className={`font-bold shrink-0 ${
-                    h.outcome === 'win'
-                      ? 'text-emerald-400'
-                      : h.outcome === 'tie'
-                        ? 'text-amber-300'
-                        : 'text-rose-400'
-                  }`}
-                >
-                  {h.outcome === 'win'
-                    ? `+${formatUsd(h.pnlUsd)}`
-                    : h.outcome === 'tie'
-                      ? state.lang === 'en'
-                        ? 'PUSH'
-                        : 'ВОЗВРАТ'
-                      : `-${formatUsd(h.stake)}`}
-                </span>
+      {state.optionHistory.length > 0 && (() => {
+        const last = state.optionHistory[0];
+        const count = Math.min(5, state.optionHistory.length);
+        return (
+          <div className="pt-1.5 border-t border-slate-800/70 space-y-1">
+            <button
+              type="button"
+              aria-expanded={showHistory}
+              onClick={() => setShowHistory((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 py-1 text-[11px] font-bold text-slate-400 hover:text-slate-200 transition"
+            >
+              <span className="truncate">
+                {state.lang === 'en' ? 'Recent options' : 'Последние опционы'}{' '}
+                <span className="font-mono-num text-slate-500">({count})</span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0 font-mono-num">
+                {!showHistory && last && (
+                  <span
+                    className={
+                      last.outcome === 'win'
+                        ? 'text-emerald-400 font-bold'
+                        : last.outcome === 'tie'
+                          ? 'text-amber-300 font-bold'
+                          : 'text-rose-400 font-bold'
+                    }
+                  >
+                    {last.coinId}{' '}
+                    {last.outcome === 'win'
+                      ? `+${formatUsd(last.pnlUsd)}`
+                      : last.outcome === 'tie'
+                        ? state.lang === 'en'
+                          ? 'PUSH'
+                          : 'ВОЗВРАТ'
+                        : `-${formatUsd(last.stake)}`}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${showHistory ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
+            {showHistory && (
+              <div className="space-y-1 max-h-32 overflow-y-auto custom-scroll">
+                {state.optionHistory.slice(0, 5).map((h) => (
+                  <div
+                    key={h.id}
+                    className="rounded-lg bg-[#070a12] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num"
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className={h.direction === 'up' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                        {h.direction === 'up' ? '▲' : '▼'}
+                      </span>{' '}
+                      <span className="text-white font-bold">{h.coinId}</span>{' '}
+                      <span className="text-slate-400">{h.durationSec}s | ${h.stake}</span>
+                    </div>
+                    <span
+                      className={`font-bold shrink-0 ${
+                        h.outcome === 'win'
+                          ? 'text-emerald-400'
+                          : h.outcome === 'tie'
+                            ? 'text-amber-300'
+                            : 'text-rose-400'
+                      }`}
+                    >
+                      {h.outcome === 'win'
+                        ? `+${formatUsd(h.pnlUsd)}`
+                        : h.outcome === 'tie'
+                          ? state.lang === 'en'
+                            ? 'PUSH'
+                            : 'ВОЗВРАТ'
+                          : `-${formatUsd(h.stake)}`}
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

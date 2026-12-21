@@ -69,7 +69,7 @@ export const PriceAlertPopover: React.FC<PriceAlertPopoverProps> = ({
                 playSfx?.('click');
                 onChangeTargetInput(String(preset));
               }}
-              className={`px-2 py-1 rounded-lg border text-[10px] font-extrabold font-mono-num transition ${
+              className={`px-2 py-1 rounded-lg border text-[11px] font-extrabold font-mono-num transition ${
                 pct > 0
                   ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/20'
                   : 'bg-rose-500/10 border-rose-400/30 text-rose-300 hover:bg-rose-500/20'

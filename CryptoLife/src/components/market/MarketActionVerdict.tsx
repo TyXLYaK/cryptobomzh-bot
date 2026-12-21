@@ -237,7 +237,7 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
         <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[11px] leading-snug">
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10.5px] font-extrabold shrink-0 whitespace-nowrap ${badgeCls}`}
+              className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[11px] font-extrabold shrink-0 whitespace-nowrap ${badgeCls}`}
             >
               {shortBadge}
             </span>
@@ -250,7 +250,7 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
                 playSfx?.('click');
                 onQuickSellAll();
               }}
-              className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-[10.5px] font-bold text-emerald-200 shrink-0 transition active:scale-95"
+              className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-bold text-emerald-200 shrink-0 transition active:scale-95"
             >
               100% →
             </button>
@@ -261,7 +261,7 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
       {analyticsExpanded && (
         <div className="pt-1.5 border-t border-slate-800/70 space-y-1.5">
           <div
-            className={`text-[10.5px] font-bold flex items-center gap-1.5 ${
+            className={`text-[11px] font-bold flex items-center gap-1.5 ${
               trendSignal.tone === 'emerald'
                 ? 'text-emerald-300'
                 : trendSignal.tone === 'rose'
@@ -280,8 +280,8 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
             )}
             <span>{lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}</span>
           </div>
-          <div className={`text-[10.5px] leading-snug font-medium ${verdictTone}`}>{verdictText}</div>
-          <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
+          <div className={`text-[11px] leading-snug font-medium ${verdictTone}`}>{verdictText}</div>
+          <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num flex-wrap">
             <div className="flex items-center gap-2.5 shrink-0">
               <span className="text-slate-400">
                 {lang === 'en' ? '1h:' : '1ч:'}{' '}
@@ -303,7 +303,7 @@ export const MarketActionVerdict: React.FC<MarketActionVerdictProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectCoin('BTC')}
-                className="font-mono-num text-[10.5px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
+                className="font-mono-num text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
               >
                 <span className="text-amber-300 font-bold">BTC</span>
                 <span className="text-slate-500">{lang === 'en' ? '1h' : '1ч'}</span>

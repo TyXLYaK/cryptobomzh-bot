@@ -123,7 +123,11 @@ export interface AdRewardResponse {
   error?: string;
 }
 
-export async function claimAdReward(): Promise<AdRewardResponse> {
+export async function claimAdReward(proof?: {
+  txId: string;
+  ts: number;
+  sig: string;
+}): Promise<AdRewardResponse> {
   if (!sessionState.token) return { ok: false, error: 'unauthorized' };
   await flushPendingSync();
   try {
@@ -133,7 +137,7 @@ export async function claimAdReward(): Promise<AdRewardResponse> {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sessionState.token}`,
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify(proof ? { txId: proof.txId, ts: proof.ts, sig: proof.sig } : {}),
     });
     const data = (await res.json().catch(() => null)) as AdRewardResponse | null;
     if (res.ok && data?.ok) return data;

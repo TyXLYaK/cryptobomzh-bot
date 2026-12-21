@@ -76,12 +76,12 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               </span>
 
               {progress.claimed ? (
-                <span className="text-[10.5px] text-emerald-300 font-bold truncate">
+                <span className="text-[11px] text-emerald-300 font-bold truncate">
                   {en ? 'Cleared' : 'Пройден'}
                 </span>
               ) : progress.isJoined ? (
                 <span
-                  className={`text-[10.5px] font-mono-num font-extrabold truncate ${
+                  className={`text-[11px] font-mono-num font-extrabold truncate ${
                     progress.effectiveRoiPct >= targetRoi
                       ? 'text-emerald-300'
                       : progress.liveRoiPct < 0
@@ -93,7 +93,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
                   {progress.effectiveRoiPct.toFixed(1)}%/{targetRoi}%
                 </span>
               ) : (
-                <span className="text-[10.5px] font-mono-num text-slate-300 truncate">
+                <span className="text-[11px] font-mono-num text-slate-300 truncate">
                   +{targetRoi}%
                   <span className="hidden min-[360px]:inline">
                     {' '}
@@ -109,7 +109,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               )}
 
               <span className="text-slate-500 font-semibold shrink-0" aria-hidden="true">|</span>
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono-num text-slate-400 shrink-0">
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-mono-num text-slate-400 shrink-0">
                 <Timer className="w-3 h-3 shrink-0" />
                 <span>{formatMmSs(progress.window.secLeft)}</span>
               </span>
@@ -122,14 +122,14 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
 
           <div className="shrink-0 flex items-center gap-1">
             {progress.claimed ? (
-              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-extrabold text-emerald-300 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-extrabold text-emerald-300 whitespace-nowrap">
                 ✓ {en ? 'Done' : 'Готово'}
               </span>
             ) : progress.canClaim ? (
               <button
                 type="button"
                 onClick={onClaimChallenge}
-                className="h-6 px-2 rounded-md bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-[10.5px] font-extrabold whitespace-nowrap transition"
+                className="h-6 px-2 rounded-md bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? 'Claim' : 'Забрать'}
               </button>
@@ -137,7 +137,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               <button
                 type="button"
                 onClick={onStartChallenge}
-                className="h-6 px-2 rounded-md bg-amber-400/90 hover:bg-amber-300 active:scale-[0.97] text-slate-950 text-[10.5px] font-extrabold whitespace-nowrap transition"
+                className="h-6 px-2 rounded-md bg-amber-400/90 hover:bg-amber-300 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? 'Start' : 'Старт'}
               </button>
@@ -145,13 +145,13 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               <button
                 type="button"
                 onClick={() => onSelectCoin(targetCoin)}
-                className="h-6 px-2 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[10px] font-extrabold whitespace-nowrap transition"
+                className="h-6 px-2 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? `Go ${targetCoin}` : `К ${targetCoin}`}
               </button>
             ) : (
               <span
-                className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono-num font-bold whitespace-nowrap ${
+                className={`px-1.5 py-0.5 rounded-md border text-[11px] font-mono-num font-bold whitespace-nowrap ${
                   tradesDone >= 1
                     ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
                     : 'bg-slate-900 border-slate-700 text-slate-300'
@@ -164,7 +164,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
         </div>
 
         {expanded && (
-          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-300">
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
             <div className="leading-snug">
               {en
                 ? `Start the 15-min sprint, make at least 1 trade on ${targetCoin} (spot or futures) and grow net worth by +${targetRoi}%.`

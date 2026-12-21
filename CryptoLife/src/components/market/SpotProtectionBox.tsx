@@ -99,7 +99,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
               <div className="text-[11px] font-extrabold text-white truncate">
                 {en ? `Auto-Protection (${coin.name})` : `Авто-защита (${coin.name})`}
               </div>
-              <div className="text-[10px] font-mono-num text-slate-400 truncate">
+              <div className="text-[11px] font-mono-num text-slate-400 truncate">
                 {isActive && protection ? (
                   <span className="text-cyan-200 font-bold">
                     {[
@@ -130,7 +130,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
         {open && (
           <div className="px-3 pb-3 pt-1.5 border-t border-slate-800/80 space-y-2.5">
             {avgEntry && avgEntry > 0 ? (
-              <div className="text-[10px] font-mono-num text-slate-400">
+              <div className="text-[11px] font-mono-num text-slate-400">
                 {en ? 'Avg entry:' : 'Средняя входа:'}{' '}
                 <span className="text-slate-200 font-bold">{formatUsdUnit(avgEntry)}</span>
               </div>
@@ -138,7 +138,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
 
             <div className="grid grid-cols-3 gap-2">
               <label className="space-y-1">
-                <span className="block text-[10px] font-bold text-emerald-300">TP (+%)</span>
+                <span className="block text-[11px] font-bold text-emerald-300">TP (+%)</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -149,7 +149,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
                 />
               </label>
               <label className="space-y-1">
-                <span className="block text-[10px] font-bold text-rose-300">SL (-%)</span>
+                <span className="block text-[11px] font-bold text-rose-300">SL (-%)</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -160,7 +160,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
                 />
               </label>
               <label className="space-y-1">
-                <span className="block text-[10px] font-bold text-cyan-300">
+                <span className="block text-[11px] font-bold text-cyan-300">
                   {en ? 'Trail (-%)' : 'Трейл (-%)'}
                 </span>
                 <input
@@ -188,7 +188,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
                     setSlInput(preset.sl);
                     setTrailInput(preset.tr);
                   }}
-                  className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[10px] font-bold text-slate-300 transition"
+                  className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-bold text-slate-300 transition"
                 >
                   {preset.label}
                 </button>
