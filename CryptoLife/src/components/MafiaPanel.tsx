@@ -15,6 +15,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  Minimize2,
   Moon,
   Play,
   RefreshCw,
@@ -73,6 +74,7 @@ import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
+import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 import {
   formatMsgTime,
   formatTimer,
@@ -92,6 +94,8 @@ export interface MafiaPanelProps {
   onClearPendingCode?: () => void;
   onMatchFinished?: (won: boolean) => void;
   onMatchActiveChange?: (active: boolean) => void;
+  onMinimizeRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
+  onRoomActiveCode?: (code: string) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
@@ -109,6 +113,8 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   onClearPendingCode,
   onMatchFinished,
   onMatchActiveChange,
+  onMinimizeRoom,
+  onRoomActiveCode,
   onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
@@ -163,13 +169,17 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
 
   useEffect(() => onWsStatusChange(setWsLive), []);
 
-  const isInActiveRoom = Boolean(room);
+  const isInActiveRoom = Boolean(room && room.status !== 'lobby' && room.status !== 'finished');
   useEffect(() => {
     onMatchActiveChange?.(isInActiveRoom);
     return () => {
       onMatchActiveChange?.(false);
     };
   }, [isInActiveRoom, onMatchActiveChange]);
+
+  useEffect(() => {
+    if (room?.code) onRoomActiveCode?.(room.code);
+  }, [room?.code, onRoomActiveCode]);
 
   const chatFeedRef = useRef<HTMLDivElement | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
@@ -837,6 +847,28 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {room.status === 'lobby' && onMinimizeRoom && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    autoJoinedOnceRef.current = true;
+                    onMinimizeRoom({
+                      game: 'mafia',
+                      code: room.code,
+                      title: room.title,
+                      playerCount: room.players.length,
+                      maxPlayers: room.maxPlayers,
+                    });
+                    setRoom(null);
+                  }}
+                  aria-label={isEn ? 'Minimize room' : 'Свернуть комнату'}
+                  title={isEn ? 'Minimize room' : 'Свернуть комнату'}
+                  className="h-8 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 transition"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isEn ? 'Hide' : 'Свернуть'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

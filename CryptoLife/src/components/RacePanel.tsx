@@ -9,6 +9,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  Minimize2,
   Share2,
   Shield,
   Snowflake,
@@ -73,6 +74,7 @@ import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
+import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 import {
   computeRacerSvgCoords,
   computeSafetyCarSvgCoords,
@@ -100,6 +102,8 @@ export interface RacePanelProps {
   onSyncEconomy?: (eco: RaceEconomySnapshot) => void;
   onMatchFinished?: (won: boolean) => void;
   onMatchActiveChange?: (active: boolean) => void;
+  onMinimizeRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
+  onRoomActiveCode?: (code: string) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -119,6 +123,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
   onSyncEconomy,
   onMatchFinished,
   onMatchActiveChange,
+  onMinimizeRoom,
+  onRoomActiveCode,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -128,14 +134,19 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
   const [subtab, setSubtab] = useState<RaceSubtab>('race');
   const [rooms, setRooms] = useState<RaceRoomSummary[]>([]);
   const [room, setRoom] = useState<RaceRoomView | null>(null);
+  const autoJoinedOnceRef = useRef(false);
 
-  const isInActiveRace = Boolean(room);
+  const isInActiveRace = Boolean(room && room.status === 'racing');
   useEffect(() => {
     onMatchActiveChange?.(isInActiveRace);
     return () => {
       onMatchActiveChange?.(false);
     };
   }, [isInActiveRace, onMatchActiveChange]);
+
+  useEffect(() => {
+    if (room?.code) onRoomActiveCode?.(room.code);
+  }, [room?.code, onRoomActiveCode]);
   const [economy, setEconomy] = useState<RaceEconomySnapshot | null>(null);
   const [leaderboard, setLeaderboard] = useState<RaceLeaderboardEntry[]>([]);
   const [lapRecords, setLapRecords] = useState<RaceLapRecordEntry[]>([]);
@@ -374,7 +385,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
       if (profRes.ok && profRes.profile) applyEconomy(profRes.profile);
       if (roomsRes?.ok) {
         setRooms(roomsRes.rooms);
-        if (roomsRes.activeRoomCode && !room) {
+        if (roomsRes.activeRoomCode && !room && !autoJoinedOnceRef.current) {
+          autoJoinedOnceRef.current = true;
           const r = await fetchRaceRoom(roomsRes.activeRoomCode);
           if (r.ok && r.room) {
             setRoom(r.room);
@@ -1337,16 +1349,40 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                       : 'Тренировка ($0)'}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  room.status === 'racing' ? setLeaveConfirmOpen(true) : void handleLeaveRoom()
-                }
-                className="min-h-[38px] px-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold flex items-center gap-1 shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Leave' : 'Выйти'}</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {room.status === 'waiting' && onMinimizeRoom && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      autoJoinedOnceRef.current = true;
+                      onMinimizeRoom({
+                        game: 'race',
+                        code: room.code,
+                        title: room.title,
+                        playerCount: room.racers.filter((r) => !r.isBot).length,
+                        maxPlayers: room.maxPlayers,
+                      });
+                      setRoom(null);
+                    }}
+                    aria-label={isEn ? 'Minimize room' : 'Свернуть комнату'}
+                    title={isEn ? 'Minimize room' : 'Свернуть комнату'}
+                    className="min-h-[38px] px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 shrink-0 transition"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isEn ? 'Hide' : 'Свернуть'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    room.status === 'racing' ? setLeaveConfirmOpen(true) : void handleLeaveRoom()
+                  }
+                  className="min-h-[38px] px-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold flex items-center gap-1 shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Leave' : 'Выйти'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Invites in Waiting phase */}

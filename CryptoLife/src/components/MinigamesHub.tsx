@@ -5,6 +5,7 @@ import type { FriendEntry } from '../utils/api/socialApi';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
 import { MinigameTabIcon } from './art/MinigameTabIcon';
+import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 import { Award, Crown, Medal, Shield } from 'lucide-react';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 
@@ -37,6 +38,8 @@ export interface MinigamesHubProps {
   onClearPendingRaceCode?: () => void;
   onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot' | 'race', won: boolean) => void;
   onMatchActiveChange?: (active: boolean) => void;
+  onMinimizeRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
+  onRoomActiveCode?: (code: string) => void;
   onSyncRaceEconomy?: (eco: RaceEconomySnapshot) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
@@ -64,6 +67,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   onClearPendingRaceCode,
   onRecordMinigameResult,
   onMatchActiveChange,
+  onMinimizeRoom,
+  onRoomActiveCode,
   onSyncRaceEconomy,
   onSyncCashEconomy,
   onPostChatInvite,
@@ -252,6 +257,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               onClearPendingCode={onClearPendingMafiaCode}
               onMatchFinished={(won) => onRecordMinigameResult?.('mafia', won)}
               onMatchActiveChange={handleMatchActiveChange}
+              onMinimizeRoom={onMinimizeRoom}
+              onRoomActiveCode={onRoomActiveCode}
               onSyncCashEconomy={onSyncCashEconomy}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
@@ -271,6 +278,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 onRecordMinigameResult?.(mode === 'bot' ? 'battleship_bot' : 'battleship', won)
               }
               onMatchActiveChange={handleMatchActiveChange}
+              onMinimizeRoom={onMinimizeRoom}
+              onRoomActiveCode={onRoomActiveCode}
               onSyncCashEconomy={onSyncCashEconomy}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
@@ -289,6 +298,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               onSyncEconomy={onSyncRaceEconomy}
               onMatchFinished={(won) => onRecordMinigameResult?.('race', won)}
               onMatchActiveChange={handleMatchActiveChange}
+              onMinimizeRoom={onMinimizeRoom}
+              onRoomActiveCode={onRoomActiveCode}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
               notify={notify}

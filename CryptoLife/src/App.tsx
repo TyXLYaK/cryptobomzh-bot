@@ -119,6 +119,8 @@ import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useServerAuthRouting } from './hooks/useServerAuthRouting';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
+import { useMinimizedMinigameRoom } from './hooks/useMinimizedMinigameRoom';
+import { MinimizedRoomBar } from './components/minigames/MinimizedRoomBar';
 import { AppFeedbackOverlays } from './components/AppFeedbackOverlays';
 import { StartupAuthGateView, TelegramServerGateView } from './components/AppGateScreens';
 import { HeaderBar } from './components/HeaderBar';
@@ -2010,6 +2012,24 @@ export default function App() {
     launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
   }, [activeMinigame, launchSmartTour, playSfx]);
   const handleOpenDonate = useCallback(() => handleSwitchTab('donate'), [handleSwitchTab]);
+  const {
+    minimizedRoom,
+    leavingMinimizedRoom,
+    minimizeRoom,
+    clearMinimizedRoom,
+    restoreRoom,
+    leaveMinimizedRoom,
+  } = useMinimizedMinigameRoom({
+    lang: state.lang,
+    hasOnlineSession: social.sessionReady,
+    onSwitchTab: handleSwitchTab,
+    setActiveMinigame,
+    setPendingMafiaCode,
+    setPendingBattleshipCode,
+    setPendingRaceCode,
+    notify,
+    playSfx,
+  });
   const handleOpenDailyWithSfx = useCallback(() => {
     playSfx('nav');
     setDailyOpen(true);
@@ -2416,6 +2436,8 @@ export default function App() {
               activeMinigame={activeMinigame}
               setActiveMinigame={setActiveMinigame}
               onMinigameMatchActiveChange={setMinigameMatchActive}
+              onMinimizeMinigameRoom={minimizeRoom}
+              onMinigameRoomActiveCode={clearMinimizedRoom}
               minigamesSummary={minigamesSummary}
               pendingMafiaCode={pendingMafiaCode}
               setPendingMafiaCode={setPendingMafiaCode}
@@ -2472,6 +2494,16 @@ export default function App() {
       </div>
 
       <MobileNavAndPopouts {...navSharedProps} />
+
+      {minimizedRoom && !isTourSandbox && !isMinigameMatchMobile && (
+        <MinimizedRoomBar
+          room={minimizedRoom}
+          lang={state.lang}
+          leaving={leavingMinimizedRoom}
+          onRestore={restoreRoom}
+          onLeave={() => void leaveMinimizedRoom()}
+        />
+      )}
 
       {/* Lazy on-demand modals & overlays — chunk is only fetched & mounted when a modal/overlay opens */}
       {(isTutorialOverlayOpen ||

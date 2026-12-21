@@ -28,6 +28,7 @@ import { telegram } from '../utils/telegram';
 import type { useBillingActions } from '../hooks/useBillingActions';
 import type { useGameActionHandlers } from '../hooks/useGameActionHandlers';
 import type { useSocialSync } from '../hooks/useSocialSync';
+import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 import type { NavMenuKey } from './NavMenus';
 import type { P2PSubtab } from './P2PPanel';
 import type { ShopCategory } from './ShopPanel';
@@ -120,6 +121,8 @@ export interface AppTabRouterProps {
   activeMinigame: MinigameId;
   setActiveMinigame: React.Dispatch<React.SetStateAction<MinigameId>>;
   onMinigameMatchActiveChange?: (active: boolean) => void;
+  onMinimizeMinigameRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
+  onMinigameRoomActiveCode?: (code: string) => void;
   minigamesSummary: MinigamesSummaryResponse;
   pendingMafiaCode: string | null;
   setPendingMafiaCode: React.Dispatch<React.SetStateAction<string | null>>;
@@ -178,6 +181,8 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
   activeMinigame,
   setActiveMinigame,
   onMinigameMatchActiveChange,
+  onMinimizeMinigameRoom,
+  onMinigameRoomActiveCode,
   minigamesSummary,
   pendingMafiaCode,
   setPendingMafiaCode,
@@ -878,6 +883,8 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 }
               }}
               onMatchActiveChange={onMinigameMatchActiveChange}
+              onMinimizeRoom={onMinimizeMinigameRoom}
+              onRoomActiveCode={onMinigameRoomActiveCode}
               onPostChatInvite={(channel, text) => {
               social.handleSendChat(text, channel);
             }}

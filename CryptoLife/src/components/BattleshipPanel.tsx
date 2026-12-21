@@ -9,6 +9,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  Minimize2,
   RefreshCw,
   RotateCcw,
   Send,
@@ -86,6 +87,7 @@ import {
   BattleshipCombatBoards,
   BattleshipPlacementBoard,
 } from './battleship/BattleshipBoards';
+import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 
 export interface BattleshipPanelProps {
   state: GameState;
@@ -97,6 +99,8 @@ export interface BattleshipPanelProps {
   onClearPendingCode?: () => void;
   onMatchFinished?: (mode: 'pvp' | 'bot', won: boolean) => void;
   onMatchActiveChange?: (active: boolean) => void;
+  onMinimizeRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
+  onRoomActiveCode?: (code: string) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
@@ -114,6 +118,8 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   onClearPendingCode,
   onMatchFinished,
   onMatchActiveChange,
+  onMinimizeRoom,
+  onRoomActiveCode,
   onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
@@ -157,13 +163,19 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   const [botMatch, setBotMatch] = useState<BotMatchState | null>(null);
   const botMatchSeqRef = useRef(1);
 
-  const isInActiveMatch = Boolean(room || botMatch);
+  const isInActiveMatch = Boolean(
+    botMatch || (room && (room.status === 'placing' || room.status === 'playing'))
+  );
   useEffect(() => {
     onMatchActiveChange?.(isInActiveMatch);
     return () => {
       onMatchActiveChange?.(false);
     };
   }, [isInActiveMatch, onMatchActiveChange]);
+
+  useEffect(() => {
+    if (room?.code) onRoomActiveCode?.(room.code);
+  }, [room?.code, onRoomActiveCode]);
 
   // Fleet placement builder state (shared between PvP placing & Bot placing)
   const [draftShips, setDraftShips] = useState<BattleshipShip[]>(() => generateRandomFleet());
@@ -1369,6 +1381,28 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {room.status === 'waiting' && onMinimizeRoom && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    autoJoinedOnceRef.current = true;
+                    onMinimizeRoom({
+                      game: 'battleship',
+                      code: room.code,
+                      title: room.title,
+                      playerCount: room.guest ? 2 : 1,
+                      maxPlayers: 2,
+                    });
+                    setRoom(null);
+                  }}
+                  aria-label={isEn ? 'Minimize room' : 'Свернуть комнату'}
+                  title={isEn ? 'Minimize room' : 'Свернуть комнату'}
+                  className="h-8 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 transition"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isEn ? 'Hide' : 'Свернуть'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
