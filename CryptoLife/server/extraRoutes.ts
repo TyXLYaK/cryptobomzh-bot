@@ -217,6 +217,7 @@ interface FcmServiceAccount {
 }
 
 let cachedFcmAccount: FcmServiceAccount | null | undefined;
+let cachedFcmConfigError = 'missing_fcm_service_account';
 let cachedFcmToken: { token: string; expiresAt: number } | null = null;
 
 function getFcmServiceAccount(): FcmServiceAccount | null {
@@ -228,11 +229,13 @@ function getFcmServiceAccount(): FcmServiceAccount | null {
       raw = Buffer.from(rawB64, 'base64').toString('utf8').trim();
     } catch {
       console.warn('[fcm] invalid FCM_SERVICE_ACCOUNT_JSON_BASE64 encoding');
+      cachedFcmConfigError = 'bad_fcm_base64';
       cachedFcmAccount = null;
       return null;
     }
   }
   if (!raw) {
+    cachedFcmConfigError = 'missing_fcm_service_account';
     cachedFcmAccount = null;
     return null;
   }
@@ -246,6 +249,7 @@ function getFcmServiceAccount(): FcmServiceAccount | null {
       parsed.client_email &&
       parsed.private_key.includes('PRIVATE KEY')
     ) {
+      cachedFcmConfigError = '';
       cachedFcmAccount = {
         project_id: parsed.project_id,
         client_email: parsed.client_email,
@@ -253,8 +257,10 @@ function getFcmServiceAccount(): FcmServiceAccount | null {
       };
       return cachedFcmAccount;
     }
+    cachedFcmConfigError = 'fcm_json_missing_private_key';
     console.warn('[fcm] service account JSON missing required fields');
   } catch {
+    cachedFcmConfigError = 'malformed_fcm_json';
     console.warn('[fcm] malformed FCM service account JSON');
   }
   cachedFcmAccount = null;
@@ -812,7 +818,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         deviceTokenCount: tokens.length,
         sent: false,
         httpStatus: null,
-        error: 'missing_fcm_service_account',
+        error: cachedFcmConfigError || 'missing_fcm_service_account',
       });
     }
     const accessToken = await getFcmAccessToken(sa);

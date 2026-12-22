@@ -403,14 +403,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           {/* Status Toast */}
           {feedback && (
             <div
-              className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-2 border ${
+              className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-start gap-2 border ${
                 feedback.ok
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
                   : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="truncate">{feedback.text}</span>
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="break-words leading-snug min-w-0 select-all">{feedback.text}</span>
             </div>
           )}
 
