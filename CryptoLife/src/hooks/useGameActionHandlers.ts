@@ -5,7 +5,7 @@ import { getDonateSku, type DonateSkuDef } from '../core/donate';
 import { getHighestPrestigeTier } from '../core/prestige';
 import type { P2PTrustSummary } from '../core/p2pTrust';
 import { buildReferralLink, REFERRAL_CONFIG } from '../core/referral';
-import { I18N, NEWS_ITEMS } from '../data/gameData';
+import { CARS, HOUSING, I18N, NEWS_ITEMS } from '../data/gameData';
 import type {
   BoostVaultTicketId,
   CitySubtab,
@@ -29,11 +29,23 @@ import {
   formatUsd,
   formatUsdUnit,
   getCareerProgress,
+  getLeagueProgress,
   getNetWorth,
   getPlayerSyndicateInfo,
+  getSeasonClockState,
+  getSeasonLeaderboard,
+  getSeasonPoints,
+  getSeasonRoiPct,
   hasClan,
 } from '../utils/gameEngine';
-import { shareOrDownloadTradePnlCard } from '../utils/shareCard';
+import {
+  renderInviteShareCardBlob,
+  renderProfileShareCardBlob,
+  renderTradePnlCardBlob,
+  shareOrDownloadTradePnlCard,
+  trySharePngCardFile,
+} from '../utils/shareCard';
+import { computeTraderStats } from '../utils/traderStats';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 
@@ -483,14 +495,76 @@ export function useGameActionHandlers({
   const handleClaimStreak = () => dispatch({ type: 'claimStreak', nowMs: Date.now() });
 
   const handleShareProfile = async () => {
+    const isEn = state.lang === 'en';
     const nw = getNetWorth(state, coins);
     const career = getCareerProgress(nw);
-    const title = state.lang === 'en' ? career.current.enTitle : career.current.ruTitle;
-    const text =
-      state.lang === 'en'
-        ? `${career.current.icon} CryptoHobo | Rank: ${title}\nDay ${state.day} | Net Worth: ${formatUsd(nw, 0)} (Peak: ${formatUsd(state.peakNetWorth, 0)})`
-        : `${career.current.icon} CryptoHobo | Статус: ${title}\nДень ${state.day} | Капитал: ${formatUsd(nw, 0)} (Пик: ${formatUsd(state.peakNetWorth, 0)})`;
-    const res = await telegram.shareResult(text);
+    const title = isEn ? career.current.enTitle : career.current.ruTitle;
+    const nowMs = Date.now();
+    const seasonClock = getSeasonClockState(nowMs);
+    const seasonPts = getSeasonPoints(state, nw);
+    const seasonRoi = getSeasonRoiPct(state, nw);
+    const league = getLeagueProgress(seasonPts);
+    const leagueTitle = isEn ? league.current.enTitle : league.current.ruTitle;
+    const seasonBoard = getSeasonLeaderboard(state, nw, playerName, nowMs);
+    const seasonRank = Math.max(1, seasonBoard.findIndex((r) => r.isPlayer) + 1);
+    const highestPrestige = getHighestPrestigeTier(state);
+    const syndicate = getPlayerSyndicateInfo(state);
+    const inClan = hasClan(state);
+    const activeHome = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
+    const activeCar = CARS.find((c) => c.id === state.carId) || CARS[0];
+    const traderStats = computeTraderStats(state.tradeHistory);
+    const roiSign = seasonRoi >= 0 ? '+' : '';
+    const link = buildReferralLink(state.referral.myCode);
+    const text = isEn
+      ? [
+          `${career.current.icon} CRYPTOHOBO · PLAYER CARD`,
+          `━━━━━━━━━━`,
+          `👤 ${playerName}${inClan ? ` [${syndicate.tag}]` : ''}`,
+          `🏅 ${title} · ${leagueTitle}`,
+          `💰 Net Worth: ${formatUsd(nw, 0)} (Peak ${formatUsd(state.peakNetWorth, 0)})`,
+          `📈 Season #${seasonClock.seasonNumber} (#${seasonRank}) · ROI ${roiSign}${seasonRoi.toFixed(1)}%`,
+          `📅 Day ${state.day} · Streak ${state.loginStreak}d`,
+          `━━━━━━━━━━`,
+          `Beat my score in CryptoHobo:\n${link}`,
+        ].join('\n')
+      : [
+          `${career.current.icon} CRYPTOHOBO · КАРТОЧКА ИГРОКА`,
+          `━━━━━━━━━━`,
+          `👤 ${playerName}${inClan ? ` [${syndicate.tag}]` : ''}`,
+          `🏅 ${title} · ${leagueTitle}`,
+          `💰 Капитал: ${formatUsd(nw, 0)} (пик ${formatUsd(state.peakNetWorth, 0)})`,
+          `📈 Сезон #${seasonClock.seasonNumber} (#${seasonRank}) · ROI ${roiSign}${seasonRoi.toFixed(1)}%`,
+          `📅 День ${state.day} · Серия ${state.loginStreak} дн.`,
+          `━━━━━━━━━━`,
+          `Попробуй обогнать меня в CryptoHobo:\n${link}`,
+        ].join('\n');
+
+    const blob = await renderProfileShareCardBlob({
+      lang: state.lang,
+      playerName,
+      clanTag: inClan ? syndicate.tag : null,
+      avatar: state.avatar,
+      careerTitle: title,
+      leagueTitle,
+      prestigeTitle: highestPrestige
+        ? isEn
+          ? highestPrestige.enTitle
+          : highestPrestige.ruTitle
+        : null,
+      seasonNumber: seasonClock.seasonNumber,
+      seasonRank,
+      netWorth: nw,
+      seasonRoiPct: seasonRoi,
+      bestTradeUsd: Math.max(0, Number(traderStats.bestTrade?.pnlUsd || 0)),
+      day: state.day,
+      streak: state.loginStreak,
+      housingName: isEn ? activeHome.enName : activeHome.ruName,
+      carName: isEn ? activeCar.enName : activeCar.ruName,
+    });
+    const fileRes = await trySharePngCardFile(blob, 'cryptohobo-profile.png', 'CryptoHobo', text);
+    if (fileRes === 'shared' || fileRes === 'aborted') return;
+
+    const res = await telegram.shareResult(text, link);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
 
@@ -498,6 +572,7 @@ export function useGameActionHandlers({
     entry: TradeHistoryEntry,
     target: 'external' | 'global' | 'clan' | 'png' = 'external'
   ) => {
+    const isEn = state.lang === 'en';
     const pnl = typeof entry.pnlUsd === 'number' ? entry.pnlUsd : 0;
     const isProfit = pnl >= 0;
     const pnlText = `${isProfit ? '+' : '-'}${formatUsd(Math.abs(pnl))}`;
@@ -505,38 +580,41 @@ export function useGameActionHandlers({
       entry.kind === 'futures'
         ? `${entry.side.toUpperCase()} ${entry.coinId} x${entry.leverage ?? 1}`
         : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${entry.coinId}`;
-    const text =
-      state.lang === 'en'
-        ? isProfit
-          ? `🚀 CryptoHobo | Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
-          : `📉 CryptoHobo | Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
-        : isProfit
-          ? `🚀 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
-          : `📉 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
-
-    if (target === 'png') {
-      const notional = Math.max(0.01, (Number(entry.qty) || 0) * (Number(entry.price) || 0));
-      let roiPct: number | null = null;
-      if (entry.kind === 'futures') {
-        const lev = Math.max(1, Number(entry.leverage) || 1);
-        const marginEst = notional / lev;
-        if (marginEst >= 0.5) {
-          roiPct = Math.max(-100, Math.min(9999, (pnl / marginEst) * 100));
-        }
-      } else {
-        const costBasis = notional - pnl;
-        if (costBasis >= 0.5) {
-          roiPct = Math.max(-100, Math.min(9999, (pnl / costBasis) * 100));
-        }
+    const notional = Math.max(0.01, (Number(entry.qty) || 0) * (Number(entry.price) || 0));
+    let roiPct: number | null = null;
+    if (entry.kind === 'futures') {
+      const lev = Math.max(1, Number(entry.leverage) || 1);
+      const marginEst = notional / lev;
+      if (marginEst >= 0.5) {
+        roiPct = Math.max(-100, Math.min(9999, (pnl / marginEst) * 100));
       }
+    } else {
+      const costBasis = notional - pnl;
+      if (costBasis >= 0.5) {
+        roiPct = Math.max(-100, Math.min(9999, (pnl / costBasis) * 100));
+      }
+    }
+    const roiLine =
+      roiPct !== null && Number.isFinite(roiPct)
+        ? ` (${roiPct >= 0 ? '+' : ''}${Math.abs(roiPct) >= 100 ? Math.round(roiPct) : roiPct.toFixed(1)}% ROI)`
+        : '';
+    const chatText = isEn
+      ? isProfit
+        ? `🚀 CryptoHobo | Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}${roiLine}!`
+        : `📉 CryptoHobo | Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText}${roiLine} — rebounding next trade!`
+      : isProfit
+        ? `🚀 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}${roiLine}!`
+        : `📉 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText}${roiLine} — рынок не пощадил!`;
+
+    const buildCardParams = () => {
       const highestPrestige = getHighestPrestigeTier(state);
       const syndicate = getPlayerSyndicateInfo(state);
-      const status = await shareOrDownloadTradePnlCard({
+      return {
         lang: state.lang,
         playerName,
         clanTag: hasClan(state) ? syndicate.tag : null,
         prestigeTitle: highestPrestige
-          ? state.lang === 'en'
+          ? isEn
             ? highestPrestige.enTitle
             : highestPrestige.ruTitle
           : null,
@@ -549,21 +627,25 @@ export function useGameActionHandlers({
         qty: entry.qty,
         pnlUsd: pnl,
         roiPct,
-      });
+      };
+    };
+
+    if (target === 'png') {
+      const status = await shareOrDownloadTradePnlCard(buildCardParams());
       if (status === 'downloaded' || status === 'shared') {
         playSfx('reward');
         notify(
           status === 'shared'
-            ? state.lang === 'en'
+            ? isEn
               ? 'PnL card ready to share!'
               : 'PNG-карточка PnL готова!'
-            : state.lang === 'en'
+            : isEn
               ? 'PnL PNG card downloaded!'
               : 'PNG-карточка PnL сохранена!'
         );
       } else {
         notify(
-          state.lang === 'en'
+          isEn
             ? 'Could not generate PnL image on this device.'
             : 'Не удалось создать PNG-карточку на этом устройстве.'
         );
@@ -576,27 +658,59 @@ export function useGameActionHandlers({
         setWebAuthMode('register');
         setWebAuthOpen(true);
         notify(
-          state.lang === 'en'
+          isEn
             ? 'Sign in to post trades to chat.'
             : 'Войди в аккаунт, чтобы публиковать сделки в чат.'
         );
         return;
       }
-      handleSendChat(text, target);
+      handleSendChat(chatText, target);
       playSfx('chat');
       notify(
         target === 'clan'
-          ? state.lang === 'en'
+          ? isEn
             ? 'Trade posted to Clan Chat!'
             : 'Сделка отправлена в чат клана!'
-          : state.lang === 'en'
+          : isEn
             ? 'Trade posted to Global Chat!'
             : 'Сделка отправлена в общий чат!'
       );
       return;
     }
 
-    const res = await telegram.shareResult(text);
+    const link = buildReferralLink(state.referral.myCode);
+    const cardText = isEn
+      ? [
+          `${isProfit ? '🚀' : '📉'} CRYPTOHOBO · TRADE RESULT`,
+          `━━━━━━━━━━`,
+          `📊 Pair: ${entry.coinId}/USDT · ${label}`,
+          `🎯 Close Price: ${formatUsdUnit(entry.price)}`,
+          `💵 PnL: ${pnlText}${roiLine}`,
+          `👤 Trader: ${playerName}`,
+          `━━━━━━━━━━`,
+          `Trade 24/7 in CryptoHobo:\n${link}`,
+        ].join('\n')
+      : [
+          `${isProfit ? '🚀' : '📉'} CRYPTOHOBO · ИТОГ СДЕЛКИ`,
+          `━━━━━━━━━━`,
+          `📊 Пара: ${entry.coinId}/USDT · ${label}`,
+          `🎯 Цена закрытия: ${formatUsdUnit(entry.price)}`,
+          `💵 Результат: ${pnlText}${roiLine}`,
+          `👤 Трейдер: ${playerName}`,
+          `━━━━━━━━━━`,
+          `Торгуй 24/7 в CryptoHobo:\n${link}`,
+        ].join('\n');
+
+    const blob = await renderTradePnlCardBlob(buildCardParams());
+    const fileRes = await trySharePngCardFile(
+      blob,
+      `cryptohobo-pnl-${entry.coinId.toLowerCase()}.png`,
+      'CryptoHobo Trade PnL',
+      cardText
+    );
+    if (fileRes === 'shared' || fileRes === 'aborted') return;
+
+    const res = await telegram.shareResult(cardText, link);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
 
@@ -628,12 +742,45 @@ export function useGameActionHandlers({
   };
 
   const handleShareReferralLink = async () => {
+    const isEn = state.lang === 'en';
     const link = buildReferralLink(state.referral.myCode);
-    const text =
-      state.lang === 'en'
-        ? `Join me in CryptoHobo! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy after activation:\n${link}`
-        : `Залетай в CryptoHobo! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии после активации:\n${link}`;
-    const res = await telegram.shareResult(text);
+    const code = state.referral.myCode;
+    const text = isEn
+      ? [
+          `🎁 CRYPTOHOBO · FRIEND INVITE`,
+          `━━━━━━━━━━`,
+          `💵 Bonus: +$${REFERRAL_CONFIG.inviteeRewardCash}`,
+          `⚡ Energy: +${REFERRAL_CONFIG.inviteeRewardFocus}`,
+          `🔑 Code: ${code}`,
+          `━━━━━━━━━━`,
+          `Join me in the crypto trader simulator:\n${link}`,
+        ].join('\n')
+      : [
+          `🎁 CRYPTOHOBO · ПРИГЛАШЕНИЕ`,
+          `━━━━━━━━━━`,
+          `💵 Бонус: +$${REFERRAL_CONFIG.inviteeRewardCash}`,
+          `⚡ Энергия: +${REFERRAL_CONFIG.inviteeRewardFocus}`,
+          `🔑 Код: ${code}`,
+          `━━━━━━━━━━`,
+          `Залетай в симулятор криптотрейдера:\n${link}`,
+        ].join('\n');
+
+    const blob = await renderInviteShareCardBlob({
+      kind: 'referral',
+      lang: state.lang,
+      title: isEn ? 'Join CryptoHobo!' : 'Залетай в CryptoHobo!',
+      subtitle: isEn ? `Invite from ${playerName}` : `Приглашение от ${playerName}`,
+      code,
+      heroValue: `+$${REFERRAL_CONFIG.inviteeRewardCash}`,
+      badges: [
+        isEn ? `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} energy` : `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} энергии`,
+        isEn ? `🔑 Code: ${code}` : `🔑 Код: ${code}`,
+      ],
+    });
+    const fileRes = await trySharePngCardFile(blob, 'cryptohobo-invite.png', 'CryptoHobo Invite', text);
+    if (fileRes === 'shared' || fileRes === 'aborted') return;
+
+    const res = await telegram.shareResult(text, link);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
 

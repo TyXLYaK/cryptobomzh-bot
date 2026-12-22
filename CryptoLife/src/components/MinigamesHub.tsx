@@ -4,6 +4,7 @@ import type { MinigameCashSync, RaceEconomySnapshot } from '../utils/api/minigam
 import type { FriendEntry } from '../utils/api/socialApi';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
+import type { InviteShareCardParams } from '../utils/shareCard';
 import { MinigameTabIcon } from './art/MinigameTabIcon';
 import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 import { Award, Crown, Medal, Shield } from 'lucide-react';
@@ -43,7 +44,7 @@ export interface MinigamesHubProps {
   onSyncRaceEconomy?: (eco: RaceEconomySnapshot) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
-  onShareInvite: (text: string) => void;
+  onShareInvite: (text: string, card?: InviteShareCardParams) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }

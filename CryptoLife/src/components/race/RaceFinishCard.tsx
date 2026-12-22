@@ -14,6 +14,7 @@ import {
 import { rematchRaceRemote, type RaceEconomySnapshot } from '../../utils/api/minigamesApi';
 import type { SoundKind } from '../../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../../utils/telegram';
+import type { InviteShareCardParams } from '../../utils/shareCard';
 import { mapRaceError, WEATHER_PRESET_META } from './raceConstants';
 
 interface RaceFinishCardProps {
@@ -27,7 +28,7 @@ interface RaceFinishCardProps {
   onSetRematchWeather: (weather: RaceWeatherPreset) => void;
   onApplyEconomy: (eco?: RaceEconomySnapshot) => void;
   onSetRoom: (room: RaceRoomView) => void;
-  onShareInvite: (text: string) => void;
+  onShareInvite: (text: string, card?: InviteShareCardParams) => void;
   onLeaveRoom: () => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
@@ -174,10 +175,40 @@ export const RaceFinishCard: React.FC<RaceFinishCardProps> = ({
                   : myCarSpec.ruName
                 : room.me!.carId;
               const link = buildTelegramMiniAppLink('race');
+              const trackName = isEn ? activeTrack.enName : activeTrack.ruName;
               const text = isEn
-                ? `🏎️ CryptoHobo Grand Prix | P${myPos} on ${activeTrack.enName} (${carLabel}) | Best lap: ⏱️ ${myLap}! Beat my time:\n${link}`
-                : `🏎️ CryptoHobo Гран-При | ${myPos}-е место на трассе «${activeTrack.ruName}» (${carLabel}) | Лучший круг: ⏱️ ${myLap}! Попробуй побить:\n${link}`;
-              onShareInvite(text);
+                ? [
+                    `🏁 CRYPTOHOBO · LAP RECORD`,
+                    `━━━━━━━━━━`,
+                    `🏆 Finish: P${myPos}`,
+                    `🛣️ Track: ${trackName}`,
+                    `🚗 Car: ${carLabel}`,
+                    `⏱️ Best lap: ${myLap}`,
+                    `━━━━━━━━━━`,
+                    `Try to beat my time:\n${link}`,
+                  ].join('\n')
+                : [
+                    `🏁 CRYPTOHOBO · ЛУЧШИЙ КРУГ`,
+                    `━━━━━━━━━━`,
+                    `🏆 Финиш: ${myPos}-е место`,
+                    `🛣️ Трасса: «${trackName}»`,
+                    `🚗 Болид: ${carLabel}`,
+                    `⏱️ Рекорд: ${myLap}`,
+                    `━━━━━━━━━━`,
+                    `Попробуй побить моё время:\n${link}`,
+                  ].join('\n');
+              onShareInvite(text, {
+                kind: 'race_lap',
+                lang: isEn ? 'en' : 'ru',
+                title: trackName,
+                subtitle: `${isEn ? `Finished P${myPos}` : `Финиш: ${myPos}-е место`} · ${carLabel}`,
+                heroValue: myLap,
+                badges: [
+                  `🏆 ${isEn ? `P${myPos}` : `${myPos}-е место`}`,
+                  `🚗 ${carLabel}`,
+                ],
+                fileName: `cryptohobo-lap-${room.code.toLowerCase()}.png`,
+              });
             }}
             className="min-h-[42px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-95"
           >

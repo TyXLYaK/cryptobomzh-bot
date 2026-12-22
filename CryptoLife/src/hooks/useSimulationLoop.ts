@@ -22,7 +22,7 @@ import type {
   MarketNewsSnapshot,
 } from '../core/marketFeed';
 import { getListingRoundState } from '../core/listing';
-import { matchSpotLimitOrders } from '../core/limitOrders';
+import { buildLimitFillNote, formatOrderPrice, matchSpotLimitOrders } from '../core/limitOrders';
 import { settleFuturesPositionAtPrice } from '../core/futuresSettlement';
 import { computeCopySessionState } from '../core/copytrade';
 import { evaluateAchievements } from '../core/achievements';
@@ -94,6 +94,15 @@ interface UseSimulationLoopParams {
     side?: string;
     pnlUsd?: number;
     reason?: 'tp' | 'sl' | 'liq';
+    qty?: number;
+    targetPrice?: number;
+    fillPrice?: number;
+    effectivePrice?: number;
+    feePct?: number;
+    feeUsd?: number;
+    isMarketable?: boolean;
+    closePrice?: number;
+    leverage?: number;
   }) => void;
   seasonRanksRef?: React.MutableRefObject<{ personalRank?: number; clanRank?: number }>;
   paused?: boolean;
@@ -259,14 +268,31 @@ export function useSimulationLoop({
           s = limitMatch.state;
           shouldPersistNow = true;
           playSfx('trade');
-          notify(s.lang === 'en' ? 'Limit order filled!' : 'Лимитный ордер исполнен!');
           const firstFilled = limitMatch.filledOrders[0];
+          const extraCount = Math.max(0, limitMatch.filledOrders.length - 1);
+          notify(
+            firstFilled
+              ? buildLimitFillNote(firstFilled, s.lang, { extraCount })
+              : s.lang === 'en'
+                ? 'Limit order filled!'
+                : 'Лимитный ордер исполнен!'
+          );
           if (firstFilled) {
             onBotPushEventRef.current?.({
               eventType: 'limit_filled',
               coinId: firstFilled.coinId,
               side: firstFilled.side,
               pnlUsd: firstFilled.pnlUsd ?? undefined,
+              qty: firstFilled.qty,
+              targetPrice: firstFilled.targetPrice,
+              fillPrice: firstFilled.fillPrice,
+              effectivePrice: firstFilled.effectivePrice,
+              feePct:
+                typeof firstFilled.feeRate === 'number'
+                  ? Number((firstFilled.feeRate * 100).toFixed(3))
+                  : undefined,
+              feeUsd: firstFilled.feeUsd,
+              isMarketable: firstFilled.isMarketable,
             });
           }
         }
@@ -362,21 +388,24 @@ export function useSimulationLoop({
             lastProtWin = realizedPnl >= 0;
             const pnlSign = realizedPnl >= 0 ? '+' : '-';
             const pnlFormatted = `${pnlSign}${formatUsd(Math.abs(realizedPnl))}`;
+            const feePctStr = `${(feeRate * 100).toFixed(2).replace(/\.00$/, '')}%`;
+            const fillLabel = formatOrderPrice(fillPrice);
+            const qtyLabel = formatCoinQty(held, cid);
             if (trigReason === 'trailing') {
               lastProtNote =
                 s.lang === 'en'
-                  ? `🛡️ Trailing Stop sold ${coin.name} (${pnlFormatted})`
-                  : `🛡️ Трейлинг-стоп продал ${coin.name} (${pnlFormatted})`;
+                  ? `🛡️ Trailing Stop: sold ${qtyLabel} ${coin.id} @ ${fillLabel} (${pnlFormatted}, incl. ${feePctStr} fee + slip)`
+                  : `🛡️ Трейлинг-стоп: продано ${qtyLabel} ${coin.id} по ${fillLabel} (${pnlFormatted}, ком. ${feePctStr} + проскальз.)`;
             } else if (trigReason === 'tp') {
               lastProtNote =
                 s.lang === 'en'
-                  ? `🎯 Spot TP sold ${coin.name} (${pnlFormatted})`
-                  : `🎯 Спот TP продал ${coin.name} (${pnlFormatted})`;
+                  ? `🎯 Spot TP: sold ${qtyLabel} ${coin.id} @ ${fillLabel} (${pnlFormatted}, incl. ${feePctStr} fee + slip)`
+                  : `🎯 Спот TP: продано ${qtyLabel} ${coin.id} по ${fillLabel} (${pnlFormatted}, ком. ${feePctStr} + проскальз.)`;
             } else {
               lastProtNote =
                 s.lang === 'en'
-                  ? `🛑 Spot SL sold ${coin.name} (${pnlFormatted})`
-                  : `🛑 Спот SL продал ${coin.name} (${pnlFormatted})`;
+                  ? `🛑 Spot SL: sold ${qtyLabel} ${coin.id} @ ${fillLabel} (${pnlFormatted}, incl. ${feePctStr} fee + slip)`
+                  : `🛑 Спот SL: продано ${qtyLabel} ${coin.id} по ${fillLabel} (${pnlFormatted}, ком. ${feePctStr} + проскальз.)`;
             }
           }
         }
@@ -431,9 +460,22 @@ export function useSimulationLoop({
             side: sum.side,
             pnlUsd: sum.pnlUsd,
             reason: sum.reasonCode,
+            closePrice: sum.closePrice,
+            leverage: sum.leverage,
           });
           playSfx(sum.pnlUsd >= 0 ? 'win' : 'loss');
-          notify(sum.closeReason);
+          const futSide = sum.side === 'long' ? 'LONG' : 'SHORT';
+          const futPnlStr = `${sum.pnlUsd >= 0 ? '+' : '-'}${formatUsd(Math.abs(sum.pnlUsd))}`;
+          const futFeeNote = sum.shieldSaved
+            ? ''
+            : s.lang === 'en'
+              ? ', incl. taker fee'
+              : ', с учётом ком. тейкера';
+          notify(
+            s.lang === 'en'
+              ? `${sum.closeReason} · ${futSide} ${sum.coinId} x${sum.leverage} @ ${formatOrderPrice(sum.closePrice)} (${futPnlStr}${futFeeNote})`
+              : `${sum.closeReason} · ${futSide} ${sum.coinId} x${sum.leverage} по ${formatOrderPrice(sum.closePrice)} (${futPnlStr}${futFeeNote})`
+          );
         }
       }
 

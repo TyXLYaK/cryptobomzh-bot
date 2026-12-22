@@ -950,6 +950,15 @@ export interface GameNotifyEventPayload {
   side?: string;
   pnlUsd?: number;
   reason?: 'tp' | 'sl' | 'liq';
+  qty?: number;
+  targetPrice?: number;
+  fillPrice?: number;
+  effectivePrice?: number;
+  feePct?: number;
+  feeUsd?: number;
+  isMarketable?: boolean;
+  closePrice?: number;
+  leverage?: number;
 }
 
 export async function notifyGameEvent(payload: GameNotifyEventPayload): Promise<void> {

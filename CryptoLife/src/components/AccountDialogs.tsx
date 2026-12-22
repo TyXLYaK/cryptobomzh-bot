@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, Pencil, Sparkles, X } from 'lucide-react';
 import { changeAccountNickname } from '../utils/api/authApi';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 
 const RESERVED_NICKNAMES = new Set([
   'admin',
@@ -109,11 +108,10 @@ export const WelcomePlaqueModal: React.FC<WelcomePlaqueModalProps> = ({
     >
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-slate-700/90 shadow-2xl overflow-hidden">
         <div className="p-6 text-center space-y-4">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center overflow-hidden">
+          <div className="w-20 h-20 mx-auto rounded-2xl bg-[#062252] border border-emerald-400/40 flex items-center justify-center overflow-hidden shadow-lg">
             <img
-              src={heroPortraitImg}
+              src="/icon-192.png"
               alt="CryptoHobo"
-              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';

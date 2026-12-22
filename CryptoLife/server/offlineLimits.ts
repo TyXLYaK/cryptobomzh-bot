@@ -2,11 +2,16 @@ import {
   settleFuturesPositionAtPrice,
   type OfflineFuturesCloseSummary,
 } from '../src/core/futuresSettlement';
-import { matchSpotLimitOrders, type FilledLimitOrderSummary } from '../src/core/limitOrders';
+import {
+  buildLimitFillNote,
+  formatOrderPrice,
+  matchSpotLimitOrders,
+  type FilledLimitOrderSummary,
+} from '../src/core/limitOrders';
 import type { ServerMarketEngine } from '../src/core/marketFeed';
 import { hydrateState } from '../src/core/save';
 import type { Coin, GameState } from '../src/types/game';
-import { formatCoinQty, formatUsd, formatUsdUnit, getNetWorth, getSeasonPoints } from '../src/utils/gameEngine';
+import { formatUsd, getNetWorth, getSeasonPoints } from '../src/utils/gameEngine';
 import type { DbAdapter } from './db';
 import { notifyPlayerViaTelegramBot } from './extraRoutes';
 import { parseUpdatedAtMs } from './routes/shared';
@@ -224,36 +229,41 @@ export async function settleOfflineSpotLimitOrdersForUser(
     if (txResult.filledOrders.length > 0) {
       const first = txResult.filledOrders[0];
       const extraCount = txResult.filledOrders.length - 1;
-      const sideLabel =
-        first.side === 'buy' ? (en ? 'Bought' : 'Куплено') : en ? 'Sold' : 'Продано';
-      const pnlPart =
-        typeof first.pnlUsd === 'number'
-          ? ` (${first.pnlUsd >= 0 ? '+' : ''}${formatUsd(first.pnlUsd, 2)})`
-          : '';
-      const extraPart =
-        extraCount > 0
-          ? en
-            ? ` (+${extraCount} more order${extraCount > 1 ? 's' : ''})`
-            : ` (и ещё ${extraCount})`
-          : '';
-      const msg = en
-        ? `Limit order filled offline: ${sideLabel} ${formatCoinQty(first.qty, first.coinId)} ${first.coinId} @ ${formatUsdUnit(first.effectivePrice)}${pnlPart}${extraPart}.`
-        : `Лимитный ордер сработал в оффлайне: ${sideLabel} ${formatCoinQty(first.qty, first.coinId)} ${first.coinId} по ${formatUsdUnit(first.effectivePrice)}${pnlPart}${extraPart}.`;
+      const msg = buildLimitFillNote(first, en ? 'en' : 'ru', { offline: true, extraCount });
       await notifyPlayerViaTelegramBot(options.botToken, uid, msg, {
         category: 'limit_filled',
-        title: en ? 'Limit order filled' : 'Лимитный ордер исполнен',
+        title: en ? `Limit filled (${first.coinId})` : `Лимит исполнен (${first.coinId})`,
       });
     }
     if (txResult.futuresClose) {
       const fc = txResult.futuresClose;
       const sideTag = fc.side === 'long' ? 'LONG' : 'SHORT';
-      const pnlSign = fc.pnlUsd >= 0 ? '+' : '';
+      const reasonLabel =
+        fc.reasonCode === 'tp'
+          ? 'Take-Profit 🎯'
+          : fc.reasonCode === 'sl'
+            ? 'Stop-Loss 🛡️'
+            : fc.shieldSaved
+              ? en
+                ? 'Shield saved 50% 🛡️'
+                : 'Щит спас 50% 🛡️'
+              : en
+                ? 'Liquidation 💀'
+                : 'Ликвидация 💀';
+      const pnlSign = fc.pnlUsd >= 0 ? '+' : '-';
+      const pnlStr = `${pnlSign}${formatUsd(Math.abs(fc.pnlUsd), 2)}`;
+      const entryNote =
+        fc.entryPrice > 0
+          ? en
+            ? ` (entry ${formatOrderPrice(fc.entryPrice)}${fc.shieldSaved ? '' : ', incl. taker fee'})`
+            : ` (вход ${formatOrderPrice(fc.entryPrice)}${fc.shieldSaved ? '' : ', с ком. тейкера'})`
+          : '';
       const msg = en
-        ? `Offline futures closed (${fc.closeReason}): ${sideTag} ${fc.coinId} x${fc.leverage} @ ${formatUsdUnit(fc.closePrice)} (${pnlSign}${formatUsd(fc.pnlUsd, 2)}).`
-        : `Фьючерс закрылся в оффлайне (${fc.closeReason}): ${sideTag} ${fc.coinId} x${fc.leverage} по ${formatUsdUnit(fc.closePrice)} (${pnlSign}${formatUsd(fc.pnlUsd, 2)}).`;
+        ? `Offline futures closed (${reasonLabel}): ${sideTag} ${fc.coinId} x${fc.leverage} @ ${formatOrderPrice(fc.closePrice)} · ${pnlStr}${entryNote}`
+        : `Фьючерс закрылся в оффлайне (${reasonLabel}): ${sideTag} ${fc.coinId} x${fc.leverage} по ${formatOrderPrice(fc.closePrice)} · ${pnlStr}${entryNote}`;
       await notifyPlayerViaTelegramBot(options.botToken, uid, msg, {
         category: 'futures_closed',
-        title: en ? 'Futures position closed' : 'Фьючерсная позиция закрыта',
+        title: en ? `Futures closed (${fc.coinId})` : `Фьючерс закрыт (${fc.coinId})`,
       });
     }
   }

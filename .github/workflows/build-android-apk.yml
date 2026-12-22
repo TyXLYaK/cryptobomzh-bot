@@ -475,16 +475,109 @@ jobs:
           }
           EOF
           fi
-          ICON_SRC="public/downloads/cryptobum_square_icon.png"
+          ICON_SRC="public/icon-512.png"
           if [ -f "$ICON_SRC" ]; then
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            for d in android/app/src/main/res/mipmap-*; do
-              if [ -d "$d" ]; then
-                cp "$ICON_SRC" "$d/ic_launcher.png"
-                cp "$ICON_SRC" "$d/ic_launcher_foreground.png"
-                cp "$ICON_SRC" "$d/ic_launcher_round.png"
-              fi
-            done
+            echo "==> Applying CryptoHobo launcher icon & Telegram-matched dark splash from $ICON_SRC"
+            RES_DIR="android/app/src/main/res"
+            mkdir -p "$RES_DIR/values" "$RES_DIR/values-v31" "$RES_DIR/drawable" "$RES_DIR/drawable-nodpi" "$RES_DIR/mipmap-anydpi-v26"
+
+            # Remove default Capacitor splash bitmaps that show the blue X logo
+            rm -f "$RES_DIR"/drawable*/splash.png
+
+            cat > "$RES_DIR/values/colors_splash.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="splash_bg">#070910</color>
+              <color name="ic_launcher_bg">#062252</color>
+          </resources>
+          XML
+
+            if command -v convert >/dev/null 2>&1; then
+              # Crisp resized launcher icons for all densities
+              for spec in "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"; do
+                IFS=":" read -r dens sz fg_sz <<< "$spec"
+                d="$RES_DIR/mipmap-${dens}"
+                mkdir -p "$d"
+                convert "$ICON_SRC" -resize "${sz}x${sz}" -depth 8 "$d/ic_launcher.png"
+                convert "$ICON_SRC" -resize "${sz}x${sz}" -alpha set \
+                  \( +clone -alpha extract -draw "fill black polygon 0,0 0,${sz} ${sz},${sz} ${sz},0 fill white circle $((sz/2)),$((sz/2)) $((sz/2)),0" \) \
+                  -alpha off -compose CopyOpacity -composite -depth 8 "$d/ic_launcher_round.png"
+                inner=$((fg_sz * 68 / 100))
+                convert -size "${fg_sz}x${fg_sz}" xc:"#062252" \
+                  \( "$ICON_SRC" -resize "${inner}x${inner}" \) -gravity center -composite \
+                  -depth 8 "$d/ic_launcher_foreground.png"
+              done
+
+              # Adaptive icon XML (Android 8+) with seamless navy mascot background
+              cat > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_bg"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+              cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+              # Splash mascot (288x288 canvas with centered rounded 168x168 icon inside Android 12 safe circle)
+              convert "$ICON_SRC" -resize 168x168 -alpha set \
+                \( +clone -alpha extract -draw "fill black polygon 0,0 0,168 168,168 168,0 fill white roundrectangle 0,0,167,167,38,38" \) \
+                -alpha off -compose CopyOpacity -composite -depth 8 /tmp/splash_inner.png
+              convert -size 288x288 xc:none /tmp/splash_inner.png -gravity center -composite -depth 8 "$RES_DIR/drawable-nodpi/splash_mascot.png"
+              rm -f /tmp/splash_inner.png
+            else
+              rm -rf "$RES_DIR/mipmap-anydpi-v26"
+              for d in "$RES_DIR"/mipmap-*; do
+                if [ -d "$d" ]; then
+                  cp "$ICON_SRC" "$d/ic_launcher.png"
+                  cp "$ICON_SRC" "$d/ic_launcher_foreground.png"
+                  cp "$ICON_SRC" "$d/ic_launcher_round.png"
+                fi
+              done
+              cp "$ICON_SRC" "$RES_DIR/drawable-nodpi/splash_mascot.png"
+            fi
+
+            # Pre-Android 12 dark midnight splash matching Telegram Mini App preboot screen
+            cat > "$RES_DIR/drawable/splash_layer.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:drawable="@color/splash_bg" />
+              <item
+                  android:width="144dp"
+                  android:height="144dp"
+                  android:gravity="center"
+                  android:drawable="@drawable/splash_mascot" />
+          </layer-list>
+          XML
+
+            # Update styles.xml launch theme (pre-Android 12)
+            STYLES_FILE="$RES_DIR/values/styles.xml"
+            if [ -f "$STYLES_FILE" ]; then
+              node -e '
+                const fs = require("fs");
+                const p = "android/app/src/main/res/values/styles.xml";
+                let xml = fs.readFileSync(p, "utf8");
+                xml = xml.replace(
+                  /(<style name="AppTheme\.NoActionBarLaunch"[^>]*>)([\s\S]*?)(<\/style>)/,
+                  `$1\n        <item name="android:background">@drawable/splash_layer</item>\n        <item name="android:statusBarColor">@color/splash_bg</item>\n        <item name="android:navigationBarColor">@color/splash_bg</item>\n    $3`
+                );
+                fs.writeFileSync(p, xml);
+              '
+            fi
+
+            # Android 12+ SplashScreen API (no white flash, no Capacitor logo)
+            cat > "$RES_DIR/values-v31/styles.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">
+                  <item name="android:windowBackground">@color/splash_bg</item>
+                  <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
+                  <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mascot</item>
+                  <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_bg</item>
+                  <item name="android:statusBarColor">@color/splash_bg</item>
+                  <item name="android:navigationBarColor">@color/splash_bg</item>
+              </style>
+          </resources>
+          XML
           fi
 
       - name: Build RuStore / Direct Android APK

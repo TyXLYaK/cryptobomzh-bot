@@ -35,6 +35,22 @@ function parseOfflineLimitFills(raw: unknown): OfflineLimitFillNotice[] {
       qty: Number(o.qty) || 0,
       effectivePrice: Number(o.effectivePrice ?? o.fillPrice) || 0,
       pnlUsd: typeof o.pnlUsd === 'number' && Number.isFinite(o.pnlUsd) ? o.pnlUsd : null,
+      ...(typeof o.targetPrice === 'number' && Number.isFinite(o.targetPrice) && o.targetPrice > 0
+        ? { targetPrice: o.targetPrice }
+        : {}),
+      ...(typeof o.fillPrice === 'number' && Number.isFinite(o.fillPrice) && o.fillPrice > 0
+        ? { fillPrice: o.fillPrice }
+        : {}),
+      ...(typeof o.feeRate === 'number' && Number.isFinite(o.feeRate) && o.feeRate >= 0
+        ? { feeRate: o.feeRate }
+        : {}),
+      ...(typeof o.feeUsd === 'number' && Number.isFinite(o.feeUsd) && o.feeUsd >= 0
+        ? { feeUsd: o.feeUsd }
+        : {}),
+      ...(typeof o.isMarketable === 'boolean' ? { isMarketable: o.isMarketable } : {}),
+      ...(typeof o.totalUsd === 'number' && Number.isFinite(o.totalUsd) && o.totalUsd >= 0
+        ? { totalUsd: o.totalUsd }
+        : {}),
     });
   }
   return out;

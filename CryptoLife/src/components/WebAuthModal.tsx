@@ -35,7 +35,6 @@ import {
 import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } from '../utils/appUpdate';
 import { isGooglePlayBuild } from '../utils/ads';
 import { validateNicknameClient } from './AccountDialogs';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 
 const LAST_IDENTIFIER_HINT_KEY = 'cryptobomzh_last_email_v1';
 
@@ -552,11 +551,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         {/* Compact Hero Brand Bar */}
         <div className="px-3.5 py-2.5 bg-gradient-to-b from-slate-900/80 to-transparent border-b border-slate-800/75 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="relative w-9 h-9 rounded-xl overflow-hidden border border-emerald-400/40 bg-slate-900 shadow-sm shrink-0">
+            <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-emerald-400/45 bg-[#062252] shadow-sm shrink-0">
               <img
-                src={heroPortraitImg}
+                src="/icon-192.png"
                 alt="CryptoHobo"
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';

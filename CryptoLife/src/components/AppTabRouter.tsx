@@ -890,7 +890,14 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
               onPostChatInvite={(channel, text) => {
               social.handleSendChat(text, channel);
             }}
-            onShareInvite={async (text) => {
+            onShareInvite={async (text, card) => {
+              if (card) {
+                const { renderInviteShareCardBlob, trySharePngCardFile } = await import('../utils/shareCard');
+                const blob = await renderInviteShareCardBlob(card);
+                const fileName = card.fileName || `cryptohobo-${card.kind}.png`;
+                const fileRes = await trySharePngCardFile(blob, fileName, card.title, text);
+                if (fileRes === 'shared' || fileRes === 'aborted') return;
+              }
               const res = await telegram.shareResult(text);
               if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
             }}

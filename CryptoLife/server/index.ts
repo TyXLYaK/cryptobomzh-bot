@@ -12,6 +12,7 @@ import {
   runOfflineLimitOrderSweep,
   settleOfflineSpotLimitOrdersForUser,
 } from './offlineLimits';
+import { formatOrderPrice } from '../src/core/limitOrders';
 import { handleRaceRoutes } from './raceRoutes';
 import {
   extractClientIp,
@@ -1134,19 +1135,58 @@ const server = Bun.serve<WsSocketData>({
           : null;
         const pnlStr = rawPnl !== null ? `${rawPnl >= 0 ? '+' : '-'}$${Math.abs(rawPnl).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '';
 
+        const clampPos = (v: unknown, max: number): number | null =>
+          typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(max, v) : null;
+        const clampNonNeg = (v: unknown, max: number): number | null =>
+          typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(max, v) : null;
+        const rawQty = clampPos(body.qty, 1_000_000_000);
+        const rawTarget = clampPos(body.targetPrice, 10_000_000);
+        const rawFill = clampPos(body.fillPrice, 10_000_000);
+        const rawEff = clampPos(body.effectivePrice, 10_000_000);
+        const rawClose = clampPos(body.closePrice, 10_000_000);
+        const rawFeePct = clampNonNeg(body.feePct, 10);
+        const rawFeeUsd = clampNonNeg(body.feeUsd, 1_000_000);
+        const rawLev = clampPos(body.leverage, 200);
+        const isMarketable = body.isMarketable === true;
+
         let text = '';
         let title = 'CryptoHobo';
         let category = 'trade';
         if (rawType === 'limit_filled') {
-          const sideLabel = side === 'sell' ? 'ПРОДАЖА' : 'ПОКУПКА';
-          title = `📌 Лимитник исполнен (${coin})`;
-          text = `📌 Лимитный ордер ${sideLabel} по ${coin} сработал в CryptoHobo! Зайди на биржу проверить позицию.`;
+          const sideLabel = side === 'sell' ? 'продано' : 'куплено';
+          const qtyPart =
+            rawQty !== null
+              ? `${rawQty >= 100 ? rawQty.toLocaleString('en-US', { maximumFractionDigits: 1 }) : rawQty >= 1 ? rawQty.toFixed(3) : rawQty.toFixed(5)} `
+              : '';
+          const effPart = rawEff !== null ? ` по ${formatOrderPrice(rawEff)}` : '';
+          const details: string[] = [];
+          if (rawTarget !== null) {
+            details.push(`цель ${formatOrderPrice(rawTarget)}`);
+            if (rawFill !== null && Math.abs(rawFill - rawTarget) / rawTarget >= 0.0005) {
+              details.push(`рынок ${formatOrderPrice(rawFill)}`);
+            }
+          }
+          if (isMarketable) {
+            const feeTxt = rawFeePct !== null && rawFeePct > 0
+              ? `ком. ${rawFeePct.toFixed(2).replace(/\.00$/, '')}% + проскальз.`
+              : 'ком. + проскальз.';
+            details.push(rawFeeUsd !== null && rawFeeUsd >= 0.01 ? `${feeTxt} / $${rawFeeUsd.toFixed(2)}` : feeTxt);
+          } else if (rawFeePct !== null && rawFeePct > 0) {
+            const feeTxt = `ком. ${rawFeePct.toFixed(2).replace(/\.00$/, '')}%`;
+            details.push(rawFeeUsd !== null && rawFeeUsd >= 0.01 ? `${feeTxt} / $${rawFeeUsd.toFixed(2)}` : feeTxt);
+          }
+          const detailStr = details.length > 0 ? ` (${details.join(', ')})` : '';
+          const pnlPart = side === 'sell' && pnlStr ? ` · PnL ${pnlStr}` : '';
+          title = `📌 Лимит исполнен (${coin})`;
+          text = `📌 Лимитка исполнена: ${sideLabel} ${qtyPart}${coin}${effPart}${detailStr}${pnlPart}`;
           category = 'trade';
         } else if (rawType === 'futures_closed') {
           const dirLabel = side === 'short' ? 'SHORT' : 'LONG';
+          const levPart = rawLev !== null ? ` x${Math.round(rawLev)}` : '';
           const reasonLabel = reason === 'tp' ? 'Take-Profit 🎯' : reason === 'sl' ? 'Stop-Loss 🛡️' : 'Ликвидация 💀';
+          const closePart = rawClose !== null ? ` по ${formatOrderPrice(rawClose)}` : '';
           title = `⚡ Фьючерс закрыт (${coin})`;
-          text = `⚡ Фьючерс ${dirLabel} ${coin} закрыт (${reasonLabel})${pnlStr ? `: ${pnlStr}` : ''}.`;
+          text = `⚡ Фьючерс ${dirLabel} ${coin}${levPart} закрыт (${reasonLabel})${closePart}${pnlStr ? ` · ${pnlStr}` : ''} (с ком. тейкера)`;
           category = 'trade';
         } else if (rawType === 'side_job_done') {
           title = '💼 Подработка завершена';

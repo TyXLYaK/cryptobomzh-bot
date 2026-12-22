@@ -8,6 +8,7 @@ import {
 import type { RemoteP2PDeal } from '../../utils/api/p2pApi';
 import { formatCoinQty, formatUsd } from '../../utils/gameEngine';
 import { InfoNotePopover } from '../InfoNotePopover';
+import { AvatarDisplay } from '../AvatarDisplay';
 
 export interface P2PTrustViewProps {
   en: boolean;
@@ -217,8 +218,12 @@ export const P2PTrustView: React.FC<P2PTrustViewProps> = ({
                 className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-[11px]"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
-                    <span>{d.counterpartyAvatar}</span>
+                  <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800/90 overflow-hidden flex items-center justify-center shrink-0">
+                    <AvatarDisplay
+                      avatar={d.counterpartyAvatar}
+                      emojiClassName="text-base"
+                      alt={d.counterpartyNick}
+                    />
                   </div>
                   <div className="min-w-0">
                     <div className="font-bold text-slate-100 truncate">

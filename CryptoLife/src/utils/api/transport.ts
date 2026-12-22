@@ -307,6 +307,12 @@ export interface OfflineLimitFillNotice {
   qty: number;
   effectivePrice: number;
   pnlUsd: number | null;
+  targetPrice?: number;
+  fillPrice?: number;
+  feeRate?: number;
+  feeUsd?: number;
+  isMarketable?: boolean;
+  totalUsd?: number;
 }
 
 export interface OfflineFuturesCloseNotice {

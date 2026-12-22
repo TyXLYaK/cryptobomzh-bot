@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 
 export interface LoadingScreenProps {
   lang: 'ru' | 'en';
@@ -65,23 +64,16 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
       <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center space-y-5 my-auto">
         <div className="relative">
-          <div className="w-24 h-24 rounded-3xl bg-[#0c101b] border border-emerald-400/45 shadow-[0_0_36px_rgba(16,185,129,0.2)] overflow-hidden flex items-center justify-center">
+          <div className="w-28 h-28 rounded-3xl bg-[#062252] border border-emerald-400/45 shadow-[0_0_40px_rgba(16,185,129,0.22)] overflow-hidden flex items-center justify-center">
             <img
-              src={heroPortraitImg}
+              src="/icon-512.png"
               alt="CryptoHobo"
-              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
               }}
             />
           </div>
-          <span
-            aria-hidden="true"
-            className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-xl bg-[#0c101b] border border-amber-400/55 text-amber-300 text-sm font-black flex items-center justify-center shadow-lg"
-          >
-            ₿
-          </span>
         </div>
 
         <div className="space-y-1.5">

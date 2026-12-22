@@ -71,6 +71,7 @@ import {
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
+import type { InviteShareCardParams } from '../utils/shareCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
@@ -105,7 +106,7 @@ export interface RacePanelProps {
   onMinimizeRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
   onRoomActiveCode?: (code: string) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
-  onShareInvite: (text: string) => void;
+  onShareInvite: (text: string, card?: InviteShareCardParams) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
@@ -1449,15 +1450,57 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                   type="button"
                   onClick={() => {
                     const link = buildTelegramMiniAppLink(`race_${room.code}`);
-                    const lockNote = room.hasPassword
+                    const trackName = isEn ? activeTrack.enName : activeTrack.ruName;
+                    const playersCount = room.racers.length;
+                    const lockLine = room.hasPassword
                       ? isEn
-                        ? ' (ask me for the password)'
-                        : ' (пароль спроси у меня)'
-                      : '';
+                        ? '🔒 Access: Password (ask me)'
+                        : '🔒 Вход: по паролю (спроси у меня)'
+                      : isEn
+                        ? '🔓 Access: Open grid'
+                        : '🔓 Вход: свободный';
                     const text = isEn
-                      ? `🏎️ Join my CryptoHobo Grand Prix "${room.title}" (${activeTrack.enName})! Code: ${room.code}${lockNote}\n${link}`
-                      : `🏎️ Залетай в CryptoHobo Гран-При «${room.title}» (${activeTrack.ruName})! Код: ${room.code}${lockNote}\n${link}`;
-                    onShareInvite(text);
+                      ? [
+                          `🏎️ CRYPTOHOBO · GRAND PRIX`,
+                          `━━━━━━━━━━`,
+                          `🏁 Race: ${room.title}`,
+                          `🛣️ Track: ${trackName}`,
+                          `👥 Grid: ${playersCount} racers`,
+                          lockLine,
+                          `🔑 Code: ${room.code}`,
+                          `━━━━━━━━━━`,
+                          `Join the starting grid:\n${link}`,
+                        ].join('\n')
+                      : [
+                          `🏎️ CRYPTOHOBO · ГРАН-ПРИ`,
+                          `━━━━━━━━━━`,
+                          `🏁 Заезд: «${room.title}»`,
+                          `🛣️ Трасса: ${trackName}`,
+                          `👥 Участники: ${playersCount}`,
+                          lockLine,
+                          `🔑 Код: ${room.code}`,
+                          `━━━━━━━━━━`,
+                          `Залетай на стартовую решётку:\n${link}`,
+                        ].join('\n');
+                    onShareInvite(text, {
+                      kind: 'race',
+                      lang: state.lang,
+                      title: room.title,
+                      subtitle: trackName,
+                      code: room.code,
+                      heroValue: room.code,
+                      badges: [
+                        isEn ? `👥 ${playersCount} racers` : `👥 ${playersCount} на старте`,
+                        room.hasPassword
+                          ? isEn
+                            ? '🔒 Password'
+                            : '🔒 По паролю'
+                          : isEn
+                            ? '🔓 Open'
+                            : '🔓 Открытый заезд',
+                      ],
+                      fileName: `cryptohobo-race-${room.code.toLowerCase()}.png`,
+                    });
                   }}
                   title={isEn ? 'Share in Telegram' : 'Поделиться в Telegram'}
                   className="h-8 px-2 sm:px-2.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/40 text-[11px] font-bold text-teal-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"

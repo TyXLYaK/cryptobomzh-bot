@@ -52,6 +52,7 @@ import { syncNow } from '../utils/api/transport';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
 import { useClockMs } from '../utils/clockStore';
 import { MentalIcon } from './HudIcons';
+import { AvatarDisplay } from './AvatarDisplay';
 import type { SoundKind } from '../utils/soundFx';
 import { InfoNotePopover } from './InfoNotePopover';
 import { P2PModals } from './p2p/P2PModals';
@@ -1340,8 +1341,14 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                   <div key={order.id} className="p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="relative w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
-                          <span>{order.makerAvatar}</span>
+                        <div className="relative w-9 h-9 shrink-0">
+                          <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 overflow-hidden flex items-center justify-center">
+                            <AvatarDisplay
+                              avatar={order.makerAvatar}
+                              emojiClassName="text-base"
+                              alt={order.makerNick}
+                            />
+                          </div>
                           {order.makerOnline && !order.makerSleeping && (
                             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0c101b]" />
                           )}

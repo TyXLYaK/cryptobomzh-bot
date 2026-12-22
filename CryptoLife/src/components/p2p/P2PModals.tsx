@@ -2,6 +2,7 @@ import React from 'react';
 import { MessageSquare, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import type { RemoteP2PDeal, RemoteP2PReviewsResponse } from '../../utils/api/p2pApi';
 import { formatCoinQty, formatUsd } from '../../utils/gameEngine';
+import { AvatarDisplay } from '../AvatarDisplay';
 
 const QUICK_REVIEW_TAGS = {
   ru: ['Быстро ⚡', 'Чётко 🤝', 'Вежливый 👌', 'Долго отвечал 🐢'],
@@ -55,8 +56,15 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
             </div>
 
             <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-xs">
-              <div className="font-bold text-white">
-                {reviewDeal.counterpartyAvatar} {reviewDeal.counterpartyNick}
+              <div className="font-bold text-white flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 inline-flex items-center justify-center shrink-0">
+                  <AvatarDisplay
+                    avatar={reviewDeal.counterpartyAvatar}
+                    emojiClassName="text-sm"
+                    alt={reviewDeal.counterpartyNick}
+                  />
+                </span>
+                <span className="truncate">{reviewDeal.counterpartyNick}</span>
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
                 {en ? `Deal #${reviewDeal.id}` : `Сделка #${reviewDeal.id}`} |{' '}
@@ -143,8 +151,14 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
         <div className="fixed inset-0 z-50 bg-black/75 sm:backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-slate-700 p-4 space-y-3 shadow-2xl max-h-[80vh] flex flex-col">
             <div className="flex items-center justify-between gap-2 shrink-0">
-              <div className="text-sm font-black text-white flex items-center gap-1.5 truncate">
-                <span>{reviewsModal.data?.avatar || '🥷'}</span>
+              <div className="text-sm font-black text-white flex items-center gap-2 truncate">
+                <span className="w-7 h-7 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 inline-flex items-center justify-center shrink-0">
+                  <AvatarDisplay
+                    avatar={reviewsModal.data?.avatar || '🥷'}
+                    emojiClassName="text-base"
+                    alt={reviewsModal.data?.nick}
+                  />
+                </span>
                 <span className="truncate">
                   {reviewsModal.data?.nick || (en ? 'Player Reviews' : 'Отзывы игрока')}
                 </span>
@@ -190,8 +204,15 @@ export const P2PModals: React.FC<P2PModalsProps> = ({
                         className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <div className="font-bold text-slate-200 truncate">
-                            {rev.reviewerAvatar} {rev.reviewerNick}
+                          <div className="font-bold text-slate-200 truncate flex items-center gap-1.5 min-w-0">
+                            <span className="w-5 h-5 rounded-md overflow-hidden bg-slate-900 inline-flex items-center justify-center shrink-0">
+                              <AvatarDisplay
+                                avatar={rev.reviewerAvatar}
+                                emojiClassName="text-xs"
+                                alt={rev.reviewerNick}
+                              />
+                            </span>
+                            <span className="truncate">{rev.reviewerNick}</span>
                           </div>
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${

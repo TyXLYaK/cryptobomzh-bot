@@ -13,6 +13,7 @@ import {
 import type { RemoteP2PDeal, RemoteP2PDealMessage } from '../../utils/api/p2pApi';
 import { formatCoinQty, formatUsd } from '../../utils/gameEngine';
 import { formatDealCountdown, formatTrustBadge } from './p2pHelpers';
+import { AvatarDisplay } from '../AvatarDisplay';
 
 export interface P2PActiveDealsViewProps {
   lang: 'ru' | 'en';
@@ -105,7 +106,13 @@ export const P2PActiveDealsView: React.FC<P2PActiveDealsViewProps> = ({
                   {en ? 'Buyer (sends USD)' : 'Покупатель (USD)'}
                 </div>
                 <div className="text-xs font-bold text-white flex items-center gap-1.5 mt-0.5 truncate">
-                  <span>{activeDeal.buyerAvatar}</span>
+                  <span className="w-5 h-5 rounded-md overflow-hidden bg-slate-900 flex items-center justify-center shrink-0">
+                    <AvatarDisplay
+                      avatar={activeDeal.buyerAvatar}
+                      emojiClassName="text-xs"
+                      alt={activeDeal.buyerNick}
+                    />
+                  </span>
                   <span className="truncate">{activeDeal.buyerNick}</span>
                 </div>
               </div>
@@ -114,7 +121,13 @@ export const P2PActiveDealsView: React.FC<P2PActiveDealsViewProps> = ({
                   {en ? `Seller (sends ${activeDeal.coinId})` : `Продавец (${activeDeal.coinId})`}
                 </div>
                 <div className="text-xs font-bold text-white flex items-center gap-1.5 mt-0.5 truncate">
-                  <span>{activeDeal.sellerAvatar}</span>
+                  <span className="w-5 h-5 rounded-md overflow-hidden bg-slate-900 flex items-center justify-center shrink-0">
+                    <AvatarDisplay
+                      avatar={activeDeal.sellerAvatar}
+                      emojiClassName="text-xs"
+                      alt={activeDeal.sellerNick}
+                    />
+                  </span>
                   <span className="truncate">{activeDeal.sellerNick}</span>
                 </div>
               </div>
@@ -183,8 +196,15 @@ export const P2PActiveDealsView: React.FC<P2PActiveDealsViewProps> = ({
                       key={msg.id}
                       className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'}`}
                     >
-                      <div className="text-[10px] text-slate-500 mb-0.5 px-1">
-                        {msg.senderAvatar} {msg.senderNick}
+                      <div className="text-[10px] text-slate-500 mb-0.5 px-1 flex items-center gap-1">
+                        <span className="w-4 h-4 rounded overflow-hidden bg-slate-900 inline-flex items-center justify-center shrink-0">
+                          <AvatarDisplay
+                            avatar={msg.senderAvatar}
+                            emojiClassName="text-[10px]"
+                            alt={msg.senderNick}
+                          />
+                        </span>
+                        <span className="truncate">{msg.senderNick}</span>
                       </div>
                       <div
                         className={`max-w-[85%] rounded-xl px-2.5 py-1.5 text-xs break-words ${
@@ -384,8 +404,12 @@ export const P2PActiveDealsView: React.FC<P2PActiveDealsViewProps> = ({
               >
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
-                      <span>{deal.counterpartyAvatar}</span>
+                    <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 overflow-hidden flex items-center justify-center shrink-0">
+                      <AvatarDisplay
+                        avatar={deal.counterpartyAvatar}
+                        emojiClassName="text-base"
+                        alt={deal.counterpartyNick}
+                      />
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs font-extrabold text-white truncate">

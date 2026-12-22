@@ -25,6 +25,137 @@ export interface FilledLimitOrderSummary {
   effectivePrice: number;
   pnlUsd: number | null;
   triggeredAtMs: number;
+  targetPrice?: number;
+  feeRate?: number;
+  feeUsd?: number;
+  isMarketable?: boolean;
+  totalUsd?: number;
+}
+
+export function formatOrderPrice(price: number): string {
+  const p = Number(price || 0);
+  if (!Number.isFinite(p) || p <= 0) return '$0';
+  if (p >= 100) {
+    const hasCents = Math.abs(p - Math.round(p)) >= 0.005;
+    return `$${p.toLocaleString('en-US', {
+      minimumFractionDigits: hasCents ? 2 : 0,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+  if (p >= 1) {
+    return `$${p.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 3,
+    })}`;
+  }
+  if (p >= 0.01) {
+    return `$${p.toLocaleString('en-US', {
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 4,
+    })}`;
+  }
+  return `$${p.toLocaleString('en-US', {
+    minimumFractionDigits: 6,
+    maximumFractionDigits: 7,
+  })}`;
+}
+
+export function formatLimitFillQty(qty: number, coinId: CoinId): string {
+  const num = Number(qty || 0);
+  if (coinId === 'PEPE' || coinId === 'SHIB' || num >= 100) {
+    return num.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  }
+  if (num >= 10) return num.toFixed(2);
+  if (num >= 1) return num.toFixed(3);
+  return num.toFixed(5);
+}
+
+export function buildLimitFillNote(
+  fill: {
+    coinId: CoinId;
+    side: 'buy' | 'sell';
+    qty: number;
+    effectivePrice: number;
+    fillPrice?: number;
+    targetPrice?: number;
+    feeRate?: number;
+    feeUsd?: number;
+    isMarketable?: boolean;
+    pnlUsd: number | null;
+  },
+  lang: 'ru' | 'en',
+  opts?: { offline?: boolean; extraCount?: number }
+): string {
+  const en = lang === 'en';
+  const sideLabel =
+    fill.side === 'buy'
+      ? en
+        ? 'bought'
+        : 'куплено'
+      : en
+        ? 'sold'
+        : 'продано';
+  const qtyStr = fill.qty > 0 ? `${formatLimitFillQty(fill.qty, fill.coinId)} ` : '';
+  const effStr = formatOrderPrice(fill.effectivePrice);
+
+  const detailParts: string[] = [];
+  const hasTarget =
+    typeof fill.targetPrice === 'number' &&
+    Number.isFinite(fill.targetPrice) &&
+    fill.targetPrice > 0;
+  const hasMarketFill =
+    typeof fill.fillPrice === 'number' &&
+    Number.isFinite(fill.fillPrice) &&
+    fill.fillPrice > 0;
+  if (hasTarget) {
+    detailParts.push(en ? `target ${formatOrderPrice(fill.targetPrice!)}` : `цель ${formatOrderPrice(fill.targetPrice!)}`);
+    // If market gapped past target significantly, show raw trigger market price too
+    if (hasMarketFill && Math.abs(fill.fillPrice! - fill.targetPrice!) / fill.targetPrice! >= 0.0005) {
+      detailParts.push(en ? `market ${formatOrderPrice(fill.fillPrice!)}` : `рынок ${formatOrderPrice(fill.fillPrice!)}`);
+    }
+  }
+  const hasFeeRate =
+    typeof fill.feeRate === 'number' && Number.isFinite(fill.feeRate) && fill.feeRate > 0;
+  const feePctStr = hasFeeRate ? `${(fill.feeRate! * 100).toFixed(2).replace(/\.00$/, '')}%` : '';
+  const feeUsdVal =
+    typeof fill.feeUsd === 'number' && Number.isFinite(fill.feeUsd) && fill.feeUsd > 0
+      ? fill.feeUsd
+      : 0;
+  if (fill.isMarketable) {
+    const feeLabel = feePctStr
+      ? en
+        ? `fee ${feePctStr} + slip`
+        : `ком. ${feePctStr} + проскальз.`
+      : en
+        ? 'fee + slippage'
+        : 'ком. + проскальз.';
+    detailParts.push(feeUsdVal >= 0.01 ? `${feeLabel} / $${feeUsdVal.toFixed(2)}` : feeLabel);
+  } else if (hasFeeRate) {
+    const feeLabel = en ? `fee ${feePctStr}` : `ком. ${feePctStr}`;
+    detailParts.push(feeUsdVal >= 0.01 ? `${feeLabel} / $${feeUsdVal.toFixed(2)}` : feeLabel);
+  }
+
+  const pnlPart =
+    fill.side === 'sell' && typeof fill.pnlUsd === 'number' && Number.isFinite(fill.pnlUsd)
+      ? ` · PnL ${fill.pnlUsd >= 0 ? '+' : '-'}$${Math.abs(fill.pnlUsd).toFixed(2)}`
+      : '';
+  const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(', ')})` : '';
+  const extraCount = Math.max(0, opts?.extraCount ?? 0);
+  const extraPart =
+    extraCount > 0
+      ? en
+        ? ` (+${extraCount} more)`
+        : ` (и ещё ${extraCount})`
+      : '';
+
+  if (opts?.offline) {
+    return en
+      ? `Offline limit filled: ${sideLabel} ${qtyStr}${fill.coinId} @ ${effStr}${detailSuffix}${pnlPart}${extraPart}`
+      : `Лимитка сработала в оффлайне: ${sideLabel} ${qtyStr}${fill.coinId} по ${effStr}${detailSuffix}${pnlPart}${extraPart}`;
+  }
+  return en
+    ? `Limit filled: ${sideLabel} ${qtyStr}${fill.coinId} @ ${effStr}${detailSuffix}${pnlPart}${extraPart}`
+    : `Лимитка исполнена: ${sideLabel} ${qtyStr}${fill.coinId} по ${effStr}${detailSuffix}${pnlPart}${extraPart}`;
 }
 
 export interface MatchSpotLimitOrdersResult {
@@ -136,6 +267,7 @@ export function matchSpotLimitOrders(
         day: state.day,
         time: formatShortTime(),
       });
+      const feeUsd = Number(Math.max(0, actualSpend - filledQty * fillPrice).toFixed(2));
       filledOrders.push({
         orderId: ord.id,
         coinId: ord.coinId,
@@ -145,6 +277,11 @@ export function matchSpotLimitOrders(
         effectivePrice: roundedPrice,
         pnlUsd: null,
         triggeredAtMs,
+        targetPrice: ord.targetPrice,
+        feeRate,
+        feeUsd,
+        isMarketable: isInstantMarketable,
+        totalUsd: actualSpend,
       });
     } else {
       const orderUsdEst = ord.qty * fillPrice;
@@ -176,6 +313,7 @@ export function matchSpotLimitOrders(
         day: state.day,
         time: formatShortTime(),
       });
+      const feeUsd = Number(Math.max(0, ord.qty * fillPrice - proceeds).toFixed(2));
       filledOrders.push({
         orderId: ord.id,
         coinId: ord.coinId,
@@ -185,6 +323,11 @@ export function matchSpotLimitOrders(
         effectivePrice: roundedPrice,
         pnlUsd: realizedPnl,
         triggeredAtMs,
+        targetPrice: ord.targetPrice,
+        feeRate,
+        feeUsd,
+        isMarketable: isInstantMarketable,
+        totalUsd: proceeds,
       });
     }
   }

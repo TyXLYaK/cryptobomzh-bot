@@ -71,6 +71,7 @@ import {
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
+import type { InviteShareCardParams } from '../utils/shareCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
@@ -98,7 +99,7 @@ export interface MafiaPanelProps {
   onRoomActiveCode?: (code: string) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
-  onShareInvite: (text: string) => void;
+  onShareInvite: (text: string, card?: InviteShareCardParams) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
@@ -692,15 +693,53 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
   const handleTelegramShare = () => {
     if (!room) return;
     const link = buildTelegramMiniAppLink(`mafia_${room.code}`);
-    const lockNote = room.hasPassword
+    const lockLine = room.hasPassword
       ? isEn
-        ? ' (ask me for the password)'
-        : ' (пароль спроси у меня)'
-      : '';
+        ? '🔒 Access: Password (ask me)'
+        : '🔒 Вход: по паролю (спроси у меня)'
+      : isEn
+        ? '🔓 Access: Open table'
+        : '🔓 Вход: свободный стол';
     const text = isEn
-      ? `🎭 Join my Crypto Mafia room "${room.title}"! Code: ${room.code}${lockNote}\n${link}`
-      : `🎭 Залетай в мою комнату Крипто-Мафии «${room.title}»! Код: ${room.code}${lockNote}\n${link}`;
-    onShareInvite(text);
+      ? [
+          `🎭 CRYPTOHOBO · CRYPTO MAFIA`,
+          `━━━━━━━━━━`,
+          `🃏 Room: ${room.title}`,
+          `👥 Players: ${room.players.length}/${room.maxPlayers}`,
+          lockLine,
+          `🔑 Code: ${room.code}`,
+          `━━━━━━━━━━`,
+          `Take a seat before night falls:\n${link}`,
+        ].join('\n')
+      : [
+          `🎭 CRYPTOHOBO · КРИПТО-МАФИЯ`,
+          `━━━━━━━━━━`,
+          `🃏 Стол: «${room.title}»`,
+          `👥 Игроки: ${room.players.length}/${room.maxPlayers}`,
+          lockLine,
+          `🔑 Код: ${room.code}`,
+          `━━━━━━━━━━`,
+          `Занимай место, пока не наступила ночь:\n${link}`,
+        ].join('\n');
+    onShareInvite(text, {
+      kind: 'mafia',
+      lang: state.lang,
+      title: room.title,
+      subtitle: isEn ? 'Crypto Mafia Lobby' : 'Лобби Крипто-Мафии',
+      code: room.code,
+      heroValue: room.code,
+      badges: [
+        `👥 ${room.players.length}/${room.maxPlayers}`,
+        room.hasPassword
+          ? isEn
+            ? '🔒 Password'
+            : '🔒 По паролю'
+          : isEn
+            ? '🔓 Open'
+            : '🔓 Открытый стол',
+      ],
+      fileName: `cryptohobo-mafia-${room.code.toLowerCase()}.png`,
+    });
   };
 
   // Shared Overlay Modal for Roles, Balance & Mechanics (opened via compact "?" button)

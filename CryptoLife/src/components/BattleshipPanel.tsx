@@ -70,6 +70,7 @@ import {
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
+import type { InviteShareCardParams } from '../utils/shareCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
@@ -103,7 +104,7 @@ export interface BattleshipPanelProps {
   onRoomActiveCode?: (code: string) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
-  onShareInvite: (text: string) => void;
+  onShareInvite: (text: string, card?: InviteShareCardParams) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
@@ -1132,10 +1133,53 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   const handleTelegramShare = () => {
     if (!room) return;
     const link = buildTelegramMiniAppLink(`bs_${room.code}`);
+    const lockLine = room.hasPassword
+      ? isEn
+        ? '🔒 Access: Password (ask me)'
+        : '🔒 Вход: по паролю (спроси у меня)'
+      : isEn
+        ? '🔓 Access: Open duel'
+        : '🔓 Вход: свободная дуэль';
     const text = isEn
-      ? `⚓ Challenge you to Battleship 1v1 in CryptoHobo! Room code: ${room.code}\n${link}`
-      : `⚓ Вызываю тебя на Морской бой 1×1 в CryptoHobo! Код комнаты: ${room.code}\n${link}`;
-    onShareInvite(text);
+      ? [
+          `⚓ CRYPTOHOBO · BATTLESHIP 1V1`,
+          `━━━━━━━━━━`,
+          `🚢 Arena: ${room.title}`,
+          `⚔️ Mode: Fleet duel 1v1`,
+          lockLine,
+          `🔑 Code: ${room.code}`,
+          `━━━━━━━━━━`,
+          `Accept the naval challenge:\n${link}`,
+        ].join('\n')
+      : [
+          `⚓ CRYPTOHOBO · МОРСКОЙ БОЙ 1×1`,
+          `━━━━━━━━━━`,
+          `🚢 Арена: «${room.title}»`,
+          `⚔️ Формат: дуэль флотов 1×1`,
+          lockLine,
+          `🔑 Код: ${room.code}`,
+          `━━━━━━━━━━`,
+          `Принимай вызов на дуэль:\n${link}`,
+        ].join('\n');
+    onShareInvite(text, {
+      kind: 'battleship',
+      lang: state.lang,
+      title: room.title,
+      subtitle: isEn ? 'Battleship 1v1 Challenge' : 'Вызов в Морской бой 1×1',
+      code: room.code,
+      heroValue: room.code,
+      badges: [
+        isEn ? '⚔️ Duel 1v1' : '⚔️ Дуэль 1×1',
+        room.hasPassword
+          ? isEn
+            ? '🔒 Password'
+            : '🔒 По паролю'
+          : isEn
+            ? '🔓 Open'
+            : '🔓 Открытая дуэль',
+      ],
+      fileName: `cryptohobo-battleship-${room.code.toLowerCase()}.png`,
+    });
   };
 
   // Shared Help Overlay Modal (triggered by compact "?" button)

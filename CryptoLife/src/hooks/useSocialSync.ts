@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildSyncPayload, mergeRemoteChatList, formatRemoteChatMessage } from '../core/achievements';
 import type { CommandResult, GameCommand } from '../core/commands';
 import { extractIncomingTrafficSource } from '../core/attribution';
+import { buildLimitFillNote, formatOrderPrice } from '../core/limitOrders';
 import { buildBundle, hydrateFromRaw, hydrateState, parseSave } from '../core/save';
 import { CLOUD_KEY } from '../data/gameData';
 import type {
@@ -452,34 +453,13 @@ export function useSocialSync({
           if (Array.isArray(offlineFills) && offlineFills.length > 0) {
             const isEn = syncedState.lang === 'en';
             if (offlineFills.length === 1) {
-              const f = offlineFills[0];
-              const action =
-                f.side === 'buy'
-                  ? isEn
-                    ? 'bought'
-                    : 'куплена'
-                  : isEn
-                    ? 'sold'
-                    : 'продана';
-              const priceLabel =
-                f.effectivePrice > 0 && f.effectivePrice < 1
-                  ? f.effectivePrice.toPrecision(4)
-                  : f.effectivePrice.toLocaleString('en-US', { maximumFractionDigits: 2 });
-              const pnlSuffix =
-                f.side === 'sell' && f.pnlUsd != null
-                  ? ` (${f.pnlUsd >= 0 ? '+' : '-'}$${Math.abs(f.pnlUsd).toFixed(2)})`
-                  : '';
-              notify(
-                isEn
-                  ? `Offline limit filled: ${f.coinId} ${action} at $${priceLabel}${pnlSuffix}`
-                  : `Лимитка сработала в оффлайне: ${f.coinId} ${action} по $${priceLabel}${pnlSuffix}`
-              );
+              notify(buildLimitFillNote(offlineFills[0], syncedState.lang, { offline: true }));
             } else {
               const tickers = Array.from(new Set(offlineFills.map((f) => f.coinId))).slice(0, 3).join(', ');
               notify(
                 isEn
-                  ? `Offline limit orders filled (${offlineFills.length}): ${tickers}`
-                  : `В оффлайне сработали лимитные ордера (${offlineFills.length}): ${tickers}`
+                  ? `Offline limit orders filled (${offlineFills.length}): ${tickers} (fees included in fill price)`
+                  : `В оффлайне сработали лимитки (${offlineFills.length}): ${tickers} (комиссия учтена в курсе)`
               );
             }
           }
@@ -487,12 +467,22 @@ export function useSocialSync({
           if (offlineFut) {
             const isEn = syncedState.lang === 'en';
             const sideTag = offlineFut.side === 'long' ? 'LONG' : 'SHORT';
+            const reasonLabel =
+              offlineFut.reasonCode === 'tp'
+                ? 'Take-Profit 🎯'
+                : offlineFut.reasonCode === 'sl'
+                  ? 'Stop-Loss 🛡️'
+                  : isEn
+                    ? 'Liquidation 💀'
+                    : 'Ликвидация 💀';
             const pnlSign = offlineFut.pnlUsd >= 0 ? '+' : '-';
             const pnlStr = `${pnlSign}$${Math.abs(offlineFut.pnlUsd).toFixed(2)}`;
+            const closePriceStr =
+              offlineFut.closePrice > 0 ? ` ${isEn ? '@' : 'по'} ${formatOrderPrice(offlineFut.closePrice)}` : '';
             notify(
               isEn
-                ? `Offline futures closed (${offlineFut.closeReason}): ${sideTag} ${offlineFut.coinId} x${offlineFut.leverage} (${pnlStr})`
-                : `Фьючерс закрылся в оффлайне (${offlineFut.closeReason}): ${sideTag} ${offlineFut.coinId} x${offlineFut.leverage} (${pnlStr})`
+                ? `Offline futures closed (${reasonLabel}): ${sideTag} ${offlineFut.coinId} x${offlineFut.leverage}${closePriceStr} (${pnlStr}, incl. taker fee)`
+                : `Фьючерс закрылся в оффлайне (${reasonLabel}): ${sideTag} ${offlineFut.coinId} x${offlineFut.leverage}${closePriceStr} (${pnlStr}, с ком. тейкера)`
             );
           }
         } else {

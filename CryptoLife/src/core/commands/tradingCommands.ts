@@ -29,7 +29,7 @@ import {
 } from '../../utils/gameEngine';
 import { type GameState } from '../../types/game';
 import { BALANCE } from '../balance';
-import { getLegacySellLimitQty } from '../limitOrders';
+import { formatOrderPrice, getLegacySellLimitQty } from '../limitOrders';
 import { type Rng } from '../rng';
 import { rollP2pFillDelayMs } from '../world';
 import {
@@ -323,10 +323,15 @@ export function handleTradingCommand(
         const cappedLock = Math.min(state.balance, lockUsd);
         const m = getStatusModifiers(state);
         const limitStress = 1 + (m.isTilt || m.isPanicked || m.isTense ? 1 : 0);
+        const feePctStr = `${(feeRate * 100).toFixed(2).replace(/\.00$/, '')}%`;
+        const targetLabel = formatOrderPrice(cleanPrice);
         return {
           ok: true,
           sfx: 'trade',
-          msg: { ru: 'Лимитный ордер размещён', en: 'Limit order placed' },
+          msg: {
+            ru: `Лимит BUY ${coin.id} по ${targetLabel} размещён (при исполнении комиссия ${feePctStr} войдёт в курс)`,
+            en: `Limit BUY ${coin.id} @ ${targetLabel} placed (${feePctStr} fee included in fill price)`,
+          },
           state: {
             ...state,
             balance: round2(state.balance - cappedLock),
@@ -357,10 +362,15 @@ export function handleTradingCommand(
         Number.isFinite(rawEntry) && rawEntry > 0
           ? Number(rawEntry.toFixed(coin.price < 0.01 ? 6 : 4))
           : Number(coin.price.toFixed(coin.price < 0.01 ? 6 : 4));
+      const sellFeePctStr = `${(getSpotFeeRate(state) * 100).toFixed(2).replace(/\.00$/, '')}%`;
+      const sellTargetLabel = formatOrderPrice(cleanPrice);
       return {
         ok: true,
         sfx: 'trade',
-        msg: { ru: 'Лимитный ордер размещён', en: 'Limit order placed' },
+        msg: {
+          ru: `Лимит SELL ${coin.id} по ${sellTargetLabel} размещён (при исполнении комиссия ${sellFeePctStr} вычтется из курса)`,
+          en: `Limit SELL ${coin.id} @ ${sellTargetLabel} placed (${sellFeePctStr} fee deducted from fill price)`,
+        },
         state: {
           ...state,
           focus: Math.max(0, state.focus - focusCost),

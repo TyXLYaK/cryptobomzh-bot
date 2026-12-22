@@ -1,3 +1,4 @@
+import { getPremiumAvatar } from '../core/donate';
 import { formatUsd, formatUsdUnit } from './gameEngine';
 
 export interface ProfileShareCardParams {
@@ -199,13 +200,17 @@ export async function renderProfileShareCardBlob(
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  const isImgAvatar =
-    params.avatar.startsWith('/') ||
+  const premiumAvatar = getPremiumAvatar(params.avatar);
+  const avatarImgSrc =
+    premiumAvatar?.imageUrl ||
+    (params.avatar.startsWith('/') ||
     params.avatar.startsWith('http') ||
-    params.avatar.startsWith('data:');
+    params.avatar.startsWith('data:')
+      ? params.avatar
+      : '');
   let drewAvatarImg = false;
-  if (isImgAvatar) {
-    const img = await loadImage(params.avatar);
+  if (avatarImgSrc) {
+    const img = await loadImage(avatarImgSrc);
     if (img) {
       ctx.save();
       drawRoundedRect(ctx, avX + 3, avY + 3, avSize - 6, avSize - 6, 23);
@@ -219,7 +224,11 @@ export async function renderProfileShareCardBlob(
     ctx.font = '56px system-ui, Apple Color Emoji, Segoe UI Emoji, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const glyph = isImgAvatar ? '👑' : params.avatar || '🥷';
+    const glyph = premiumAvatar
+      ? premiumAvatar.emoji
+      : avatarImgSrc
+        ? '👑'
+        : params.avatar || '🥷';
     ctx.fillText(glyph, avX + avSize / 2, avY + avSize / 2 + 4);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -624,4 +633,338 @@ export async function shareOrDownloadTradePnlCard(
   } catch {
     return 'error';
   }
+}
+
+export type InviteShareCardKind = 'race' | 'race_lap' | 'mafia' | 'battleship' | 'referral';
+
+export interface InviteShareCardParams {
+  kind: InviteShareCardKind;
+  lang: 'ru' | 'en';
+  title: string;
+  subtitle?: string;
+  code?: string;
+  heroValue?: string;
+  badges?: string[];
+  footerLeft?: string;
+  footerRight?: string;
+  fileName?: string;
+}
+
+const INVITE_THEMES: Record<
+  InviteShareCardKind,
+  {
+    bgEnd: string;
+    primary: string;
+    glowA: string;
+    glowB: string;
+    border: string;
+    badgeBg: string;
+    badgeText: string;
+    icon: string;
+    ruLabel: string;
+    enLabel: string;
+  }
+> = {
+  race: {
+    bgEnd: '#0b1824',
+    primary: '#f59e0b',
+    glowA: 'rgba(245, 158, 11, 0.28)',
+    glowB: 'rgba(20, 184, 166, 0.20)',
+    border: 'rgba(251, 191, 36, 0.45)',
+    badgeBg: 'rgba(245, 158, 11, 0.16)',
+    badgeText: '#fde68a',
+    icon: '🏎️',
+    ruLabel: 'ГРАН-ПРИ · ПРИГЛАШЕНИЕ',
+    enLabel: 'GRAND PRIX · INVITE',
+  },
+  race_lap: {
+    bgEnd: '#1a1408',
+    primary: '#fbbf24',
+    glowA: 'rgba(251, 191, 36, 0.30)',
+    glowB: 'rgba(16, 185, 129, 0.20)',
+    border: 'rgba(251, 191, 36, 0.50)',
+    badgeBg: 'rgba(251, 191, 36, 0.18)',
+    badgeText: '#fef3c7',
+    icon: '🏁',
+    ruLabel: 'ГРАН-ПРИ · ЛУЧШИЙ КРУГ',
+    enLabel: 'GRAND PRIX · LAP RECORD',
+  },
+  mafia: {
+    bgEnd: '#1d0b14',
+    primary: '#fb7185',
+    glowA: 'rgba(244, 63, 94, 0.28)',
+    glowB: 'rgba(139, 92, 246, 0.22)',
+    border: 'rgba(251, 113, 133, 0.45)',
+    badgeBg: 'rgba(244, 63, 94, 0.16)',
+    badgeText: '#fecdd3',
+    icon: '🎭',
+    ruLabel: 'КРИПТО-МАФИЯ · СТОЛ',
+    enLabel: 'CRYPTO MAFIA · TABLE',
+  },
+  battleship: {
+    bgEnd: '#071b29',
+    primary: '#38bdf8',
+    glowA: 'rgba(56, 189, 248, 0.28)',
+    glowB: 'rgba(14, 165, 233, 0.18)',
+    border: 'rgba(56, 189, 248, 0.45)',
+    badgeBg: 'rgba(14, 165, 233, 0.16)',
+    badgeText: '#bae6fd',
+    icon: '⚓',
+    ruLabel: 'МОРСКОЙ БОЙ · ДУЭЛЬ 1×1',
+    enLabel: 'BATTLESHIP · 1V1 DUEL',
+  },
+  referral: {
+    bgEnd: '#071e19',
+    primary: '#34d399',
+    glowA: 'rgba(16, 185, 129, 0.28)',
+    glowB: 'rgba(251, 191, 36, 0.20)',
+    border: 'rgba(52, 211, 153, 0.45)',
+    badgeBg: 'rgba(16, 185, 129, 0.16)',
+    badgeText: '#a7f3d0',
+    icon: '🎁',
+    ruLabel: 'ПРИГЛАШЕНИЕ В ИГРУ',
+    enLabel: 'FRIEND INVITE BONUS',
+  },
+};
+
+export async function trySharePngCardFile(
+  blob: Blob | null,
+  fileName: string,
+  title: string,
+  text: string
+): Promise<'shared' | 'aborted' | 'unsupported'> {
+  if (!blob) return 'unsupported';
+  try {
+    const file = new File([blob], fileName, { type: 'image/png' });
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      await navigator.share({ files: [file], title, text });
+      return 'shared';
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return 'aborted';
+    }
+  }
+  return 'unsupported';
+}
+
+export async function renderInviteShareCardBlob(
+  params: InviteShareCardParams
+): Promise<Blob | null> {
+  if (typeof document === 'undefined') return null;
+  const W = 1080;
+  const H = 620;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const en = params.lang === 'en';
+  const theme = INVITE_THEMES[params.kind];
+
+  // Backdrop gradient
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#060a14');
+  bg.addColorStop(0.55, '#0b1120');
+  bg.addColorStop(1, theme.bgEnd);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ambient glows
+  const g1 = ctx.createRadialGradient(220, 160, 20, 220, 160, 440);
+  g1.addColorStop(0, theme.glowA);
+  g1.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g1;
+  ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(900, 470, 20, 900, 470, 400);
+  g2.addColorStop(0, theme.glowB);
+  g2.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g2;
+  ctx.fillRect(0, 0, W, H);
+
+  // Theme-specific subtle decorative motif on right
+  ctx.save();
+  ctx.globalAlpha = 0.14;
+  if (params.kind === 'race' || params.kind === 'race_lap') {
+    // Checkered flag pattern
+    const startX = 760;
+    const startY = 110;
+    const cell = 38;
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 7; c++) {
+        if ((r + c) % 2 === 0) {
+          ctx.fillStyle = theme.primary;
+          ctx.fillRect(startX + c * cell, startY + r * cell, cell - 2, cell - 2);
+        }
+      }
+    }
+  } else if (params.kind === 'battleship') {
+    // Radar rings + crosshair
+    ctx.strokeStyle = theme.primary;
+    ctx.lineWidth = 3;
+    for (const rad of [65, 125, 185]) {
+      ctx.beginPath();
+      ctx.arc(865, 290, rad, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(670, 290);
+    ctx.lineTo(1040, 290);
+    ctx.moveTo(865, 95);
+    ctx.lineTo(865, 485);
+    ctx.stroke();
+  } else if (params.kind === 'mafia') {
+    // Noir diamond deck silhouette
+    ctx.strokeStyle = theme.primary;
+    ctx.lineWidth = 4;
+    drawRoundedRect(ctx, 760, 128, 175, 260, 22);
+    ctx.stroke();
+    drawRoundedRect(ctx, 815, 170, 175, 260, 22);
+    ctx.stroke();
+  } else {
+    // Referral rising chart bars
+    const heights = [90, 145, 120, 195, 250, 310];
+    ctx.fillStyle = theme.primary;
+    heights.forEach((h, i) => {
+      drawRoundedRect(ctx, 735 + i * 48, 430 - h, 32, h, 8);
+      ctx.fill();
+    });
+  }
+  ctx.restore();
+
+  // Outer card frame
+  drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 30);
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Header brand + kind tag
+  ctx.font = '900 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#34d399';
+  ctx.fillText('CRYPTOHOBO', 60, 84);
+
+  const label = en ? theme.enLabel : theme.ruLabel;
+  ctx.font = '800 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  const badgeW = ctx.measureText(label).width + 38;
+  drawRoundedRect(ctx, W - 60 - badgeW, 52, badgeW, 44, 14);
+  ctx.fillStyle = theme.badgeBg;
+  ctx.fill();
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = theme.badgeText;
+  ctx.fillText(label, W - 60 - badgeW + 19, 80);
+
+  // Icon badge
+  drawRoundedRect(ctx, 60, 134, 92, 92, 24);
+  ctx.fillStyle = 'rgba(7, 10, 18, 0.82)';
+  ctx.fill();
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.font = '48px system-ui, Apple Color Emoji, Segoe UI Emoji, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(theme.icon, 106, 184);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  // Main Title & Subtitle
+  ctx.font = '900 44px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(trimText(ctx, params.title, 760), 174, 178);
+
+  if (params.subtitle) {
+    ctx.font = '700 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(trimText(ctx, params.subtitle, 760), 174, 218);
+  }
+
+  // Hero Value (Lap time, Code, Bonus)
+  if (params.heroValue) {
+    drawRoundedRect(ctx, 60, 266, 620, 128, 22);
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.font = '800 15px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    const heroCaption =
+      params.kind === 'race_lap'
+        ? en
+          ? 'BEST LAP TIME'
+          : 'ЛУЧШИЙ КРУГ'
+        : params.kind === 'referral'
+          ? en
+            ? 'STARTER BONUS'
+            : 'БОНУС ЗА ВХОД'
+          : en
+            ? 'ROOM CODE'
+            : 'КОД КОМНАТЫ';
+    ctx.fillText(heroCaption, 88, 304);
+
+    ctx.font = '900 62px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = theme.primary;
+    ctx.fillText(trimText(ctx, params.heroValue, 560), 88, 368);
+  }
+
+  // Info Pills Row
+  if (Array.isArray(params.badges) && params.badges.length > 0) {
+    let bx = 60;
+    const by = params.heroValue ? 418 : 284;
+    ctx.font = '700 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    for (const rawBadge of params.badges.slice(0, 4)) {
+      const txt = trimText(ctx, rawBadge, 320);
+      const bw = ctx.measureText(txt).width + 32;
+      if (bx + bw > W - 60) break;
+      drawRoundedRect(ctx, bx, by, bw, 46, 14);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillText(txt, bx + 16, by + 29);
+      bx += bw + 14;
+    }
+  }
+
+  // Footer strip
+  const footY = 496;
+  drawRoundedRect(ctx, 60, footY, W - 120, 68, 18);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.font = '700 19px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#e2e8f0';
+  const leftText =
+    params.footerLeft ||
+    (params.code
+      ? `${en ? 'Code' : 'Код'}: ${params.code}`
+      : en
+        ? 'Tap the link to join in CryptoHobo'
+        : 'Нажми на ссылку, чтобы зайти в CryptoHobo');
+  ctx.fillText(trimText(ctx, leftText, 620), 86, footY + 41);
+
+  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = theme.primary;
+  ctx.textAlign = 'right';
+  ctx.fillText(params.footerRight || 'cryptohobo.ru', W - 86, footY + 41);
+  ctx.textAlign = 'left';
+
+  return new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);
+  });
 }

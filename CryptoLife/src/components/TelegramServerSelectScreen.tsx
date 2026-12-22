@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Globe2, Languages, RefreshCw, Server, Sparkles } from 'lucide-react';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 import {
   probeTelegramServerProgress,
   type TelegramServerProbeResult,
@@ -133,11 +132,10 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
 
       <div className="w-full max-w-md mx-auto my-auto py-6 space-y-5">
         <div className="text-center space-y-3">
-          <div className="w-20 h-20 mx-auto rounded-3xl bg-[#0c101b] border border-slate-700/80 shadow-xl overflow-hidden flex items-center justify-center">
+          <div className="w-24 h-24 mx-auto rounded-3xl bg-[#062252] border border-emerald-400/40 shadow-xl overflow-hidden flex items-center justify-center">
             <img
-              src={heroPortraitImg}
+              src="/icon-512.png"
               alt="CryptoHobo"
-              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
