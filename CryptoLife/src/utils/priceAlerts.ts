@@ -11,7 +11,7 @@ export interface PriceAlert {
 }
 
 const STORAGE_KEY = 'cryptobomzh_price_alerts_v1';
-export const MAX_PRICE_ALERTS = 3;
+export const MAX_PRICE_ALERTS = 5;
 
 export function loadPriceAlerts(): PriceAlert[] {
   try {

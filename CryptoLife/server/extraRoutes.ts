@@ -526,6 +526,35 @@ async function sendFcmPushToPlayer(
   }
 }
 
+export interface NotificationPrefs {
+  trading: boolean;
+  social: boolean;
+  retention: boolean;
+}
+
+export function normalizeNotifPrefs(raw: unknown): NotificationPrefs {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    trading: obj.trading !== false,
+    social: obj.social !== false,
+    retention: obj.retention !== false,
+  };
+}
+
+export function resolveNotificationBucket(category: string): keyof NotificationPrefs | null {
+  const cat = String(category || '').toLowerCase();
+  if (cat === 'trade_alert' || cat === 'limit_filled' || cat === 'futures_closed' || cat === 'trade') {
+    return 'trading';
+  }
+  if (cat === 'dm' || cat === 'clan' || cat === 'p2p' || cat === 'friend' || cat === 'minigame') {
+    return 'social';
+  }
+  if (cat.startsWith('retention_') || cat === 'weekend_sprint') {
+    return 'retention';
+  }
+  return null;
+}
+
 export async function notifyPlayerViaTelegramBot(
   botToken: string,
   targetUserId: number,
@@ -539,8 +568,11 @@ export async function notifyPlayerViaTelegramBot(
   if (!cleanBody) return;
 
   try {
-    const pref = await db.query<{ tg_notifications_enabled: boolean | null }>(
-      `select tg_notifications_enabled from players where user_id = $1`,
+    const pref = await db.query<{
+      tg_notifications_enabled: boolean | null;
+      tg_notif_prefs: unknown;
+    }>(
+      `select tg_notifications_enabled, tg_notif_prefs from players where user_id = $1`,
       [targetUserId]
     );
     if (pref.rows[0] && pref.rows[0].tg_notifications_enabled === false) return;
@@ -548,6 +580,12 @@ export async function notifyPlayerViaTelegramBot(
     const inferred = inferNotificationMeta(cleanBody);
     const category = options?.category || inferred.category;
     const title = (options?.title || inferred.title).slice(0, 80);
+
+    const bucket = resolveNotificationBucket(category);
+    if (bucket && pref.rows[0]) {
+      const prefs = normalizeNotifPrefs(pref.rows[0].tg_notif_prefs);
+      if (!prefs[bucket]) return;
+    }
 
     // 1. Always enqueue into player_notifications for Android APK / Web delivery
     const fcmDelivered = await sendFcmPushToPlayer(targetUserId, title, cleanBody, category);

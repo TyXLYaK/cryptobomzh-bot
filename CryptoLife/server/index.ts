@@ -6,8 +6,10 @@ import {
   approveTelegramAuthLinkFromWebhook,
   generateReferralCode,
   handleExtraRoutes,
+  normalizeNotifPrefs,
   notifyPlayerViaTelegramBot,
 } from './extraRoutes';
+import { MAX_SERVER_PRICE_ALERTS, runPriceAlertsSweep } from './priceAlerts';
 import {
   runOfflineLimitOrderSweep,
   settleOfflineSpotLimitOrdersForUser,
@@ -959,6 +961,10 @@ const server = Bun.serve<WsSocketData>({
           typeof snapshotState.tgNotificationsEnabled === 'boolean'
             ? snapshotState.tgNotificationsEnabled
             : null;
+        const tgNotifPrefsParam =
+          snapshotState.tgNotifPrefs && typeof snapshotState.tgNotifPrefs === 'object'
+            ? JSON.stringify(normalizeNotifPrefs(snapshotState.tgNotifPrefs))
+            : null;
         await withTransaction(async (tx) => {
           await tx.query(
             `insert into saves (user_id, state, coins, updated_at)
@@ -982,6 +988,7 @@ const server = Bun.serve<WsSocketData>({
                  first_trades_count = greatest(first_trades_count, $10),
                  tg_notifications_enabled = coalesce($11, tg_notifications_enabled),
                  name_style_id = $12,
+                 tg_notif_prefs = coalesce($13::jsonb, tg_notif_prefs),
                  last_verified_at = now(),
                  updated_at = now()
              where user_id = $1`,
@@ -998,6 +1005,7 @@ const server = Bun.serve<WsSocketData>({
               Math.max(0, Math.trunc(Number(verified.tradesCount) || 0)),
               tgNotifParam,
               resolveVerifiedNameStyleId(verified.verifiedState as Record<string, unknown>),
+              tgNotifPrefsParam,
             ]
           );
 
@@ -1153,13 +1161,98 @@ const server = Bun.serve<WsSocketData>({
       if (path === '/api/settings/notifications' && req.method === 'POST') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-        const body = await readJson(req, 1_000);
+        const body = await readJson(req, 1_500);
         const enabled = body?.enabled !== false;
+        const prefsObj =
+          body?.prefs && typeof body.prefs === 'object'
+            ? normalizeNotifPrefs(body.prefs)
+            : null;
+        if (prefsObj) {
+          await db.query(
+            `update players
+             set tg_notifications_enabled = $2,
+                 tg_notif_prefs = $3::jsonb,
+                 updated_at = now()
+             where user_id = $1`,
+            [uid, enabled, JSON.stringify(prefsObj)]
+          );
+          return sendJson({ ok: true, enabled, prefs: prefsObj });
+        }
         await db.query(
           `update players set tg_notifications_enabled = $2, updated_at = now() where user_id = $1`,
           [uid, enabled]
         );
         return sendJson({ ok: true, enabled });
+      }
+
+      if (path === '/api/alerts' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const rows = await db.query<{
+          id: string;
+          coin_id: string;
+          direction: 'above' | 'below';
+          target_price: number;
+          created_at: string;
+        }>(
+          `select id, coin_id, direction, target_price, created_at
+           from player_price_alerts
+           where user_id = $1
+           order by created_at desc
+           limit $2`,
+          [uid, MAX_SERVER_PRICE_ALERTS]
+        );
+        return sendJson({
+          ok: true,
+          items: rows.rows.map((r) => ({
+            id: r.id,
+            coinId: r.coin_id,
+            direction: r.direction,
+            targetPrice: Number(r.target_price),
+            createdAtMs: Date.parse(r.created_at) || Date.now(),
+          })),
+        });
+      }
+
+      if (path === '/api/alerts' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_500);
+        const rawId = typeof body?.id === 'string' ? body.id.trim().slice(0, 64) : '';
+        const coinId = typeof body?.coinId === 'string' ? body.coinId.trim().toUpperCase().slice(0, 12) : '';
+        const direction = body?.direction === 'below' ? 'below' : body?.direction === 'above' ? 'above' : null;
+        const targetPrice = Number(body?.targetPrice);
+        if (!rawId || !/^[A-Za-z0-9_-]{4,64}$/.test(rawId) || !coinId || !/^[A-Z0-9]{2,12}$/.test(coinId) || !direction || !Number.isFinite(targetPrice) || targetPrice <= 0) {
+          return sendJson({ ok: false, error: 'invalid_alert' }, 400);
+        }
+        const countRes = await db.query<{ cnt: string | number }>(
+          `select count(*)::int as cnt from player_price_alerts where user_id = $1`,
+          [uid]
+        );
+        if (Number(countRes.rows[0]?.cnt || 0) >= MAX_SERVER_PRICE_ALERTS) {
+          return sendJson({ ok: false, error: 'max_alerts_reached' }, 400);
+        }
+        await db.query(
+          `insert into player_price_alerts (id, user_id, coin_id, direction, target_price)
+           values ($1, $2, $3, $4, $5)
+           on conflict (id) do nothing`,
+          [rawId, uid, coinId, direction, targetPrice]
+        );
+        return sendJson({ ok: true });
+      }
+
+      if (path.startsWith('/api/alerts/') && req.method === 'DELETE') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const alertId = decodeURIComponent(path.slice('/api/alerts/'.length)).trim();
+        if (!alertId || !/^[A-Za-z0-9_-]{4,64}$/.test(alertId)) {
+          return sendJson({ ok: false, error: 'invalid_alert_id' }, 400);
+        }
+        await db.query(
+          `delete from player_price_alerts where id = $1 and user_id = $2`,
+          [alertId, uid]
+        );
+        return sendJson({ ok: true });
       }
 
       if (path === '/api/notify/event' && req.method === 'POST') {
@@ -1439,6 +1532,7 @@ let offlineLimitBootTimer: ReturnType<typeof setTimeout> | null = null;
 let offlineLimitTimer: ReturnType<typeof setInterval> | null = null;
 let tournamentBootTimer: ReturnType<typeof setTimeout> | null = null;
 let tournamentSweepTimer: ReturnType<typeof setInterval> | null = null;
+let priceAlertsTimer: ReturnType<typeof setInterval> | null = null;
 if (!DEV_MODE) {
   retentionBootTimer = setTimeout(() => {
     void runOfflineRetentionSweep(Date.now()).catch((e) =>
@@ -1500,6 +1594,15 @@ if (!DEV_MODE) {
   if (typeof tournamentSweepTimer.unref === 'function') {
     tournamentSweepTimer.unref();
   }
+
+  priceAlertsTimer = setInterval(() => {
+    void runPriceAlertsSweep(db, sharedServerMarket, MARKET_SECRET, BOT_TOKEN, Date.now()).catch((e) =>
+      console.error('[price-alerts] sweep error', e)
+    );
+  }, 60_000);
+  if (typeof priceAlertsTimer.unref === 'function') {
+    priceAlertsTimer.unref();
+  }
 }
 
 let shuttingDown = false;
@@ -1514,6 +1617,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (offlineLimitTimer) clearInterval(offlineLimitTimer);
   if (tournamentBootTimer) clearTimeout(tournamentBootTimer);
   if (tournamentSweepTimer) clearInterval(tournamentSweepTimer);
+  if (priceAlertsTimer) clearInterval(priceAlertsTimer);
   attachRealtimeServer(null);
   try {
     server.stop(false);

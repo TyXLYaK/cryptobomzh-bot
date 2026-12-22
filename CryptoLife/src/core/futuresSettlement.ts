@@ -2,6 +2,7 @@ import { BALANCE } from './balance';
 import { consumeLiquidationShield } from './boostVault';
 import type { CoinId, FuturesPosition, GameState } from '../types/game';
 import {
+  appendDailyPnl,
   formatShortTime,
   formatUsd,
   getMaxStress,
@@ -201,7 +202,8 @@ export function settleFuturesPositionAtPrice(
         time: formatShortTime(),
       },
       ...state.tradeHistory,
-    ].slice(0, 20),
+    ].slice(0, 100),
+    dailyPnlHistory: appendDailyPnl(state.dailyPnlHistory, effectivePnl, nowMs),
   };
 
   return {

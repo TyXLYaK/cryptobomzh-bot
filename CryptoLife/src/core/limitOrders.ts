@@ -1,5 +1,6 @@
 import type { CoinId, GameState, SpotLimitOrder, TradeHistoryEntry } from '../types/game';
 import {
+  appendDailyPnl,
   formatShortTime,
   getActiveDailyEvent,
   getSpotExecutionPrices,
@@ -369,7 +370,11 @@ export function matchSpotLimitOrders(
     holdings: nextHoldings,
     avgEntryPrices: nextAvg,
     spotLimitOrders: remainingLimits,
-    tradeHistory: newTradeLogs.slice(0, 30),
+    tradeHistory: newTradeLogs.slice(0, 100),
+    dailyPnlHistory:
+      extraExchangePnl !== 0
+        ? appendDailyPnl(state.dailyPnlHistory, extraExchangePnl, nowMs)
+        : state.dailyPnlHistory,
     unlockedCosmetics: nextUnlocked,
     dailyTournamentPnl: Number((state.dailyTournamentPnl + extraTourneyPnl).toFixed(2)),
     seasonBonusPoints: Math.max(0, state.seasonBonusPoints + extraSeasonPts),

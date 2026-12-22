@@ -11,7 +11,8 @@ export type SharePreviewKind =
   | 'race'
   | 'race_lap'
   | 'mafia'
-  | 'battleship';
+  | 'battleship'
+  | 'weekly_pnl';
 
 export interface SharePreviewMeta {
   title: string;

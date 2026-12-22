@@ -35,6 +35,7 @@ import {
 } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
 import {
+  appendDailyPnl,
   formatCoinQty,
   formatShortTime,
   formatUsd,
@@ -477,7 +478,11 @@ export function useSimulationLoop({
             holdings: nextHoldings,
             avgEntryPrices: nextAvg,
             spotProtections: nextProtections,
-            tradeHistory: nextHistory.slice(0, 30),
+            tradeHistory: nextHistory.slice(0, 100),
+            dailyPnlHistory:
+              protExchangePnl !== 0
+                ? appendDailyPnl(s.dailyPnlHistory, protExchangePnl, tickNowMs)
+                : s.dailyPnlHistory,
             dailyTournamentPnl: Number((s.dailyTournamentPnl + protTourneyPnl).toFixed(2)),
             seasonBonusPoints: Math.max(0, s.seasonBonusPoints + protSeasonPts),
             dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + protCountedTrades },

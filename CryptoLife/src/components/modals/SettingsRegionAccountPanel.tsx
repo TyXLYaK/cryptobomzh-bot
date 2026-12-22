@@ -17,7 +17,7 @@ import {
   Server,
   Trash2,
 } from 'lucide-react';
-import type { GameState } from '../../types/game';
+import type { GameState, NotificationPrefs } from '../../types/game';
 import { getServerRegionLabel, type ServerRegion } from '../../utils/api/transport';
 import { isNativeApp } from '../../utils/appUpdate';
 import type { BlockedPlayerEntry } from '../../utils/moderation';
@@ -73,6 +73,7 @@ interface SettingsRegionAccountPanelProps {
   onOpenWebAuth?: () => void;
   onSignOutWeb?: () => void;
   onToggleTgNotifications?: () => void;
+  onToggleNotifPref?: (key: keyof NotificationPrefs) => void;
   onUnblockPlayer?: (playerId: string) => void;
   onSetConfirmDeleteStep: (v: boolean) => void;
   onSetDeleteBusy: (v: boolean) => void;
@@ -116,6 +117,7 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
   onOpenWebAuth,
   onSignOutWeb,
   onToggleTgNotifications,
+  onToggleNotifPref,
   onUnblockPlayer,
   onSetConfirmDeleteStep,
   onSetDeleteBusy,
@@ -509,11 +511,53 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
               </button>
             </div>
             {state.tgNotificationsEnabled !== false && (
-              <div className="text-[10px] text-slate-400 leading-snug">
-                {en
-                  ? 'Tournaments, P2P deals, limit fills, futures TP/SL, minigame rooms, clan & Weekend Sprint.'
-                  : 'Турниры, P2P, лимитки, TP/SL фьючерсов, комнаты мини-игр, клан и рывок выходного дня.'}
-              </div>
+              onToggleNotifPref ? (
+                <div className="grid grid-cols-1 gap-1 pt-1">
+                  {(
+                    [
+                      {
+                        key: 'trading' as const,
+                        label: en ? 'Trading, limits & price alerts' : 'Торговля, лимитки и алерты цен',
+                      },
+                      {
+                        key: 'social' as const,
+                        label: en ? 'DMs, clan, P2P & minigames' : 'ЛС, клан, P2P и мини-игры',
+                      },
+                      {
+                        key: 'retention' as const,
+                        label: en ? 'Streak, daily recap & sprints' : 'Стрик, сводка дня и рывки',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const enabled = state.tgNotifPrefs?.[item.key] !== false;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => onToggleNotifPref(item.key)}
+                        className="w-full px-2.5 h-8 rounded-lg bg-[#0d1322] border border-slate-800/90 hover:border-slate-700 flex items-center justify-between gap-2 text-[11px] transition"
+                      >
+                        <span className="text-slate-300 font-semibold truncate">{item.label}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 border ${
+                            enabled
+                              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                              : 'bg-slate-900 border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {enabled ? (en ? 'ON' : 'ВКЛ') : en ? 'OFF' : 'ВЫКЛ'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-[10px] text-slate-400 leading-snug">
+                  {en
+                    ? 'Tournaments, P2P deals, limit fills, futures TP/SL, minigame rooms, clan & Weekend Sprint.'
+                    : 'Турниры, P2P, лимитки, TP/SL фьючерсов, комнаты мини-игр, клан и рывок выходного дня.'}
+                </div>
+              )
             )}
           </div>
         )}

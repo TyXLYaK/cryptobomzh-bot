@@ -882,12 +882,59 @@ export async function fetchAdminTrafficSources(): Promise<AdminTrafficSourcesRes
 }
 
 
-export async function updateTgNotificationsRemote(enabled: boolean): Promise<boolean> {
+export interface NotificationPrefsPayload {
+  trading: boolean;
+  social: boolean;
+  retention: boolean;
+}
+
+export async function updateTgNotificationsRemote(
+  enabled: boolean,
+  prefs?: NotificationPrefsPayload
+): Promise<boolean> {
   if (!sessionState.token) return false;
   const res = await request('/settings/notifications', {
     method: 'POST',
-    body: JSON.stringify({ enabled: Boolean(enabled) }),
+    body: JSON.stringify({
+      enabled: Boolean(enabled),
+      ...(prefs ? { prefs } : {}),
+    }),
   });
+  return Boolean(res?.ok);
+}
+
+export interface RemotePriceAlert {
+  id: string;
+  coinId: string;
+  direction: 'above' | 'below';
+  targetPrice: number;
+  createdAtMs: number;
+}
+
+export async function fetchPriceAlertsRemote(): Promise<RemotePriceAlert[] | null> {
+  if (!sessionState.token) return null;
+  const res = await request('/alerts', { method: 'GET' });
+  if (!res?.ok || !Array.isArray(res.items)) return null;
+  return res.items as RemotePriceAlert[];
+}
+
+export async function createPriceAlertRemote(alert: {
+  id: string;
+  coinId: string;
+  direction: 'above' | 'below';
+  targetPrice: number;
+}): Promise<boolean> {
+  if (!sessionState.token) return false;
+  const res = await request('/alerts', {
+    method: 'POST',
+    body: JSON.stringify(alert),
+  });
+  return Boolean(res?.ok);
+}
+
+export async function deletePriceAlertRemote(id: string): Promise<boolean> {
+  if (!sessionState.token) return false;
+  const res = await request(`/alerts/${encodeURIComponent(id)}`, { method: 'DELETE' });
   return Boolean(res?.ok);
 }
 

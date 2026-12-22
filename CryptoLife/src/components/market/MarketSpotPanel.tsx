@@ -418,6 +418,37 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
               )}
             </div>
           )}
+          {heldQty > 0 && typeof avgEntry === 'number' && avgEntry > 0 && activeCoin.price > 0 && (() => {
+            const beDenom = Math.max(0.5, 1 - totalMarketSlip) * Math.max(0.5, 1 - spotFeeRate);
+            const breakevenPrice = avgEntry / beDenom;
+            const inProfit = activeCoin.price >= breakevenPrice;
+            const gapPct = ((breakevenPrice - activeCoin.price) / activeCoin.price) * 100;
+            return (
+              <div className="flex items-center justify-between gap-2 pt-1 mt-1 border-t border-slate-800/70">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span className="text-slate-400 font-semibold">
+                    {en ? 'Breakeven' : 'Безубыток'}
+                  </span>
+                  <strong className={inProfit ? 'text-emerald-300 font-extrabold' : 'text-amber-200 font-extrabold'}>
+                    {formatUsdUnit(breakevenPrice)}
+                  </strong>
+                </span>
+                <span
+                  className={`whitespace-nowrap font-extrabold ${
+                    inProfit ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {inProfit
+                    ? en
+                      ? 'in profit'
+                      : 'в плюсе'
+                    : en
+                      ? `+${gapPct.toFixed(gapPct >= 10 ? 1 : 2)}% to even`
+                      : `до нуля +${gapPct.toFixed(gapPct >= 10 ? 1 : 2)}%`}
+                </span>
+              </div>
+            );
+          })()}
         </div>
         {effectiveSpotMode === 'market' && state.stats.tradesCount < 5 && (
           <div className="px-0.5 text-[11px] text-slate-400/95 leading-snug">

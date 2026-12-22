@@ -12,6 +12,8 @@ export interface CoinPnlSummary {
   coinId: CoinId;
   totalPnl: number;
   trades: number;
+  wins: number;
+  winRatePct: number;
 }
 
 export interface TraderStatsSummary {
@@ -31,6 +33,7 @@ export interface TraderStatsSummary {
   futuresStats: TradeCategorySummary;
   bestCoin: CoinPnlSummary | null;
   worstCoin: CoinPnlSummary | null;
+  coinsBreakdown: CoinPnlSummary[];
 }
 
 function summarizeCategory(entries: TradeHistoryEntry[]): TradeCategorySummary {
@@ -66,7 +69,7 @@ export function computeTraderStats(history: TradeHistoryEntry[] | undefined | nu
   let grossLossAbs = 0;
   let bestTrade: TradeHistoryEntry | null = null;
   let worstTrade: TradeHistoryEntry | null = null;
-  const coinAgg = new Map<CoinId, { totalPnl: number; trades: number }>();
+  const coinAgg = new Map<CoinId, { totalPnl: number; trades: number; wins: number }>();
 
   for (const entry of closed) {
     const pnl = Number(entry.pnlUsd) || 0;
@@ -88,8 +91,9 @@ export function computeTraderStats(history: TradeHistoryEntry[] | undefined | nu
     if (prevCoin) {
       prevCoin.totalPnl += pnl;
       prevCoin.trades += 1;
+      if (pnl > 0) prevCoin.wins += 1;
     } else {
-      coinAgg.set(entry.coinId, { totalPnl: pnl, trades: 1 });
+      coinAgg.set(entry.coinId, { totalPnl: pnl, trades: 1, wins: pnl > 0 ? 1 : 0 });
     }
   }
 
@@ -113,6 +117,8 @@ export function computeTraderStats(history: TradeHistoryEntry[] | undefined | nu
       coinId,
       totalPnl: Number(agg.totalPnl.toFixed(2)),
       trades: agg.trades,
+      wins: agg.wins,
+      winRatePct: agg.trades > 0 ? Math.round((agg.wins / agg.trades) * 100) : 0,
     }))
     .sort((a, b) => b.totalPnl - a.totalPnl);
 
@@ -142,5 +148,6 @@ export function computeTraderStats(history: TradeHistoryEntry[] | undefined | nu
     futuresStats: summarizeCategory(futuresEntries),
     bestCoin: bestCoin && (sortedCoins.length > 1 || bestCoin.totalPnl >= 0) ? bestCoin : null,
     worstCoin,
+    coinsBreakdown: sortedCoins,
   };
 }

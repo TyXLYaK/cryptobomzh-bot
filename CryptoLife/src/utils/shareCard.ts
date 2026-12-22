@@ -978,3 +978,202 @@ export async function renderInviteShareCardBlob(
     canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
   });
 }
+
+export interface WeeklyPnlCardParams {
+  lang: 'ru' | 'en';
+  playerName: string;
+  clanTag?: string | null;
+  totalPnlUsd: number;
+  greenDays: number;
+  redDays: number;
+  days: Array<{ label: string; pnlUsd: number }>;
+  bestDayUsd?: number;
+  dateRangeLabel?: string;
+}
+
+export async function renderWeeklyPnlCardBlob(
+  params: WeeklyPnlCardParams,
+  mimeType: 'image/png' | 'image/jpeg' = 'image/png'
+): Promise<Blob | null> {
+  if (typeof document === 'undefined') return null;
+  const W = 1080;
+  const H = 620;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const en = params.lang === 'en';
+  const isProfit = params.totalPnlUsd >= 0;
+  const accent = isProfit ? '#34d399' : '#fb7185';
+  const accentGlow = isProfit ? 'rgba(16, 185, 129, 0.24)' : 'rgba(244, 63, 94, 0.22)';
+
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#060a14');
+  bg.addColorStop(0.55, '#0b1222');
+  bg.addColorStop(1, isProfit ? '#071b18' : '#1b0b12');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(240, 210, 20, 240, 210, 460);
+  glow.addColorStop(0, accentGlow);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+  ctx.lineWidth = 1;
+  for (let gx = 48; gx < W; gx += 68) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, H);
+    ctx.stroke();
+  }
+  for (let gy = 48; gy < H; gy += 68) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(W, gy);
+    ctx.stroke();
+  }
+
+  // Frame
+  drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 30);
+  ctx.strokeStyle = isProfit ? 'rgba(52, 211, 153, 0.4)' : 'rgba(251, 113, 133, 0.4)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Header
+  ctx.font = '900 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#34d399';
+  ctx.fillText('CRYPTOHOBO', 60, 84);
+
+  const badgeText = en ? 'WEEKLY PNL RECAP' : 'ИТОГ НЕДЕЛИ · PNL';
+  ctx.font = '800 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  const bw = ctx.measureText(badgeText).width + 36;
+  drawRoundedRect(ctx, W - 60 - bw, 52, bw, 44, 14);
+  ctx.fillStyle = isProfit ? 'rgba(16, 185, 129, 0.16)' : 'rgba(244, 63, 94, 0.16)';
+  ctx.fill();
+  ctx.strokeStyle = isProfit ? 'rgba(52, 211, 153, 0.45)' : 'rgba(251, 113, 133, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = isProfit ? '#a7f3d0' : '#fecdd3';
+  ctx.fillText(badgeText, W - 60 - bw + 18, 80);
+
+  // Total PnL Hero
+  const sign = isProfit ? '+' : '-';
+  ctx.font = '700 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(
+    params.dateRangeLabel || (en ? 'LAST 7 DAYS' : 'ПОСЛЕДНИЕ 7 ДНЕЙ'),
+    60,
+    144
+  );
+
+  ctx.font = '900 78px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = accent;
+  ctx.fillText(
+    trimText(ctx, `${sign}${formatUsd(Math.abs(params.totalPnlUsd), Math.abs(params.totalPnlUsd) < 100 ? 2 : 0)}`, 560),
+    60,
+    226
+  );
+
+  // Summary chips on top right
+  const statsSummary = en
+    ? `Green: ${params.greenDays}d  |  Red: ${params.redDays}d`
+    : `В плюсе: ${params.greenDays} дн.  |  В минусе: ${params.redDays} дн.`;
+  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillText(statsSummary, 60, 268);
+
+  if (typeof params.bestDayUsd === 'number' && params.bestDayUsd > 0) {
+    ctx.font = '700 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      en
+        ? `Best day: +${formatUsd(params.bestDayUsd)}`
+        : `Лучший день: +${formatUsd(params.bestDayUsd)}`,
+      W - 60,
+      268
+    );
+    ctx.textAlign = 'left';
+  }
+
+  // 7-day bar chart
+  const chartX = 60;
+  const chartY = 296;
+  const chartW = W - 120;
+  const chartH = 180;
+  drawRoundedRect(ctx, chartX, chartY, chartW, chartH, 20);
+  ctx.fillStyle = 'rgba(7, 10, 18, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  const days = params.days.slice(-7);
+  const maxAbs = Math.max(1, ...days.map((d) => Math.abs(d.pnlUsd)));
+  const zeroY = chartY + chartH * 0.5;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(chartX + 24, zeroY);
+  ctx.lineTo(chartX + chartW - 24, zeroY);
+  ctx.stroke();
+
+  const slotW = (chartW - 48) / Math.max(1, days.length);
+  const barW = Math.min(72, slotW * 0.58);
+  days.forEach((day, idx) => {
+    const cx = chartX + 24 + idx * slotW + slotW / 2;
+    const rawH = (Math.abs(day.pnlUsd) / maxAbs) * 56;
+    const h = day.pnlUsd === 0 ? 4 : Math.max(10, rawH);
+    const up = day.pnlUsd > 0;
+    const neg = day.pnlUsd < 0;
+    ctx.fillStyle = up ? '#34d399' : neg ? '#fb7185' : 'rgba(148,163,184,0.35)';
+    const y = up ? zeroY - h : neg ? zeroY : zeroY - 2;
+    drawRoundedRect(ctx, cx - barW / 2, y, barW, h, 8);
+    ctx.fill();
+
+    // Value label
+    if (day.pnlUsd !== 0) {
+      ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = up ? '#6ee7b7' : '#fda4af';
+      ctx.textAlign = 'center';
+      const valStr = `${up ? '+' : '-'}${Math.abs(day.pnlUsd) >= 1000 ? `${(Math.abs(day.pnlUsd) / 1000).toFixed(1)}k` : Math.round(Math.abs(day.pnlUsd))}`;
+      ctx.fillText(valStr, cx, up ? y - 8 : y + h + 16);
+    }
+
+    // Day label
+    ctx.font = '700 14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'center';
+    ctx.fillText(day.label, cx, chartY + chartH - 12);
+    ctx.textAlign = 'left';
+  });
+
+  // Footer
+  const footY = 496;
+  drawRoundedRect(ctx, 60, footY, W - 120, 68, 18);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  const traderLabel = params.clanTag ? `${params.playerName} [${params.clanTag}]` : params.playerName;
+  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(trimText(ctx, traderLabel, 560), 86, footY + 41);
+
+  ctx.font = '700 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.textAlign = 'right';
+  ctx.fillText(en ? 'Crypto Trader Simulator' : 'Симулятор криптотрейдера', W - 86, footY + 41);
+  ctx.textAlign = 'left';
+
+  return new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
+  });
+}

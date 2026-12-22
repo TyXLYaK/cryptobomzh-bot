@@ -4,6 +4,7 @@ import {
   P2P_SELLERS,
 } from '../../data/gameData';
 import {
+  appendDailyPnl,
   formatCoinQty,
   formatShortTime,
   formatUsd,
@@ -166,7 +167,7 @@ export function handleTradingCommand(
                 time: timeStr,
               },
               ...state.tradeHistory,
-            ].slice(0, 30),
+            ].slice(0, 100),
             stress: clampStress(state, state.stress - buyStress),
             dailyStats: {
               ...state.dailyStats,
@@ -263,7 +264,8 @@ export function handleTradingCommand(
               time: timeStr,
             },
             ...state.tradeHistory,
-          ].slice(0, 30),
+          ].slice(0, 100),
+          dailyPnlHistory: appendDailyPnl(state.dailyPnlHistory, realizedPnl, cmd.nowMs),
           stress: relief > 0 ? clampStress(state, state.stress + relief) : state.stress,
           dailyStats: {
             ...state.dailyStats,
@@ -712,7 +714,8 @@ export function handleTradingCommand(
               time: formatShortTime(new Date(cmd.nowMs)),
             },
             ...state.tradeHistory,
-          ].slice(0, 30),
+          ].slice(0, 100),
+          dailyPnlHistory: appendDailyPnl(state.dailyPnlHistory, pnl, cmd.nowMs),
         },
       };
     }

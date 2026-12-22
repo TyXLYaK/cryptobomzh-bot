@@ -21,6 +21,7 @@ import type {
   FeatureUnlockId,
   GameState,
   MinigameId,
+  NotificationPrefs,
 } from '../types/game';
 import { hasNativeRewardedAdBridge, isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import {
@@ -664,7 +665,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
               playSfx('toggle');
               updateAndSave((s) => ({ ...s, tgNotificationsEnabled: next }));
               if (hasSession()) {
-                void updateTgNotificationsRemote(next);
+                void updateTgNotificationsRemote(next, state.tgNotifPrefs);
               }
               const native = isNativeAndroidApk();
               notify(
@@ -684,6 +685,20 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
                       ? 'Уведомления на телефон отключены'
                       : 'Уведомления в Telegram отключены'
               );
+            }}
+            onToggleNotifPref={(key: keyof NotificationPrefs) => {
+              const cur: NotificationPrefs = {
+                trading: state.tgNotifPrefs?.trading !== false,
+                social: state.tgNotifPrefs?.social !== false,
+                retention: state.tgNotifPrefs?.retention !== false,
+              };
+              const nextPrefs: NotificationPrefs = { ...cur, [key]: !cur[key] };
+              const master = state.tgNotificationsEnabled !== false;
+              playSfx('toggle');
+              updateAndSave((s) => ({ ...s, tgNotifPrefs: nextPrefs }));
+              if (hasSession()) {
+                void updateTgNotificationsRemote(master, nextPrefs);
+              }
             }}
             onOpenWebAuth={() => {
               playSfx('nav');

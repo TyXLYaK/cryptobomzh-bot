@@ -5,13 +5,16 @@ import type { TradeHistoryEntry } from '../../types/game';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../../utils/gameEngine';
 import type { SoundKind } from '../../utils/soundFx';
 import { computeTraderStats } from '../../utils/traderStats';
+import { TradingPnlCalendar, type WeeklyPnlSummaryPayload } from './TradingPnlCalendar';
 
 interface MarketTradeJournalProps {
   lang: 'ru' | 'en';
   isRookieMarket: boolean;
   tradeHistory: TradeHistoryEntry[];
+  dailyPnlHistory?: Record<string, number>;
   hasClan: boolean;
   onShareTrade: (entry: TradeHistoryEntry, target: 'global' | 'clan' | 'external') => void;
+  onShareWeek?: (summary: WeeklyPnlSummaryPayload) => void;
   playSfx?: (kind: SoundKind) => void;
 }
 
@@ -19,8 +22,10 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
   lang,
   isRookieMarket,
   tradeHistory,
+  dailyPnlHistory,
   hasClan,
   onShareTrade,
+  onShareWeek,
   playSfx,
 }) => {
   const [showTradeHistory, setShowTradeHistory] = useState(false);
@@ -184,10 +189,39 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                           )}
                         </div>
                       )}
+                      {allJournalStats.coinsBreakdown.length > 0 && (
+                        <div className="pt-1.5 border-t border-slate-800/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                          {allJournalStats.coinsBreakdown.slice(0, 6).map((cb) => (
+                            <button
+                              key={cb.coinId}
+                              type="button"
+                              onClick={() =>
+                                setHistoryCoinFilter((prev) => (prev === cb.coinId ? 'ALL' : cb.coinId))
+                              }
+                              className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition ${
+                                historyCoinFilter === cb.coinId
+                                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                                  : cb.totalPnl >= 0
+                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                              }`}
+                            >
+                              {cb.coinId} {cb.winRatePct}% ({cb.trades})
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
+
+              <TradingPnlCalendar
+                lang={lang}
+                dailyPnlHistory={dailyPnlHistory}
+                tradeHistory={tradeHistory}
+                onShareWeek={onShareWeek}
+              />
 
               {/* Filter Controls: Kind + Coin */}
               <div className="space-y-2">
@@ -284,7 +318,7 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
                 )}
               </div>
             ) : (
-              filteredHistory.slice(0, 20).map((entry) => {
+              filteredHistory.slice(0, 50).map((entry) => {
                 const hasPnl = typeof entry.pnlUsd === 'number';
                 const isProfit = (entry.pnlUsd ?? 0) >= 0;
                 return (
@@ -365,6 +399,7 @@ export const MarketTradeJournal = React.memo(MarketTradeJournalInner, (prev, nex
     prev.lang === next.lang &&
     prev.isRookieMarket === next.isRookieMarket &&
     prev.tradeHistory === next.tradeHistory &&
+    prev.dailyPnlHistory === next.dailyPnlHistory &&
     prev.hasClan === next.hasClan
   );
 });

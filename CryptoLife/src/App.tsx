@@ -95,7 +95,12 @@ import {
   setLocalSaveOwnerUserId,
   type ServerRegion,
 } from './utils/api/transport';
-import { notifyGameEvent } from './utils/api/socialApi';
+import {
+  createPriceAlertRemote,
+  deletePriceAlertRemote,
+  fetchPriceAlertsRemote,
+  notifyGameEvent,
+} from './utils/api/socialApi';
 import type { MinigamesSummaryResponse } from './utils/api/minigamesSummaryApi';
 import {
   checkForApkUpdate,
@@ -547,6 +552,9 @@ export default function App() {
       if (!created) return prev;
       const next = [...prev, created];
       savePriceAlerts(next);
+      if (hasSession()) {
+        void createPriceAlertRemote(created);
+      }
       notify(
         stateRef.current.lang === 'en'
           ? `Alert set: ${curCoin.name} ${created.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(created.targetPrice)}`
@@ -562,6 +570,9 @@ export default function App() {
       savePriceAlerts(next);
       return next;
     });
+    if (hasSession()) {
+      void deletePriceAlertRemote(alertId);
+    }
   }, []);
 
   useEffect(() => {
@@ -572,6 +583,9 @@ export default function App() {
     savePriceAlerts(remaining);
     playSfx('price_alert');
     for (const { alert, coin } of triggered) {
+      if (hasSession()) {
+        void deletePriceAlertRemote(alert.id);
+      }
       notify(
         stateRef.current.lang === 'en'
           ? `🔔 ${coin.name} reached ${formatUsdUnit(coin.price)} (target ${alert.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(alert.targetPrice)})`
@@ -1161,7 +1175,11 @@ export default function App() {
     playSfx,
     spawnFloater,
     onBotPushEvent: (payload) => {
-      if (social.sessionReady && stateRef.current.tgNotificationsEnabled !== false) {
+      if (!social.sessionReady || stateRef.current.tgNotificationsEnabled === false) return;
+      const prefs = stateRef.current.tgNotifPrefs;
+      const isRetention = payload.eventType === 'weekend_sprint';
+      const allowed = isRetention ? prefs?.retention !== false : prefs?.trading !== false;
+      if (allowed) {
         void notifyGameEvent(payload);
       }
     },
@@ -1403,6 +1421,43 @@ export default function App() {
       window.clearInterval(id);
     };
   }, [social.sessionReady, moreMenuOpen, state.activeTab]);
+
+  // Sync price alerts with server when authenticated so closed-app pushes match client state
+  useEffect(() => {
+    if (!social.sessionReady) return;
+    let alive = true;
+    void fetchPriceAlertsRemote().then((remote) => {
+      if (!alive || !remote) return;
+      const validRemote: PriceAlert[] = remote.map((r) => ({
+        id: String(r.id),
+        coinId: r.coinId as CoinId,
+        direction: r.direction === 'below' ? 'below' : 'above',
+        targetPrice: Number(r.targetPrice),
+        createdAtMs: Number(r.createdAtMs) || Date.now(),
+      }));
+      setPriceAlerts((prevLocal) => {
+        const seen = new Set(validRemote.map((a) => a.id));
+        const merged = [...validRemote];
+        const localOnlyToPush: PriceAlert[] = [];
+        for (const loc of prevLocal) {
+          if (merged.length >= MAX_PRICE_ALERTS) break;
+          if (!seen.has(loc.id)) {
+            seen.add(loc.id);
+            merged.push(loc);
+            localOnlyToPush.push(loc);
+          }
+        }
+        savePriceAlerts(merged);
+        for (const loc of localOnlyToPush) {
+          void createPriceAlertRemote(loc);
+        }
+        return merged;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [social.sessionReady]);
 
   useEffect(() => {
     if (!state.activeSideJob) return;

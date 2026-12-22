@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { I18N } from '../../data/gameData';
-import type { GameState } from '../../types/game';
+import type { GameState, NotificationPrefs } from '../../types/game';
 import {
   fetchServerTransferStatus,
   loginPeerServerAccount,
@@ -64,6 +64,7 @@ export interface SettingsModalProps {
   onToggleHaptics?: () => void;
   onToggleLang: () => void;
   onToggleTgNotifications?: () => void;
+  onToggleNotifPref?: (key: keyof NotificationPrefs) => void;
   onOpenWebAuth?: () => void;
   onSignOutWeb?: () => void;
   onSwitchServerRegion?: (region: ServerRegion) => void;
@@ -102,6 +103,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleHaptics,
   onToggleLang,
   onToggleTgNotifications,
+  onToggleNotifPref,
   onOpenWebAuth,
   onSignOutWeb,
   onSwitchServerRegion,
@@ -975,6 +977,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onOpenWebAuth={onOpenWebAuth}
                   onSignOutWeb={onSignOutWeb}
                   onToggleTgNotifications={onToggleTgNotifications}
+                  onToggleNotifPref={onToggleNotifPref}
                   onUnblockPlayer={onUnblockPlayer}
                   onSetConfirmDeleteStep={setConfirmDeleteStep}
                   onSetDeleteBusy={setDeleteBusy}

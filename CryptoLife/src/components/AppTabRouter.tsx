@@ -17,7 +17,7 @@ import type {
   MinigameId,
   SpotOrderMode,
 } from '../types/game';
-import { hasClan } from '../utils/gameEngine';
+import { formatUsd, hasClan } from '../utils/gameEngine';
 import { hasSession } from '../utils/api/transport';
 import type { MinigamesSummaryResponse } from '../utils/api/minigamesSummaryApi';
 import { hasNativeRewardedAdBridge, isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
@@ -510,6 +510,53 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   onSetOptionStake={actions.handleSetOptionStake}
                   onSetOptionDuration={actions.handleSetOptionDuration}
                   onShareTrade={actions.handleShareTrade}
+                  onShareWeek={
+                    onOpenSharePreview
+                      ? async (summary) => {
+                          const { renderWeeklyPnlCardBlob } = await import('../utils/shareCard');
+                          const displayName = (playerName && playerName.trim()) || 'Trader';
+                          const clanTag = state.customSyndicate?.tag || null;
+                          onOpenSharePreview({
+                            kind: 'weekly_pnl',
+                            initialLang: state.lang,
+                            fileName: 'cryptohobo-weekly-pnl.png',
+                            renderBlob: (lang, mimeType) =>
+                              renderWeeklyPnlCardBlob(
+                                {
+                                  lang,
+                                  playerName: displayName,
+                                  clanTag,
+                                  totalPnlUsd: summary.totalPnlUsd,
+                                  greenDays: summary.greenDays,
+                                  redDays: summary.redDays,
+                                  bestDayUsd: summary.bestDayUsd,
+                                  dateRangeLabel: summary.dateRangeLabel,
+                                  days: summary.days.map((d) => ({
+                                    label: d.label,
+                                    pnlUsd: d.pnlUsd,
+                                  })),
+                                },
+                                mimeType
+                              ),
+                            buildMeta: (lang) => {
+                              const en = lang === 'en';
+                              const sign = summary.totalPnlUsd >= 0 ? '+' : '-';
+                              const val = `${sign}${formatUsd(Math.abs(summary.totalPnlUsd))}`;
+                              return {
+                                title: en ? 'Weekly PnL Recap' : 'Итог недели · PnL',
+                                caption: en
+                                  ? `Weekly PnL: ${val} (${summary.greenDays}+ / ${summary.redDays}-)`
+                                  : `PnL за неделю: ${val} (${summary.greenDays}+ / ${summary.redDays}-)`,
+                                fallbackText: en
+                                  ? `My weekly CryptoHobo PnL: ${val} (${summary.greenDays} green / ${summary.redDays} red days)`
+                                  : `Мой PnL за неделю в CryptoHobo: ${val} (${summary.greenDays} в плюсе / ${summary.redDays} в минусе)`,
+                                buttonText: en ? '📈 Open CryptoHobo' : '📈 Открыть CryptoHobo',
+                              };
+                            },
+                          });
+                        }
+                      : undefined
+                  }
                   hasClan={hasClan(state)}
                   requestedSpotMode={requestedSpotMode}
                   requestedTpSl={requestedTpSl}

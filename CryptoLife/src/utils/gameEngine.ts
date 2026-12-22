@@ -123,6 +123,8 @@ export function createInitialState(): GameState {
     soundEnabled: true,
     musicEnabled: true,
     tgNotificationsEnabled: true,
+    tgNotifPrefs: { trading: true, social: true, retention: true },
+    dailyPnlHistory: {},
     avatar: '🥷',
     activeTab: 'home',
     citySubtab: 'shop',
@@ -829,6 +831,26 @@ export function getSpotExecutionPrices(
     buyPrice: (price * (1 + fee)) / Math.max(0.5, 1 - slip),
     sellPrice: price * Math.max(0.5, 1 - slip) * (1 - fee),
   };
+}
+
+export function appendDailyPnl(
+  prev: Record<string, number> | undefined,
+  pnlUsd: number,
+  nowMs = Date.now()
+): Record<string, number> {
+  const base: Record<string, number> = prev && typeof prev === 'object' ? { ...prev } : {};
+  const delta = Number(pnlUsd);
+  if (!Number.isFinite(delta) || delta === 0) return base;
+  const key = getUtcDateKey(nowMs);
+  base[key] = Number(((Number(base[key]) || 0) + delta).toFixed(2));
+  const keys = Object.keys(base).sort();
+  if (keys.length > 35) {
+    const dropCount = keys.length - 35;
+    for (let i = 0; i < dropCount; i++) {
+      delete base[keys[i]];
+    }
+  }
+  return base;
 }
 
 /**

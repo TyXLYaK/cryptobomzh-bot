@@ -31,6 +31,7 @@ import { CoinIcon } from './CoinIcon';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 import { PriceAlertPopover } from './market/PriceAlertPopover';
 import { MarketTradeJournal } from './market/MarketTradeJournal';
+import type { WeeklyPnlSummaryPayload } from './market/TradingPnlCalendar';
 import { TradingChallengeBar } from './market/TradingChallengeBar';
 import { MarketActionVerdict } from './market/MarketActionVerdict';
 import { MarketSpotPanel } from './market/MarketSpotPanel';
@@ -127,6 +128,7 @@ interface MarketPanelProps {
   onSetOptionStake: (stake: number) => void;
   onSetOptionDuration: (dur: OptionDurationSec) => void;
   onShareTrade: (entry: TradeHistoryEntry, target?: 'external' | 'global' | 'clan') => void;
+  onShareWeek?: (summary: WeeklyPnlSummaryPayload) => void;
   hasClan?: boolean;
   requestedSpotMode?: { mode: SpotOrderMode; seq: number } | null;
   requestedTpSl?: { open: boolean; seq: number } | null;
@@ -185,6 +187,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
   onSetOptionStake,
   onSetOptionDuration,
   onShareTrade,
+  onShareWeek,
   hasClan = false,
   requestedSpotMode,
   requestedTpSl,
@@ -1788,8 +1791,10 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
         lang={state.lang}
         isRookieMarket={isRookieMarket}
         tradeHistory={state.tradeHistory}
+        dailyPnlHistory={state.dailyPnlHistory}
         hasClan={hasClan}
         onShareTrade={onShareTrade}
+        onShareWeek={onShareWeek}
         playSfx={playSfx}
       />
 
@@ -2129,6 +2134,7 @@ export const MarketPanel = React.memo(MarketPanelInner, (prev, next) => {
     a.newsAnalyzedIds === b.newsAnalyzedIds &&
     a.newsHistory === b.newsHistory &&
     a.tradeHistory === b.tradeHistory &&
+    a.dailyPnlHistory === b.dailyPnlHistory &&
     a.tradingChallenge === b.tradingChallenge &&
     a.tutorialDone === b.tutorialDone &&
     a.stats === b.stats

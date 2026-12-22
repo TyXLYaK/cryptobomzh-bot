@@ -349,6 +349,28 @@ export function hydrateState(
         ? parsed.state.musicEnabled
         : parsed.state.soundEnabled !== false,
     tgNotificationsEnabled: parsed.state.tgNotificationsEnabled !== false,
+    tgNotifPrefs: (() => {
+      const raw = parsed.state.tgNotifPrefs;
+      if (!raw || typeof raw !== 'object') {
+        return { trading: true, social: true, retention: true };
+      }
+      return {
+        trading: raw.trading !== false,
+        social: raw.social !== false,
+        retention: raw.retention !== false,
+      };
+    })(),
+    dailyPnlHistory: (() => {
+      const raw = parsed.state.dailyPnlHistory;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(raw)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(Number(v))) {
+          out[k] = Number(Number(v).toFixed(2));
+        }
+      }
+      return out;
+    })(),
     stats: {
       ...baseState.stats,
       ...(parsed.state.stats || {}),
@@ -1053,7 +1075,7 @@ export function buildBundle(state: GameState, coins: Coin[], nowMs = Date.now())
     chatMessages: [],
     clanChatMessages: [],
     newsHistory: Array.isArray(state.newsHistory) ? state.newsHistory.slice(0, 10) : [],
-    tradeHistory: Array.isArray(state.tradeHistory) ? state.tradeHistory.slice(0, 30) : [],
+    tradeHistory: Array.isArray(state.tradeHistory) ? state.tradeHistory.slice(0, 100) : [],
   };
   const baseBundle: Omit<SavedBundle, 'sig'> = {
     version: SAVE_VERSION,

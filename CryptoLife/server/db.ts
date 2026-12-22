@@ -602,6 +602,19 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists traffic_source text not null default '';`);
   await db.exec(`alter table players add column if not exists first_trades_count integer not null default 0;`);
   await db.exec(`alter table players add column if not exists tg_notifications_enabled boolean not null default true;`);
+  await db.exec(`alter table players add column if not exists tg_notif_prefs jsonb not null default '{"trading":true,"social":true,"retention":true}'::jsonb;`);
+  await db.exec(`
+    create table if not exists player_price_alerts (
+      id text primary key,
+      user_id bigint not null references players(user_id) on delete cascade,
+      coin_id text not null,
+      direction text not null check (direction in ('above', 'below')),
+      target_price double precision not null check (target_price > 0),
+      created_at timestamptz not null default now()
+    );
+    create index if not exists player_price_alerts_user_idx
+      on player_price_alerts (user_id, created_at desc);
+  `);
   await db.exec(`alter table players add column if not exists mafia_wins integer not null default 0;`);
   await db.exec(`alter table players add column if not exists mafia_games integer not null default 0;`);
   await db.exec(`alter table players add column if not exists battleship_wins integer not null default 0;`);

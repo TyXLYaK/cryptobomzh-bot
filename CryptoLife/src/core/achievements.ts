@@ -26,7 +26,7 @@ export function buildSyncPayload(s: GameState, c: Coin[]): SyncPayload {
     chatMessages: [],
     clanChatMessages: [],
     newsHistory: Array.isArray(s.newsHistory) ? s.newsHistory.slice(0, 10) : [],
-    tradeHistory: Array.isArray(s.tradeHistory) ? s.tradeHistory.slice(0, 30) : [],
+    tradeHistory: Array.isArray(s.tradeHistory) ? s.tradeHistory.slice(0, 100) : [],
   };
   return {
     state: compactState,

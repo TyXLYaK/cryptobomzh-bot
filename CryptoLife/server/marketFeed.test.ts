@@ -455,6 +455,7 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
         season_points double precision not null default 0,
         is_banned boolean not null default false,
         tg_notifications_enabled boolean not null default true,
+        tg_notif_prefs jsonb not null default '{"trading":true,"social":true,"retention":true}'::jsonb,
         updated_at timestamptz not null default now()
       );
       create table saves (
@@ -657,6 +658,7 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
         season_points double precision not null default 0,
         is_banned boolean not null default false,
         tg_notifications_enabled boolean not null default true,
+        tg_notif_prefs jsonb not null default '{"trading":true,"social":true,"retention":true}'::jsonb,
         updated_at timestamptz not null default now()
       );
       create table saves (

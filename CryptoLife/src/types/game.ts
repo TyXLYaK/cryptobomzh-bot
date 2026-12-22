@@ -766,12 +766,20 @@ export interface AchievementDef {
   check: (s: GameState, coins: Coin[]) => boolean;
 }
 
+export interface NotificationPrefs {
+  trading: boolean;
+  social: boolean;
+  retention: boolean;
+}
+
 export interface GameState {
   lang: Lang;
   soundEnabled: boolean;
   musicEnabled?: boolean;
   hapticsEnabled?: boolean;
   tgNotificationsEnabled?: boolean;
+  tgNotifPrefs?: NotificationPrefs;
+  dailyPnlHistory?: Record<string, number>;
   avatar: string;
   activeTab: TabId;
   citySubtab: CitySubtab;
