@@ -735,6 +735,60 @@ export async function runAdminRetentionPushes(): Promise<{
   }
 }
 
+export async function runAdminFcmTest(delaySec = 0): Promise<{
+  ok: boolean;
+  queued?: boolean;
+  delaySec?: number;
+  fcmConfigured?: boolean;
+  projectId?: string | null;
+  oauthOk?: boolean;
+  deviceTokenCount?: number;
+  sent?: boolean;
+  httpStatus?: number | null;
+  error?: string | null;
+}> {
+  if (!sessionState.token || !sessionState.authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await apiFetch('/admin/fcm-test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ delaySec }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      queued?: boolean;
+      delaySec?: number;
+      fcmConfigured?: boolean;
+      projectId?: string | null;
+      oauthOk?: boolean;
+      deviceTokenCount?: number;
+      sent?: boolean;
+      httpStatus?: number | null;
+      error?: string | null;
+    } | null;
+    if (res.ok && data?.ok) {
+      return {
+        ok: true,
+        queued: Boolean(data.queued),
+        delaySec: Number(data.delaySec || 0),
+        fcmConfigured: Boolean(data.fcmConfigured),
+        projectId: data.projectId ?? null,
+        oauthOk: Boolean(data.oauthOk),
+        deviceTokenCount: Number(data.deviceTokenCount || 0),
+        sent: Boolean(data.sent),
+        httpStatus: data.httpStatus ?? null,
+        error: data.error ?? null,
+      };
+    }
+    return { ok: false, error: data?.error || `http_${res.status}` };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 
 
 export async function fetchMySupportTickets(): Promise<{

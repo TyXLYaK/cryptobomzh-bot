@@ -31,6 +31,7 @@ import {
   fetchAdminTrafficSources,
   grantAdminRewards,
   reconcileLeaderboardAdmin,
+  runAdminFcmTest,
   runAdminRetentionPushes,
 } from '../utils/api/socialApi';
 import { AvatarDisplay } from './AvatarDisplay';
@@ -178,6 +179,42 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           text: `${isEn ? 'Error' : 'Ошибка'}: ${res.error || 'failed'}`,
         });
       }
+    } finally {
+      setRetentionBusy(false);
+    }
+  };
+
+  const handleRunFcmTest = async (delaySec: number) => {
+    setRetentionBusy(true);
+    setFeedback(null);
+    const buildFlag = import.meta.env.VITE_FCM_PUSH_ENABLED === '1' ? '1' : '0';
+    try {
+      const res = await runAdminFcmTest(delaySec);
+      if (!res.ok) {
+        setFeedback({
+          ok: false,
+          text: `FCM ошибка (APK flag=${buildFlag}): ${res.error || 'failed'}`,
+        });
+        return;
+      }
+      const parts = [
+        `APK:${buildFlag}`,
+        `Key:${res.fcmConfigured ? 'OK' : 'NO'}`,
+        `OAuth:${res.oauthOk ? 'OK' : 'FAIL'}`,
+        `Tokens:${res.deviceTokenCount ?? 0}`,
+      ];
+      if (res.projectId) parts.push(`Proj:${res.projectId}`);
+      if (res.queued) {
+        parts.push(`Отправка через ${res.delaySec}с — закрой игру!`);
+      } else if (res.sent) {
+        parts.push(`Sent:${res.httpStatus ?? 200}`);
+      } else {
+        parts.push(`Err:${res.error || res.httpStatus || 'fail'}`);
+      }
+      setFeedback({
+        ok: Boolean(res.sent),
+        text: parts.join(' · '),
+      });
     } finally {
       setRetentionBusy(false);
     }
@@ -419,6 +456,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               onSetCopiedCampaignLink={setCopiedCampaignLink}
               onLoadSources={loadSources}
               onRunRetentionPushes={handleRunRetentionPushes}
+              onRunFcmTest={handleRunFcmTest}
             />
           ) : adminTab === 'promos' ? (
             <AdminPromosTab

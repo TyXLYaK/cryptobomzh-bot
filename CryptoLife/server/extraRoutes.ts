@@ -786,6 +786,145 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     });
   }
 
+  if (path === '/api/admin/fcm-test' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+    const body = (await readJson(req, 2_000)) || {};
+    const targetParam = Number(body.userId || uid);
+    const targetUid = Number.isSafeInteger(targetParam) && targetParam > 0 ? targetParam : uid;
+    const delaySec = Math.max(0, Math.min(10, Math.floor(Number(body.delaySec) || 0)));
+
+    const sa = getFcmServiceAccount();
+    const tokRes = await db.query<{ token: string }>(
+      `select token from player_device_tokens where user_id = $1 order by updated_at desc limit 5`,
+      [targetUid]
+    );
+    const tokens = tokRes.rows.map((r) => r.token);
+    if (!sa) {
+      return sendJson({
+        ok: true,
+        fcmConfigured: false,
+        projectId: null,
+        oauthOk: false,
+        deviceTokenCount: tokens.length,
+        sent: false,
+        httpStatus: null,
+        error: 'missing_fcm_service_account',
+      });
+    }
+    const accessToken = await getFcmAccessToken(sa);
+    if (!accessToken) {
+      return sendJson({
+        ok: true,
+        fcmConfigured: true,
+        projectId: sa.project_id,
+        oauthOk: false,
+        deviceTokenCount: tokens.length,
+        sent: false,
+        httpStatus: null,
+        error: 'oauth_failed',
+      });
+    }
+    if (tokens.length === 0) {
+      return sendJson({
+        ok: true,
+        fcmConfigured: true,
+        projectId: sa.project_id,
+        oauthOk: true,
+        deviceTokenCount: 0,
+        sent: false,
+        httpStatus: null,
+        error: 'no_device_token_in_db',
+      });
+    }
+
+    const sendNow = async () => {
+      let lastStatus: number | null = null;
+      let lastErr: string | null = null;
+      let deliveredAny = false;
+      const safeTitle = 'CryptoHobo · Тест push';
+      const safeBody = 'Если ты видишь это при закрытом приложении — FCM работает идеально!';
+      for (const tok of tokens) {
+        try {
+          const fcmRes = await fetch(
+            `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+            {
+              method: 'POST',
+              signal: AbortSignal.timeout(6_000),
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({
+                message: {
+                  token: tok,
+                  notification: { title: safeTitle, body: safeBody },
+                  android: {
+                    priority: 'HIGH',
+                    ttl: '86400s',
+                    notification: {
+                      channel_id: 'gameplay_alerts',
+                      sound: 'default',
+                      default_sound: true,
+                      default_vibrate_timings: true,
+                      notification_priority: 'PRIORITY_HIGH',
+                      visibility: 'PUBLIC',
+                      color: '#10b981',
+                    },
+                  },
+                  data: { category: 'test', title: safeTitle, body: safeBody },
+                },
+              }),
+            }
+          );
+          lastStatus = fcmRes.status;
+          if (fcmRes.ok) {
+            deliveredAny = true;
+          } else {
+            const errTxt = await fcmRes.text().catch(() => '');
+            lastErr = errTxt.slice(0, 180) || `http_${fcmRes.status}`;
+            console.warn(`[fcm] test send failed status=${fcmRes.status} body=${lastErr}`);
+          }
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : String(err);
+          console.warn(`[fcm] test send exception: ${lastErr}`);
+        }
+      }
+      return { sent: deliveredAny, httpStatus: lastStatus, error: deliveredAny ? null : lastErr };
+    };
+
+    if (delaySec > 0) {
+      setTimeout(() => {
+        void sendNow();
+      }, delaySec * 1000);
+      return sendJson({
+        ok: true,
+        queued: true,
+        delaySec,
+        fcmConfigured: true,
+        projectId: sa.project_id,
+        oauthOk: true,
+        deviceTokenCount: tokens.length,
+        sent: true,
+        httpStatus: null,
+        error: null,
+      });
+    }
+
+    const res = await sendNow();
+    return sendJson({
+      ok: true,
+      queued: false,
+      delaySec: 0,
+      fcmConfigured: true,
+      projectId: sa.project_id,
+      oauthOk: true,
+      deviceTokenCount: tokens.length,
+      ...res,
+    });
+  }
+
   // --- In-app Account & Cloud Data Deletion (Google Play compliant) -------
   if (path === '/api/account/delete' && req.method === 'POST') {
     const uid = authUserId(req);

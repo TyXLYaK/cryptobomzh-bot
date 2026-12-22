@@ -20,6 +20,7 @@ interface AdminTrafficTabProps {
   onSetCopiedCampaignLink: (val: boolean) => void;
   onLoadSources: () => Promise<void>;
   onRunRetentionPushes: () => Promise<void>;
+  onRunFcmTest?: (delaySec: number) => Promise<void>;
 }
 
 export const AdminTrafficTab: React.FC<AdminTrafficTabProps> = ({
@@ -36,6 +37,7 @@ export const AdminTrafficTab: React.FC<AdminTrafficTabProps> = ({
   onSetCopiedCampaignLink,
   onLoadSources,
   onRunRetentionPushes,
+  onRunFcmTest,
 }) => {
   const built = buildTrafficCampaignLink(campaignSlugInput);
   const handleCopyLink = async () => {
@@ -159,6 +161,29 @@ export const AdminTrafficTab: React.FC<AdminTrafficTabProps> = ({
                 : 'Отправить оффлайн-пуши возврата (стрик / энергия / сезон)'}
             </span>
           </button>
+
+          {onRunFcmTest && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={retentionBusy}
+                onClick={() => void onRunFcmTest(0)}
+                className="min-h-[36px] px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+              >
+                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? 'Check FCM now' : 'Проверить FCM'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={retentionBusy}
+                onClick={() => void onRunFcmTest(5)}
+                className="min-h-[36px] px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+              >
+                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? 'Push in 5s' : 'Тест пуш 5с'}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
