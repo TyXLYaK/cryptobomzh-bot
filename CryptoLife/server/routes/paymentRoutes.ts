@@ -259,6 +259,51 @@ export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Res
           return sendJson({ ok: true });
         }
 
+        if (/^\/start\s+(race|mafia|bs|ref)_[a-zA-Z0-9_-]{1,40}\b/.test(msgText)) {
+          const startParam = msgText.slice('/start '.length).trim().split(/\s+/)[0] || '';
+          const chatId = Number((message?.chat as Record<string, unknown> | undefined)?.id);
+          if (Number.isSafeInteger(chatId) && chatId > 0 && startParam) {
+            const webAppUrl = (process.env.WEB_APP_URL || 'https://cryptohobo.ru').replace(/\/+$/, '');
+            const isRace = startParam.startsWith('race');
+            const isMafia = startParam.startsWith('mafia_');
+            const isBs = startParam.startsWith('bs_');
+            const label = isRace
+              ? '🏎️ Открыть гонку'
+              : isMafia
+                ? '🎭 Войти в Мафию'
+                : isBs
+                  ? '⚓ Открыть Морской бой'
+                  : '🎁 Забрать бонус и играть';
+            const intro = isRace
+              ? '🏎️ Тебя пригласили в заезд CryptoHobo! Нажми кнопку ниже, чтобы сразу зайти в комнату:'
+              : isMafia
+                ? '🎭 Тебя зовут за стол Крипто-Мафии! Нажми кнопку ниже:'
+                : isBs
+                  ? '⚓ Тебе бросили вызов в Морской бой 1×1! Нажми кнопку ниже:'
+                  : '🎁 Добро пожаловать в CryptoHobo! Нажми кнопку ниже, чтобы начать игру:';
+            await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+              method: 'POST',
+              signal: AbortSignal.timeout(6_000),
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                chat_id: chatId,
+                text: intro,
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: label,
+                        web_app: { url: `${webAppUrl}/?startapp=${encodeURIComponent(startParam)}` },
+                      },
+                    ],
+                  ],
+                },
+              }),
+            }).catch(() => null);
+          }
+          return sendJson({ ok: true });
+        }
+
         const payment = message?.successful_payment as Record<string, unknown> | undefined;
         if (payment && payment.currency === 'XTR') {
           const chargeId = String(payment.telegram_payment_charge_id || '').trim();

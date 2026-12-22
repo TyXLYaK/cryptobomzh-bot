@@ -43,6 +43,7 @@ import {
   renderProfileShareCardBlob,
   renderTradePnlCardBlob,
   shareOrDownloadTradePnlCard,
+  stripUrlsForCardCaption,
   trySharePngCardFile,
 } from '../utils/shareCard';
 import { computeTraderStats } from '../utils/traderStats';
@@ -539,7 +540,7 @@ export function useGameActionHandlers({
           `Попробуй обогнать меня в CryptoHobo:\n${link}`,
         ].join('\n');
 
-    const blob = await renderProfileShareCardBlob({
+    const profileCardParams = {
       lang: state.lang,
       playerName,
       clanTag: inClan ? syndicate.tag : null,
@@ -560,7 +561,18 @@ export function useGameActionHandlers({
       streak: state.loginStreak,
       housingName: isEn ? activeHome.enName : activeHome.ruName,
       carName: isEn ? activeCar.enName : activeCar.ruName,
-    });
+    };
+    if (telegram.isActive()) {
+      const jpgBlob = await renderProfileShareCardBlob(profileCardParams, 'image/jpeg');
+      const tgRes = await telegram.sharePreparedCard({
+        imageBlob: jpgBlob,
+        caption: stripUrlsForCardCaption(text),
+        buttonText: isEn ? '🎮 Play CryptoHobo' : '🎮 Играть в CryptoHobo',
+        startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
+      });
+      if (tgRes === 'shared' || tgRes === 'aborted') return;
+    }
+    const blob = await renderProfileShareCardBlob(profileCardParams, 'image/png');
     const fileRes = await trySharePngCardFile(blob, 'cryptohobo-profile.png', 'CryptoHobo', text);
     if (fileRes === 'shared' || fileRes === 'aborted') return;
 
@@ -701,7 +713,18 @@ export function useGameActionHandlers({
           `Торгуй 24/7 в CryptoHobo:\n${link}`,
         ].join('\n');
 
-    const blob = await renderTradePnlCardBlob(buildCardParams());
+    if (telegram.isActive()) {
+      const jpgBlob = await renderTradePnlCardBlob(buildCardParams(), 'image/jpeg');
+      const tgRes = await telegram.sharePreparedCard({
+        imageBlob: jpgBlob,
+        caption: stripUrlsForCardCaption(cardText),
+        buttonText: isEn ? '📈 Open Exchange' : '📈 Открыть биржу',
+        startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
+      });
+      if (tgRes === 'shared' || tgRes === 'aborted') return;
+    }
+
+    const blob = await renderTradePnlCardBlob(buildCardParams(), 'image/png');
     const fileRes = await trySharePngCardFile(
       blob,
       `cryptohobo-pnl-${entry.coinId.toLowerCase()}.png`,
@@ -765,8 +788,8 @@ export function useGameActionHandlers({
           `Залетай в симулятор криптотрейдера:\n${link}`,
         ].join('\n');
 
-    const blob = await renderInviteShareCardBlob({
-      kind: 'referral',
+    const refCardParams = {
+      kind: 'referral' as const,
       lang: state.lang,
       title: isEn ? 'Join CryptoHobo!' : 'Залетай в CryptoHobo!',
       subtitle: isEn ? `Invite from ${playerName}` : `Приглашение от ${playerName}`,
@@ -776,7 +799,19 @@ export function useGameActionHandlers({
         isEn ? `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} energy` : `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} энергии`,
         isEn ? `🔑 Code: ${code}` : `🔑 Код: ${code}`,
       ],
-    });
+    };
+    if (telegram.isActive()) {
+      const jpgBlob = await renderInviteShareCardBlob(refCardParams, 'image/jpeg');
+      const tgRes = await telegram.sharePreparedCard({
+        imageBlob: jpgBlob,
+        caption: stripUrlsForCardCaption(text),
+        buttonText: isEn ? '🎁 Claim Bonus & Play' : '🎁 Забрать бонус и играть',
+        startParam: `ref_${code}`,
+      });
+      if (tgRes === 'shared' || tgRes === 'aborted') return;
+    }
+
+    const blob = await renderInviteShareCardBlob(refCardParams, 'image/png');
     const fileRes = await trySharePngCardFile(blob, 'cryptohobo-invite.png', 'CryptoHobo Invite', text);
     if (fileRes === 'shared' || fileRes === 'aborted') return;
 

@@ -892,8 +892,24 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             }}
             onShareInvite={async (text, card) => {
               if (card) {
-                const { renderInviteShareCardBlob, trySharePngCardFile } = await import('../utils/shareCard');
-                const blob = await renderInviteShareCardBlob(card);
+                const {
+                  renderInviteShareCardBlob,
+                  stripUrlsForCardCaption,
+                  trySharePngCardFile,
+                } = await import('../utils/shareCard');
+                if (telegram.isActive() && card.startParam) {
+                  const jpgBlob = await renderInviteShareCardBlob(card, 'image/jpeg');
+                  const tgRes = await telegram.sharePreparedCard({
+                    imageBlob: jpgBlob,
+                    caption: stripUrlsForCardCaption(text),
+                    buttonText:
+                      card.buttonText ||
+                      (state.lang === 'en' ? '🎮 Open CryptoHobo' : '🎮 Открыть CryptoHobo'),
+                    startParam: card.startParam,
+                  });
+                  if (tgRes === 'shared' || tgRes === 'aborted') return;
+                }
+                const blob = await renderInviteShareCardBlob(card, 'image/png');
                 const fileName = card.fileName || `cryptohobo-${card.kind}.png`;
                 const fileRes = await trySharePngCardFile(blob, fileName, card.title, text);
                 if (fileRes === 'shared' || fileRes === 'aborted') return;

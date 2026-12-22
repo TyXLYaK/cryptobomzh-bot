@@ -973,6 +973,24 @@ export async function notifyGameEvent(payload: GameNotifyEventPayload): Promise<
   }
 }
 
+export async function prepareTelegramShareCard(payload: {
+  imageBase64: string;
+  caption: string;
+  buttonText: string;
+  startParam?: string;
+}): Promise<{ ok: boolean; preparedMessageId?: string; url?: string; error?: string } | null> {
+  if (!sessionState.token) return null;
+  try {
+    const res = await request('/share/prepare', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return res as { ok: boolean; preparedMessageId?: string; url?: string; error?: string } | null;
+  } catch {
+    return null;
+  }
+}
+
 
 export type FriendRelation = 'none' | 'friend' | 'incoming' | 'outgoing';
 

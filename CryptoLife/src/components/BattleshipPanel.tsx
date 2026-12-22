@@ -1179,6 +1179,8 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
             : '🔓 Открытая дуэль',
       ],
       fileName: `cryptohobo-battleship-${room.code.toLowerCase()}.png`,
+      startParam: `bs_${room.code}`,
+      buttonText: isEn ? '⚔️ Accept Duel' : '⚔️ Принять дуэль',
     });
   };
 

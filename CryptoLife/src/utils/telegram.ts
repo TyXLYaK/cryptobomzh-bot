@@ -20,6 +20,7 @@ interface TgWebApp {
   onEvent?: (event: string, cb: () => void) => void;
   offEvent?: (event: string, cb: () => void) => void;
   openTelegramLink?: (url: string) => void;
+  shareMessage?: (msgId: string, cb?: (sent: boolean) => void) => void;
   openInvoice?: (
     url: string,
     cb?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void
@@ -432,6 +433,67 @@ class TelegramMiniAppBridge {
     return 'copied';
   }
 
+  /**
+   * Sends a native Telegram Mini App prepared photo card (Bot API 8.0 `shareMessage`)
+   * with a clean JPEG image and clickable inline button — no duplicate URL or stub preview!
+   */
+  async sharePreparedCard(params: {
+    imageBlob: Blob | null;
+    caption: string;
+    buttonText: string;
+    startParam: string;
+  }): Promise<'shared' | 'aborted' | 'unsupported'> {
+    const tg = getTg();
+    if (
+      !this.isActive() ||
+      !tg?.shareMessage ||
+      !isVersionAtLeast(tg, '8.0') ||
+      !params.imageBlob
+    ) {
+      return 'unsupported';
+    }
+    try {
+      const { prepareTelegramShareCard } = await import('./api/socialApi');
+      const dataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(params.imageBlob!);
+      });
+      if (!dataUrl) return 'unsupported';
+      const prep = await prepareTelegramShareCard({
+        imageBase64: dataUrl,
+        caption: params.caption,
+        buttonText: params.buttonText,
+        startParam: params.startParam,
+      });
+      if (!prep?.ok || !prep.preparedMessageId) {
+        return 'unsupported';
+      }
+      return await new Promise<'shared' | 'aborted' | 'unsupported'>((resolve) => {
+        let settled = false;
+        const finish = (status: 'shared' | 'aborted' | 'unsupported') => {
+          if (settled) return;
+          settled = true;
+          resolve(status);
+        };
+        const timer = window.setTimeout(() => finish('aborted'), 90_000);
+        try {
+          tg.shareMessage!(prep.preparedMessageId!, (sent) => {
+            window.clearTimeout(timer);
+            if (sent) this.haptic('success');
+            finish(sent ? 'shared' : 'aborted');
+          });
+        } catch {
+          window.clearTimeout(timer);
+          finish('unsupported');
+        }
+      });
+    } catch {
+      return 'unsupported';
+    }
+  }
+
   /** Открывает нативный платёжный экран Telegram Stars (XTR). */
   openInvoice(url: string): Promise<'paid' | 'cancelled' | 'failed' | 'pending' | 'unsupported'> {
     return new Promise((resolve) => {
@@ -458,11 +520,12 @@ export function buildTelegramMiniAppLink(startParam?: string): string {
     String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || 'CryptoGameLifebot')
       .trim()
       .replace(/^@+/, '') || 'CryptoGameLifebot';
-  const shortName =
-    String(import.meta.env?.VITE_TELEGRAM_APP_SHORT_NAME || 'play')
-      .trim()
-      .replace(/^\/+|\/+$/g, '') || 'play';
-  const base = `https://t.me/${encodeURIComponent(botUsername)}/${encodeURIComponent(shortName)}`;
+  const shortName = String(import.meta.env?.VITE_TELEGRAM_APP_SHORT_NAME || '')
+    .trim()
+    .replace(/^\/+|\/+$/g, '');
+  const base = shortName
+    ? `https://t.me/${encodeURIComponent(botUsername)}/${encodeURIComponent(shortName)}`
+    : `https://t.me/${encodeURIComponent(botUsername)}`;
   const cleanParam = String(startParam || '').trim();
   return cleanParam ? `${base}?startapp=${encodeURIComponent(cleanParam)}` : base;
 }

@@ -74,7 +74,8 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 }
 
 export async function renderProfileShareCardBlob(
-  params: ProfileShareCardParams
+  params: ProfileShareCardParams,
+  mimeType: 'image/png' | 'image/jpeg' = 'image/png'
 ): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
   const W = 1080;
@@ -329,7 +330,7 @@ export async function renderProfileShareCardBlob(
   ctx.textAlign = 'left';
 
   return new Promise<Blob | null>((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);
+    canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
   });
 }
 
@@ -381,7 +382,8 @@ export async function shareOrDownloadProfileCard(
 }
 
 export async function renderTradePnlCardBlob(
-  params: TradePnlCardParams
+  params: TradePnlCardParams,
+  mimeType: 'image/png' | 'image/jpeg' = 'image/png'
 ): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
   const W = 1080;
@@ -582,7 +584,7 @@ export async function renderTradePnlCardBlob(
   ctx.textAlign = 'left';
 
   return new Promise<Blob | null>((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);
+    canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
   });
 }
 
@@ -648,6 +650,17 @@ export interface InviteShareCardParams {
   footerLeft?: string;
   footerRight?: string;
   fileName?: string;
+  startParam?: string;
+  buttonText?: string;
+}
+
+export function stripUrlsForCardCaption(text: string): string {
+  return text
+    .replace(/\n?\s*https:\/\/(?:t\.me|cryptohobo\.ru)\/[^\s]+/gi, '')
+    .replace(/\n*[^\n]*:\s*$/g, (m) => (m.includes('━') ? m : ''))
+    .replace(/\n*━+\s*$/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 const INVITE_THEMES: Record<
@@ -754,7 +767,8 @@ export async function trySharePngCardFile(
 }
 
 export async function renderInviteShareCardBlob(
-  params: InviteShareCardParams
+  params: InviteShareCardParams,
+  mimeType: 'image/png' | 'image/jpeg' = 'image/png'
 ): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
   const W = 1080;
@@ -965,6 +979,6 @@ export async function renderInviteShareCardBlob(
   ctx.textAlign = 'left';
 
   return new Promise<Blob | null>((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);
+    canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
   });
 }

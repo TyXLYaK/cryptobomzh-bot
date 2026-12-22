@@ -123,6 +123,9 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
   if (path.startsWith('/api/race/')) {
     return { bucket: 'race', limit: 140, windowMs: 60_000, keyBy: 'user_or_ip' };
   }
+  if (path === '/api/share/prepare') {
+    return { bucket: 'share_prepare', limit: 20, windowMs: 60_000, keyBy: 'user_or_ip' };
+  }
   if (path.startsWith('/api/mafia/') || path.startsWith('/api/battleship/')) {
     return { bucket: 'minigame', limit: 80, windowMs: 60_000, keyBy: 'user_or_ip' };
   }

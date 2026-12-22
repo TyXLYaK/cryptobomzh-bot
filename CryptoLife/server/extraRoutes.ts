@@ -20,6 +20,22 @@ const APK_OAUTH_REDIRECT = 'com.cryptobomzh.game://auth-callback';
 
 let cachedBotUsername = (process.env.TELEGRAM_BOT_USERNAME || '').trim().replace(/^@/, '');
 
+const PREPARED_SHARE_MAX_ITEMS = 120;
+const preparedShareImages = new Map<string, { data: Buffer; expiresAt: number }>();
+
+function prunePreparedShareImages(nowMs = Date.now()): void {
+  for (const [k, v] of preparedShareImages) {
+    if (v.expiresAt <= nowMs) {
+      preparedShareImages.delete(k);
+    }
+  }
+  while (preparedShareImages.size > PREPARED_SHARE_MAX_ITEMS) {
+    const oldest = preparedShareImages.keys().next().value;
+    if (!oldest) break;
+    preparedShareImages.delete(oldest);
+  }
+}
+
 export function generateReferralCode(seed: number, attempt = 0): string {
   const mixed = Math.abs((seed * 2654435761 + attempt * 1013904223) >>> 0);
   const tail = mixed.toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
@@ -679,6 +695,143 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       google: Boolean(googleClientId && googleClientSecret),
       telegram: Boolean(tgUser || cachedBotUsername),
     });
+  }
+
+  // --- Prepared Telegram Mini App rich share cards (Bot API 8.0) ----------
+  const shareCardMatch = path.match(/^\/api\/share\/card\/([a-f0-9]{24,48})\.jpg$/);
+  if (shareCardMatch && req.method === 'GET') {
+    const token = shareCardMatch[1];
+    prunePreparedShareImages();
+    const entry = preparedShareImages.get(token);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      preparedShareImages.delete(token);
+      return new Response('Not Found', { status: 404 });
+    }
+    return new Response(new Uint8Array(entry.data), {
+      status: 200,
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': String(entry.data.byteLength),
+        'Cache-Control': 'public, max-age=900',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  if (path === '/api/share/prepare' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ ok: false, error: 'unauthorized' }, 401);
+    if (!botToken) return sendJson({ ok: false, error: 'bot_token_missing' }, 503);
+    if (uid >= 9_000_000_000_000) {
+      return sendJson({ ok: false, error: 'telegram_user_required' }, 400);
+    }
+
+    const body = (await readJson(req, 650_000)) || {};
+    const rawImage = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+    const cleanedB64 = rawImage.replace(/^data:image\/jpeg;base64,/i, '').replace(/\s+/g, '');
+    if (!cleanedB64 || cleanedB64.length > 620_000) {
+      return sendJson({ ok: false, error: 'invalid_image' }, 400);
+    }
+    let imgBuf: Buffer;
+    try {
+      imgBuf = Buffer.from(cleanedB64, 'base64');
+    } catch {
+      return sendJson({ ok: false, error: 'invalid_image' }, 400);
+    }
+    // Verify JPEG magic bytes (FF D8 FF) and bounded size
+    if (
+      imgBuf.byteLength < 128 ||
+      imgBuf.byteLength > 450_000 ||
+      imgBuf[0] !== 0xff ||
+      imgBuf[1] !== 0xd8 ||
+      imgBuf[2] !== 0xff
+    ) {
+      return sendJson({ ok: false, error: 'jpeg_required' }, 400);
+    }
+
+    const rawStartParam = typeof body.startParam === 'string' ? body.startParam.trim() : '';
+    const safeStartParam = /^[a-zA-Z0-9_-]{1,64}$/.test(rawStartParam) ? rawStartParam : '';
+    const caption = (typeof body.caption === 'string' ? body.caption.trim() : '').slice(0, 950);
+    const buttonText =
+      (typeof body.buttonText === 'string' ? body.buttonText.trim() : '').slice(0, 48) ||
+      '🎮 Открыть CryptoHobo';
+
+    const botUsername = await resolveTelegramBotUsername(botToken);
+    if (!botUsername) {
+      return sendJson({ ok: false, error: 'bot_username_unavailable' }, 503);
+    }
+    const shortName = String(process.env.TELEGRAM_APP_SHORT_NAME || '')
+      .trim()
+      .replace(/^\/+|\/+$/g, '');
+    const baseBotUrl = shortName
+      ? `https://t.me/${encodeURIComponent(botUsername)}/${encodeURIComponent(shortName)}`
+      : `https://t.me/${encodeURIComponent(botUsername)}`;
+    const targetUrl = safeStartParam
+      ? `${baseBotUrl}?startapp=${encodeURIComponent(safeStartParam)}`
+      : baseBotUrl;
+
+    const originBase = String(publicBaseUrl || url.origin || '').trim().replace(/\/+$/, '');
+    if (!/^https:\/\/(?!localhost\b|127\.0\.0\.1\b)/i.test(originBase)) {
+      return sendJson({ ok: false, error: 'public_url_unavailable' }, 503);
+    }
+
+    const token = randomBytes(16).toString('hex');
+    prunePreparedShareImages();
+    preparedShareImages.set(token, {
+      data: imgBuf,
+      expiresAt: Date.now() + 15 * 60_000,
+    });
+
+    const photoUrl = `${originBase}/api/share/card/${token}.jpg`;
+    try {
+      const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/savePreparedInlineMessage`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(7_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: uid,
+          allow_user_chats: true,
+          allow_bot_chats: true,
+          allow_group_chats: true,
+          allow_channel_chats: true,
+          result: {
+            type: 'photo',
+            id: token,
+            photo_url: photoUrl,
+            thumbnail_url: photoUrl,
+            photo_width: 1080,
+            photo_height: 620,
+            caption,
+            reply_markup: {
+              inline_keyboard: [[{ text: buttonText, url: targetUrl }]],
+            },
+          },
+        }),
+      });
+      const tgData = (await tgRes.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: { id?: string };
+        description?: string;
+      } | null;
+      if (!tgRes.ok || !tgData?.ok || !tgData?.result?.id) {
+        preparedShareImages.delete(token);
+        return sendJson(
+          {
+            ok: false,
+            error: tgData?.description || 'telegram_prepare_failed',
+          },
+          502
+        );
+      }
+      return sendJson({
+        ok: true,
+        preparedMessageId: String(tgData.result.id),
+        url: targetUrl,
+      });
+    } catch {
+      preparedShareImages.delete(token);
+      return sendJson({ ok: false, error: 'telegram_prepare_error' }, 502);
+    }
   }
 
   // --- APK / Mobile Phone Notifications (Inbox + FCM device token) --------

@@ -208,6 +208,8 @@ export const RaceFinishCard: React.FC<RaceFinishCardProps> = ({
                   `🚗 ${carLabel}`,
                 ],
                 fileName: `cryptohobo-lap-${room.code.toLowerCase()}.png`,
+                startParam: 'race',
+                buttonText: isEn ? '🏁 Beat My Lap' : '🏁 Побить мой рекорд',
               });
             }}
             className="min-h-[42px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-95"

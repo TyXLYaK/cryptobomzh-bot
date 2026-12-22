@@ -739,6 +739,8 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
             : '🔓 Открытый стол',
       ],
       fileName: `cryptohobo-mafia-${room.code.toLowerCase()}.png`,
+      startParam: `mafia_${room.code}`,
+      buttonText: isEn ? '🎭 Join Table' : '🎭 Войти в Мафию',
     });
   };
 

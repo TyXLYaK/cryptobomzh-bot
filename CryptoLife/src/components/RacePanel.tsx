@@ -1500,6 +1500,8 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                             : '🔓 Открытый заезд',
                       ],
                       fileName: `cryptohobo-race-${room.code.toLowerCase()}.png`,
+                      startParam: `race_${room.code}`,
+                      buttonText: isEn ? '🏎️ Join Race' : '🏎️ Залететь в гонку',
                     });
                   }}
                   title={isEn ? 'Share in Telegram' : 'Поделиться в Telegram'}
