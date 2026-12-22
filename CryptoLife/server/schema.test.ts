@@ -1065,6 +1065,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     const apkNotifSrc = await readFile(new URL('../src/utils/apkNotifications.ts', import.meta.url), 'utf8');
     expect(apkNotifSrc.includes("VITE_FCM_PUSH_ENABLED === '1'")).toBe(true);
     expect(apkNotifSrc.includes('if (!FCM_PUSH_ENABLED) return;')).toBe(true);
+    expect(/return\s+LocalNotifications\s*;/.test(apkNotifSrc)).toBe(false);
   });
 
   test('Migration 0022, Stars wallet, rewarded ads, promo codes, Google Play AAB & RuStore APK parity', async () => {

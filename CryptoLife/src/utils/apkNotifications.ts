@@ -72,13 +72,15 @@ let activeConfig: {
 const deliveredLocalIds = new Set<number>();
 
 async function getLocalNotifications() {
+  // Never return a Capacitor plugin Proxy directly from an async function:
+  // JS Promise resolution probes `.then`, which triggers "LocalNotifications.then() is not implemented on android".
   const { LocalNotifications } = await import('@capacitor/local-notifications');
-  return LocalNotifications;
+  return { LocalNotifications };
 }
 
 async function ensureChannelsAndPermissions(): Promise<boolean> {
   if (!isNativeApp()) return false;
-  const LocalNotifications = await getLocalNotifications();
+  const { LocalNotifications } = await getLocalNotifications();
   if (!channelsReady) {
     try {
       await LocalNotifications.createChannel({
@@ -133,7 +135,7 @@ async function ensureChannelsAndPermissions(): Promise<boolean> {
 async function cancelComebackReminders(): Promise<void> {
   if (!isNativeApp()) return;
   try {
-    const LocalNotifications = await getLocalNotifications();
+    const { LocalNotifications } = await getLocalNotifications();
     await LocalNotifications.cancel({
       notifications: [{ id: REMINDER_ID_FIRST }, { id: REMINDER_ID_SECOND }],
     });
@@ -154,7 +156,7 @@ export async function rescheduleComebackReminders(): Promise<void> {
   const second = variants[(idx + 1) % variants.length];
 
   try {
-    const LocalNotifications = await getLocalNotifications();
+    const { LocalNotifications } = await getLocalNotifications();
     await LocalNotifications.schedule({
       notifications: [
         {
@@ -184,7 +186,7 @@ async function setupNativeFcmPush(): Promise<void> {
   if (!FCM_PUSH_ENABLED) return;
   if (!isNativeApp() || !activeConfig.authenticated || !activeConfig.enabled) return;
 
-  const [{ PushNotifications }, LocalNotifications] = await Promise.all([
+  const [{ PushNotifications }, { LocalNotifications }] = await Promise.all([
     import('@capacitor/push-notifications'),
     getLocalNotifications(),
   ]);
@@ -279,7 +281,7 @@ export async function pollServerNotificationsNow(): Promise<void> {
     const items = await fetchPendingNotifications();
     if (items.length === 0) return;
     const permOk = await ensureChannelsAndPermissions();
-    const LocalNotifications = await getLocalNotifications();
+    const { LocalNotifications } = await getLocalNotifications();
     const ackIds: number[] = [];
 
     for (const item of items) {
@@ -320,9 +322,13 @@ export async function syncApkNotificationsLifecycle(params: {
   activeConfig = { ...params };
   if (!isNativeApp()) return;
 
-  await ensureChannelsAndPermissions();
-  // Comeback reminders are always kept active on Android APK
-  await rescheduleComebackReminders();
+  try {
+    await ensureChannelsAndPermissions();
+    // Comeback reminders are always kept active on Android APK
+    await rescheduleComebackReminders();
+  } catch {
+    // Never block FCM push registration if local notification setup fails on a device
+  }
 
   if (!appStateListenerHandle) {
     try {
