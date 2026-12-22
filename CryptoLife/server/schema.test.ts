@@ -1125,7 +1125,12 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       expect(workflowSrc.includes('VITE_STORE_CHANNEL: google_play')).toBe(true);
       expect(workflowSrc.includes('bundleRelease')).toBe(true);
       expect(workflowSrc.includes('CryptoHobo-GooglePlay.aab')).toBe(true);
+      expect(workflowSrc.includes('default_notification_channel_id')).toBe(true);
+      expect(workflowSrc.includes('ic_stat_cryptohobo')).toBe(true);
+      expect(workflowSrc.includes('com.google.gms.google-services')).toBe(true);
     }
+    expect(extraSrc.includes('FCM_SERVICE_ACCOUNT_JSON_BASE64')).toBe(true);
+    expect(extraSrc.includes('PRIORITY_HIGH')).toBe(true);
   });
 
   test('Online presence heartbeat, 120s window, and Referral/Chat online status stay synchronized across Server and Client', async () => {

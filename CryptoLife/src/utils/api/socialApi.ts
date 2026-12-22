@@ -874,7 +874,7 @@ export async function registerPushDeviceToken(
   platform: 'android' | 'ios' | 'web' = 'android'
 ): Promise<boolean> {
   if (!sessionState.token || !deviceToken) return false;
-  const res = await request('/notifications/device-sessionState.token', {
+  const res = await request('/notifications/device-token', {
     method: 'POST',
     body: JSON.stringify({ token: deviceToken, platform }),
   });
@@ -883,7 +883,7 @@ export async function registerPushDeviceToken(
 
 export async function unregisterPushDeviceToken(deviceToken?: string): Promise<boolean> {
   if (!sessionState.token) return false;
-  const res = await request('/notifications/device-sessionState.token', {
+  const res = await request('/notifications/device-token', {
     method: 'DELETE',
     body: JSON.stringify(deviceToken ? { token: deviceToken } : {}),
   });

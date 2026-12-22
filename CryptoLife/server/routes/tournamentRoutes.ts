@@ -309,9 +309,89 @@ async function computeClanVerifiedWorth(clanTag: string): Promise<{ totalWorth: 
   };
 }
 
+type TxClient = Parameters<Parameters<typeof withTransaction>[0]>[0];
+
+async function creditTournamentRewardToPlayer(
+  tx: TxClient,
+  uid: number,
+  reward: TournamentRewardTierDef,
+  nowMs: number
+): Promise<{
+  balance: number;
+  starsBalance: number;
+  seasonBonusPoints: number;
+  boostVault: ReturnType<typeof depositRewardToBoostVault>['vault'];
+  adminRevision: number;
+  saveSeq: number;
+} | null> {
+  const pRes = await tx.query<{ is_banned: boolean; stars_balance: number }>(
+    `select is_banned, stars_balance from players where user_id = $1 for update`,
+    [uid]
+  );
+  const p = pRes.rows[0];
+  if (!p || p.is_banned) return null;
+
+  const nextStars = Math.max(0, Math.floor(Number(p.stars_balance) || 0)) + reward.stars;
+  await tx.query(`update players set stars_balance = $2 where user_id = $1`, [uid, nextStars]);
+
+  const saveRes = await tx.query<{ state: Record<string, unknown> | null }>(
+    `select state from saves where user_id = $1 for update`,
+    [uid]
+  );
+  const snap =
+    saveRes.rows[0]?.state && typeof saveRes.rows[0].state === 'object'
+      ? { ...saveRes.rows[0].state }
+      : {};
+  const nextBalance =
+    Math.round((Math.max(0, Number(snap.balance) || 0) + reward.cashUsd) * 100) / 100;
+  const nextSeasonBonus =
+    Math.max(0, Math.round(Number(snap.seasonBonusPoints) || 0)) + reward.seasonPoints;
+  const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
+  const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
+
+  const vaultDep = depositRewardToBoostVault(
+    snap.boostVault as GameState['boostVault'] | undefined,
+    reward.boostId ? { boostId: reward.boostId, boostHours: reward.boostHours ?? 24 } : {},
+    nowMs
+  );
+
+  const nextState = {
+    ...snap,
+    balance: nextBalance,
+    seasonBonusPoints: nextSeasonBonus,
+    boostVault: vaultDep.vault,
+    adminRevision: nextAdminRev,
+    saveSeq: nextSaveSeq,
+  };
+  await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+    uid,
+    JSON.stringify(nextState),
+  ]);
+
+  return {
+    balance: nextBalance,
+    starsBalance: nextStars,
+    seasonBonusPoints: nextSeasonBonus,
+    boostVault: vaultDep.vault,
+    adminRevision: nextAdminRev,
+    saveSeq: nextSaveSeq,
+  };
+}
+
+function formatTournamentRewardSummary(reward: TournamentRewardTierDef): string {
+  const cashStr = `$${Math.round(reward.cashUsd).toLocaleString('en-US')}`;
+  const boostStr = reward.boostId ? `, +буст (${reward.boostHours ?? 24} ч)` : '';
+  return `${cashStr}, +${reward.stars} ⭐, +${reward.seasonPoints} SP${boostStr}`;
+}
+
+function formatSignedRoi(roiPct: number): string {
+  return `${roiPct >= 0 ? '+' : ''}${roiPct.toFixed(2)}%`;
+}
+
 /**
  * Ensures all 6 (scope x tier) active cycles exist and finalizes expired tournaments
- * using exchange-only realized profit ROI %, notifying prize winners via Telegram/push.
+ * using exchange-only realized profit ROI %, auto-crediting rewards atomically and
+ * notifying all participants via Telegram bot and Android APK notifications.
  */
 export async function ensureActiveTournamentsAndFinalize(
   nowMs = Date.now(),
@@ -322,8 +402,8 @@ export async function ensureActiveTournamentsAndFinalize(
   lastSyncMs = nowMs;
 
   // 1) Finalize expired tournaments atomically
-  const expiredRes = await db.query<{ id: number; scope: string; tier: string }>(
-    `select id, scope, tier
+  const expiredRes = await db.query<{ id: number; scope: string; tier: string; ends_at: string }>(
+    `select id, scope, tier, ends_at
      from tournaments
      where status in ('open', 'active') and ends_at <= to_timestamp($1 / 1000.0)
      limit 24`,
@@ -352,10 +432,12 @@ export async function ensureActiveTournamentsAndFinalize(
           start_exchange_profit: number;
           joined_at: string;
           live_worth: number;
+          is_active_player: boolean;
           state: Record<string, unknown> | null;
         }>(
           `select e.user_id, e.start_net_worth, e.start_exchange_profit, e.joined_at,
                   coalesce(greatest(0, p.net_worth), e.current_net_worth) as live_worth,
+                  (p.user_id is not null) as is_active_player,
                   s.state
            from tournament_entries e
            left join players p on p.user_id = e.user_id and p.is_banned = false
@@ -373,6 +455,7 @@ export async function ensureActiveTournamentsAndFinalize(
             const roiPct = computeExchangeTournamentRoiPct(profitDelta, startWorth, cfg.roiBaselineFloor);
             return {
               userId: String(e.user_id),
+              isActivePlayer: Boolean(e.is_active_player),
               curWorth,
               profitDelta,
               roiPct,
@@ -393,17 +476,38 @@ export async function ensureActiveTournamentsAndFinalize(
              where tournament_id = $1 and user_id = $2`,
             [tId, item.userId, item.curWorth, item.profitDelta, item.roiPct, rank]
           );
-          if (item.profitDelta > 0) {
-            const reward = getTournamentRewardForRank('solo', tier, rank);
-            const uidNum = Number(item.userId);
-            if (reward && Number.isSafeInteger(uidNum) && uidNum > 0) {
-              const cashStr = `$${Math.round(reward.cashUsd).toLocaleString('en-US')}`;
-              pendingNotifications.push({
-                userId: uidNum,
-                title: `🏆 ${cfg.titleRu} — #${rank}`,
-                body: `Турнир «${cfg.titleRu}» завершён! Вы заняли #${rank} (ROI +${item.roiPct.toFixed(2)}%). Заберите награду: ${cashStr}, +${reward.stars} ⭐, +${reward.seasonPoints} SP.`,
-              });
+
+          const uidNum = Number(item.userId);
+          if (!item.isActivePlayer || !Number.isSafeInteger(uidNum) || uidNum <= 0) continue;
+
+          const reward = item.profitDelta > 0 ? getTournamentRewardForRank('solo', tier, rank) : null;
+          let autoCredited = false;
+          if (reward) {
+            const claimRes = await tx.query<{ user_id: string }>(
+              `update tournament_entries
+               set reward_claimed_at = now()
+               where tournament_id = $1 and user_id = $2 and reward_claimed_at is null
+               returning user_id`,
+              [tId, uidNum]
+            );
+            if (claimRes.rows[0]) {
+              const credited = await creditTournamentRewardToPlayer(tx, uidNum, reward, nowMs);
+              autoCredited = Boolean(credited);
             }
+          }
+
+          if (reward && autoCredited) {
+            pendingNotifications.push({
+              userId: uidNum,
+              title: `🏆 ${cfg.titleRu} — #${rank}`,
+              body: `Турнир «${cfg.titleRu}» завершён! Вы заняли #${rank} (ROI ${formatSignedRoi(item.roiPct)}). Награда зачислена автоматически: ${formatTournamentRewardSummary(reward)}.`,
+            });
+          } else {
+            pendingNotifications.push({
+              userId: uidNum,
+              title: `🏁 ${cfg.titleRu} — #${rank}`,
+              body: `Турнир «${cfg.titleRu}» завершён! Вы заняли #${rank} (ROI ${formatSignedRoi(item.roiPct)}). Новый цикл уже стартовал!`,
+            });
           }
         }
       } else {
@@ -478,18 +582,70 @@ export async function ensureActiveTournamentsAndFinalize(
              where tournament_id = $1 and clan_tag = $2`,
             [tId, item.clanTag, item.curWorth, item.profitDelta, item.roiPct, rank]
           );
-          if (item.profitDelta > 0) {
-            const reward = getTournamentRewardForRank('clan', tier, rank);
-            if (reward) {
-              const cashStr = `$${Math.round(reward.cashUsd).toLocaleString('en-US')}`;
-              for (const uidNum of item.notifyMemberIds) {
+
+          const reward = item.profitDelta > 0 ? getTournamentRewardForRank('clan', tier, rank) : null;
+          const rewardedIds = new Set<number>();
+
+          if (reward) {
+            if ((reward.clanTreasuryUsd || 0) > 0 || (reward.clanXp || 0) > 0) {
+              const treasuryRes = await tx.query<{ clan_tag: string }>(
+                `update tournament_clan_entries
+                 set treasury_paid_at = now()
+                 where tournament_id = $1 and clan_tag = $2 and treasury_paid_at is null
+                 returning clan_tag`,
+                [tId, item.clanTag]
+              );
+              if (treasuryRes.rows[0]) {
+                await tx.query(
+                  `update clans
+                   set treasury_usd = coalesce(treasury_usd, 0) + $2,
+                       clan_xp = coalesce(clan_xp, 0) + $3
+                   where tag = $1`,
+                  [item.clanTag, reward.clanTreasuryUsd || 0, reward.clanXp || 0]
+                );
+              }
+            }
+
+            const eligibleMembersRes = await tx.query<{ user_id: string }>(
+              `select user_id
+               from players
+               where syndicate_tag = $1
+                 and is_banned = false
+                 and clan_joined_at is not null
+                 and clan_joined_at <= $2::timestamptz`,
+              [item.clanTag, row.ends_at]
+            );
+            for (const em of eligibleMembersRes.rows) {
+              const memberUid = Number(em.user_id);
+              if (!Number.isSafeInteger(memberUid) || memberUid <= 0) continue;
+              const insRes = await tx.query<{ user_id: string }>(
+                `insert into tournament_clan_reward_claims (tournament_id, clan_tag, user_id)
+                 values ($1, $2, $3)
+                 on conflict (tournament_id, user_id) do nothing
+                 returning user_id`,
+                [tId, item.clanTag, memberUid]
+              );
+              if (!insRes.rows[0]) continue;
+              const credited = await creditTournamentRewardToPlayer(tx, memberUid, reward, nowMs);
+              if (credited) {
+                rewardedIds.add(memberUid);
                 pendingNotifications.push({
-                  userId: uidNum,
+                  userId: memberUid,
                   title: `🏆 [${item.clanTag}] ${cfg.titleRu} — #${rank}`,
-                  body: `Клановый турнир «${cfg.titleRu}» завершён! Ваш клан [${item.clanTag}] занял #${rank} (ROI +${item.roiPct.toFixed(2)}%). Заберите награду: ${cashStr}, +${reward.stars} ⭐, +${reward.seasonPoints} SP.`,
+                  body: `Клановый турнир «${cfg.titleRu}» завершён! Ваш клан [${item.clanTag}] занял #${rank} (ROI ${formatSignedRoi(item.roiPct)}). Награда зачислена автоматически: ${formatTournamentRewardSummary(reward)}.`,
                 });
               }
             }
+          }
+
+          const allSeen = new Set<number>(item.notifyMemberIds);
+          for (const uidNum of allSeen) {
+            if (rewardedIds.has(uidNum)) continue;
+            pendingNotifications.push({
+              userId: uidNum,
+              title: `🏁 [${item.clanTag}] ${cfg.titleRu} — #${rank}`,
+              body: `Клановый турнир «${cfg.titleRu}» завершён! Ваш клан [${item.clanTag}] занял #${rank} (ROI ${formatSignedRoi(item.roiPct)}). Новый цикл уже стартовал!`,
+            });
           }
         }
       }
@@ -1535,43 +1691,10 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         }
       }
 
-      const nextStars = Math.max(0, Math.floor(Number(p.stars_balance) || 0)) + reward.stars;
-      await tx.query(`update players set stars_balance = $2 where user_id = $1`, [uid, nextStars]);
-
-      const saveRes = await tx.query<{ state: Record<string, unknown> | null }>(
-        `select state from saves where user_id = $1 for update`,
-        [uid]
-      );
-      const snap =
-        saveRes.rows[0]?.state && typeof saveRes.rows[0].state === 'object'
-          ? { ...saveRes.rows[0].state }
-          : {};
-      const nextBalance = Math.round((Math.max(0, Number(snap.balance) || 0) + reward.cashUsd) * 100) / 100;
-      const nextSeasonBonus =
-        Math.max(0, Math.round(Number(snap.seasonBonusPoints) || 0)) + reward.seasonPoints;
-      const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
-      const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
-
-      const vaultDep = depositRewardToBoostVault(
-        snap.boostVault as GameState['boostVault'] | undefined,
-        reward.boostId
-          ? { boostId: reward.boostId, boostHours: reward.boostHours ?? 24 }
-          : {},
-        nowMs
-      );
-
-      const nextState = {
-        ...snap,
-        balance: nextBalance,
-        seasonBonusPoints: nextSeasonBonus,
-        boostVault: vaultDep.vault,
-        adminRevision: nextAdminRev,
-        saveSeq: nextSaveSeq,
-      };
-      await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
-        uid,
-        JSON.stringify(nextState),
-      ]);
+      const credited = await creditTournamentRewardToPlayer(tx, uid, reward, nowMs);
+      if (!credited) {
+        return { ok: false as const, status: 403, error: 'account_banned' };
+      }
 
       return {
         ok: true as const,
@@ -1579,12 +1702,12 @@ export async function handleTournamentRoutes(ctx: ServerRouteContext): Promise<R
         rank,
         reward,
         creditClanTreasury,
-        balance: nextBalance,
-        starsBalance: nextStars,
-        seasonBonusPoints: nextSeasonBonus,
-        boostVault: vaultDep.vault,
-        adminRevision: nextAdminRev,
-        saveSeq: nextSaveSeq,
+        balance: credited.balance,
+        starsBalance: credited.starsBalance,
+        seasonBonusPoints: credited.seasonBonusPoints,
+        boostVault: credited.boostVault,
+        adminRevision: credited.adminRevision,
+        saveSeq: credited.saveSeq,
       };
     });
 

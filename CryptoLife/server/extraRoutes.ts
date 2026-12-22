@@ -221,7 +221,17 @@ let cachedFcmToken: { token: string; expiresAt: number } | null = null;
 
 function getFcmServiceAccount(): FcmServiceAccount | null {
   if (cachedFcmAccount !== undefined) return cachedFcmAccount;
-  const raw = (process.env.FCM_SERVICE_ACCOUNT_JSON || '').trim();
+  const rawB64 = (process.env.FCM_SERVICE_ACCOUNT_JSON_BASE64 || '').trim().replace(/\s+/g, '');
+  let raw = (process.env.FCM_SERVICE_ACCOUNT_JSON || '').trim();
+  if (rawB64) {
+    try {
+      raw = Buffer.from(rawB64, 'base64').toString('utf8').trim();
+    } catch {
+      console.warn('[fcm] invalid FCM_SERVICE_ACCOUNT_JSON_BASE64 encoding');
+      cachedFcmAccount = null;
+      return null;
+    }
+  }
   if (!raw) {
     cachedFcmAccount = null;
     return null;
@@ -243,8 +253,9 @@ function getFcmServiceAccount(): FcmServiceAccount | null {
       };
       return cachedFcmAccount;
     }
+    console.warn('[fcm] service account JSON missing required fields');
   } catch {
-    // ignore malformed FCM JSON
+    console.warn('[fcm] malformed FCM service account JSON');
   }
   cachedFcmAccount = null;
   return null;
@@ -332,6 +343,9 @@ function inferNotificationMeta(text: string): { category: string; title: string 
   if (lower.includes('мафи') || lower.includes('морск') || lower.includes('гонк')) {
     return { category: 'minigame', title: 'CryptoHobo · Мини-игры' };
   }
+  if (lower.includes('турнир') || lower.includes('tournament')) {
+    return { category: 'tournament', title: 'CryptoHobo · Турнир' };
+  }
   if (lower.includes('личн') || lower.includes('сообщен')) {
     return { category: 'dm', title: 'CryptoHobo · Сообщение' };
   }
@@ -354,6 +368,8 @@ async function sendFcmPushToPlayer(
     if (tokensRes.rows.length === 0) return false;
     const accessToken = await getFcmAccessToken(sa);
     if (!accessToken) return false;
+    const safeTitle = title.slice(0, 80);
+    const safeBody = body.slice(0, 240);
     let deliveredAny = false;
     for (const row of tokensRes.rows) {
       const fcmRes = await fetch(
@@ -368,22 +384,68 @@ async function sendFcmPushToPlayer(
           body: JSON.stringify({
             message: {
               token: row.token,
-              notification: { title: title.slice(0, 80), body: body.slice(0, 240) },
+              notification: { title: safeTitle, body: safeBody },
               android: {
                 priority: 'HIGH',
-                notification: { channel_id: 'gameplay_alerts' },
+                ttl: '86400s',
+                notification: {
+                  channel_id: 'gameplay_alerts',
+                  sound: 'default',
+                  default_sound: true,
+                  default_vibrate_timings: true,
+                  notification_priority: 'PRIORITY_HIGH',
+                  visibility: 'PUBLIC',
+                  color: '#10b981',
+                },
               },
-              data: { category },
+              data: { category, title: safeTitle, body: safeBody },
             },
           }),
         }
       );
       if (fcmRes.ok) {
         deliveredAny = true;
-      } else if (fcmRes.status === 404 || fcmRes.status === 410) {
-        await db
-          .query(`delete from player_device_tokens where token = $1`, [row.token])
-          .catch(() => null);
+      } else {
+        let shouldDeleteToken = fcmRes.status === 404 || fcmRes.status === 410;
+        if (fcmRes.status === 401) {
+          cachedFcmToken = null;
+        }
+        try {
+          const errBody = (await fcmRes.json()) as {
+            error?: {
+              status?: string;
+              message?: string;
+              details?: Array<{ errorCode?: string }>;
+            };
+          };
+          const errStatus = errBody?.error?.status || '';
+          const errCodes = (errBody?.error?.details || [])
+            .map((d) => String(d?.errorCode || ''))
+            .filter(Boolean);
+          const errMsg = String(errBody?.error?.message || '').toLowerCase();
+          if (
+            errCodes.includes('UNREGISTERED') ||
+            (fcmRes.status === 400 &&
+              (errCodes.includes('INVALID_ARGUMENT') || errStatus === 'INVALID_ARGUMENT') &&
+              errMsg.includes('registration token'))
+          ) {
+            shouldDeleteToken = true;
+          }
+          if (!shouldDeleteToken) {
+            console.warn(
+              `[fcm] send failed status=${fcmRes.status} code=${errCodes.join(',') || errStatus || 'unknown'}`
+            );
+          }
+        } catch {
+          if (!shouldDeleteToken) {
+            console.warn(`[fcm] send failed status=${fcmRes.status}`);
+          }
+        }
+        if (shouldDeleteToken) {
+          await db
+            .query(`delete from player_device_tokens where token = $1`, [row.token])
+            .catch(() => null);
+        }
       }
     }
     return deliveredAny;

@@ -91,6 +91,8 @@ jobs:
           AUTH_EMAIL_FROM_VAL: ${{ vars.AUTH_EMAIL_FROM || secrets.AUTH_EMAIL_FROM }}
           SUPPORT_EMAIL_FROM_VAL: ${{ vars.SUPPORT_EMAIL_FROM || secrets.SUPPORT_EMAIL_FROM }}
           SUPPORT_EMAIL_TO_VAL: ${{ vars.SUPPORT_EMAIL_TO || secrets.SUPPORT_EMAIL_TO }}
+          FCM_SERVICE_ACCOUNT_JSON_BASE64_VAL: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON_BASE64 }}
+          FCM_SERVICE_ACCOUNT_JSON_VAL: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
             echo "::error::Missing MOSCOW_VPS_HOST or MOSCOW_VPS_SSH_KEY in GitHub Actions Variables/Secrets."
@@ -110,6 +112,11 @@ jobs:
             exit 1
           fi
 
+          FCM_B64="$(printf '%s' "$FCM_SERVICE_ACCOUNT_JSON_BASE64_VAL" | tr -d '[:space:]')"
+          if [ -z "$FCM_B64" ] && [ -n "$FCM_SERVICE_ACCOUNT_JSON_VAL" ]; then
+            FCM_B64="$(printf '%s' "$FCM_SERVICE_ACCOUNT_JSON_VAL" | base64 -w 0)"
+          fi
+
           echo "==> Connecting to Moscow VPS to fetch bundle over HTTPS..."
           {
             printf '%s\n' "$ASSET_URL"
@@ -118,6 +125,7 @@ jobs:
             printf '%s\n' "$(printf '%s' "$AUTH_EMAIL_FROM_VAL" | tr -d '\r\n')"
             printf '%s\n' "$(printf '%s' "$SUPPORT_EMAIL_FROM_VAL" | tr -d '\r\n')"
             printf '%s\n' "$(printf '%s' "$SUPPORT_EMAIL_TO_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$FCM_B64"
           } | ssh -i "$KEY_FILE" -p "${VPS_PORT}" \
             -o IPQoS=none \
             -o StrictHostKeyChecking=accept-new \
@@ -132,6 +140,7 @@ jobs:
               IFS= read -r V_AUTH_EMAIL_FROM || V_AUTH_EMAIL_FROM=""
               IFS= read -r V_SUPPORT_EMAIL_FROM || V_SUPPORT_EMAIL_FROM=""
               IFS= read -r V_SUPPORT_EMAIL_TO || V_SUPPORT_EMAIL_TO=""
+              IFS= read -r V_FCM_SA_B64 || V_FCM_SA_B64=""
               echo "==> Downloading deploy archive over HTTPS..."
               curl -fSL --retry 3 --max-time 90 \
                 -H "Authorization: Bearer $DL_TOK" \
@@ -168,6 +177,7 @@ jobs:
               upsert_env "AUTH_EMAIL_FROM" "$V_AUTH_EMAIL_FROM"
               upsert_env "SUPPORT_EMAIL_FROM" "$V_SUPPORT_EMAIL_FROM"
               upsert_env "SUPPORT_EMAIL_TO" "$V_SUPPORT_EMAIL_TO"
+              upsert_env "FCM_SERVICE_ACCOUNT_JSON_BASE64" "$V_FCM_SA_B64"
               [ -f /opt/cryptohobo/.env ] && chmod 600 /opt/cryptohobo/.env || true
               rm -f /tmp/moscow-deploy.tar.gz
               echo "==> Restarting cryptohobo-api..."

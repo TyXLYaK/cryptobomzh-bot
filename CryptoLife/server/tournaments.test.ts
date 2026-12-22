@@ -165,6 +165,11 @@ describe('Tournaments domain rules and security invariants', () => {
     expect(routeSrc.includes('clan_min_members')).toBe(true);
     expect(routeSrc.includes('MIN_CLAN_TOURNAMENT_MEMBERS')).toBe(true);
     expect(routeSrc.includes('notifyPlayerViaTelegramBot')).toBe(true);
+    expect(routeSrc.includes('creditTournamentRewardToPlayer')).toBe(true);
+    expect(routeSrc.includes('reward_claimed_at is null')).toBe(true);
+    expect(routeSrc.includes('treasury_paid_at is null')).toBe(true);
+    expect(routeSrc.includes('Награда зачислена автоматически')).toBe(true);
+    expect(routeSrc.includes('Новый цикл уже стартовал')).toBe(true);
     expect(routeSrc.includes('loadPlayerTournamentStats')).toBe(true);
     expect(indexSrc.includes('handleTournamentRoutes')).toBe(true);
     expect(indexSrc.includes('ensureActiveTournamentsAndFinalize')).toBe(true);

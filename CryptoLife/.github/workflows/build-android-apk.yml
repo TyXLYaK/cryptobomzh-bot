@@ -75,7 +75,7 @@ jobs:
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
-          VITE_FCM_PUSH_ENABLED: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' && '1' || '0' }}
+          VITE_FCM_PUSH_ENABLED: ${{ (secrets.GOOGLE_SERVICES_JSON_BASE64 != '' || secrets.GOOGLE_SERVICES_JSON != '') && '1' || '0' }}
         run: |
           if [ -z "$VITE_EU_SERVER_URL" ]; then
             echo "::error::Missing VITE_EU_SERVER_URL in GitHub Actions Variables!"
@@ -97,9 +97,36 @@ jobs:
         working-directory: ${{ steps.root.outputs.dir }}
         env:
           YANDEX_REWARDED_AD_UNIT_ID: ${{ vars.YANDEX_REWARDED_AD_UNIT_ID || secrets.YANDEX_REWARDED_AD_UNIT_ID || 'R-M-20643736-1' }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          fi
+          if [ -f "android/app/google-services.json" ]; then
+            node -e '
+              const fs = require("fs");
+              const cfg = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+              const projectId = cfg?.project_info?.project_id;
+              const clients = Array.isArray(cfg?.client) ? cfg.client : [];
+              const hasApp = clients.some((c) => c?.client_info?.android_client_info?.package_name === "com.cryptobomzh.game");
+              if (!projectId) {
+                console.error("::error::google-services.json missing project_info.project_id");
+                process.exit(1);
+              }
+              if (!hasApp) {
+                console.error("::error::google-services.json does not contain Android package com.cryptobomzh.game");
+                process.exit(1);
+              }
+              console.log("==> Verified google-services.json for project:", projectId);
+            '
+          else
+            echo "::warning::Neither GOOGLE_SERVICES_JSON_BASE64 nor GOOGLE_SERVICES_JSON is set; closed-app FCM push will be disabled in this APK/AAB build."
           fi
           npx cap sync android
           GRADLE_FILE="android/app/build.gradle"
@@ -109,6 +136,7 @@ jobs:
           fi
           node -e '
             const fs = require("fs");
+            const hasGoogleServices = fs.existsSync("android/app/google-services.json");
             const rootGradlePath = "android/build.gradle";
             if (fs.existsSync(rootGradlePath)) {
               let rootGradle = fs.readFileSync(rootGradlePath, "utf8");
@@ -125,9 +153,15 @@ jobs:
                 if (idx !== -1) {
                   const lineEnd = rootGradle.indexOf("\n", idx);
                   rootGradle = rootGradle.slice(0, lineEnd + 1) + yandexRepo + rootGradle.slice(lineEnd + 1);
-                  fs.writeFileSync(rootGradlePath, rootGradle);
                 }
               }
+              if (hasGoogleServices && !rootGradle.includes("com.google.gms:google-services")) {
+                rootGradle = rootGradle.replace(
+                  "dependencies {",
+                  "dependencies {\n        classpath '\''com.google.gms:google-services:4.4.4'\''"
+                );
+              }
+              fs.writeFileSync(rootGradlePath, rootGradle);
             }
             const appGradlePath = "android/app/build.gradle";
             if (fs.existsSync(appGradlePath)) {
@@ -137,8 +171,11 @@ jobs:
                   "dependencies {",
                   "dependencies {\n    implementation '\''com.yandex.android:mobileads:7.18.7'\''"
                 );
-                fs.writeFileSync(appGradlePath, appGradle);
               }
+              if (hasGoogleServices && !appGradle.includes("com.google.gms.google-services")) {
+                appGradle += "\napply plugin: '\''com.google.gms.google-services'\''\n";
+              }
+              fs.writeFileSync(appGradlePath, appGradle);
             }
             const proguardPath = "android/app/proguard-rules.pro";
             const keepRules =
@@ -151,10 +188,29 @@ jobs:
             if (!currentProguard.includes("@android.webkit.JavascriptInterface")) {
               fs.writeFileSync(proguardPath, currentProguard + keepRules);
             }
+            fs.mkdirSync("android/app/src/main/res/drawable", { recursive: true });
+            fs.mkdirSync("android/app/src/main/res/values", { recursive: true });
+            fs.writeFileSync(
+              "android/app/src/main/res/drawable/ic_stat_cryptohobo.xml",
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+              "<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"\n" +
+              "    android:width=\"24dp\"\n" +
+              "    android:height=\"24dp\"\n" +
+              "    android:viewportWidth=\"24\"\n" +
+              "    android:viewportHeight=\"24\">\n" +
+              "    <path\n" +
+              "        android:fillColor=\"#FFFFFF\"\n" +
+              "        android:pathData=\"M3,17l5.5,-5.5l4,4L21,7l0,4l2,0L23,3l-8,0l0,2l4,0l-6.5,6.5l-4,-4L1,15l2,2z\" />\n" +
+              "</vector>\n"
+            );
+            fs.writeFileSync(
+              "android/app/src/main/res/values/colors_notif.xml",
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+              "<resources>\n" +
+              "    <color name=\"ic_notif_accent\">#10b981</color>\n" +
+              "</resources>\n"
+            );
           '
-          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
-            echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > android/app/google-services.json
-          fi
           MANIFEST_FILE="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST_FILE" ]; then
             node -e '
@@ -164,13 +220,36 @@ jobs:
               const requiredPerms = [
                 "android.permission.POST_NOTIFICATIONS",
                 "android.permission.RECEIVE_BOOT_COMPLETED",
-                "android.permission.VIBRATE"
+                "android.permission.VIBRATE",
+                "android.permission.WAKE_LOCK"
               ];
               for (const perm of requiredPerms) {
                 if (!xml.includes(perm)) {
                   xml = xml.replace(
                     "<application",
                     `    <uses-permission android:name="${perm}" />\n    <application`
+                  );
+                }
+              }
+              const fcmMeta = [
+                [
+                  "com.google.firebase.messaging.default_notification_channel_id",
+                  "android:value=\"gameplay_alerts\""
+                ],
+                [
+                  "com.google.firebase.messaging.default_notification_icon",
+                  "android:resource=\"@drawable/ic_stat_cryptohobo\""
+                ],
+                [
+                  "com.google.firebase.messaging.default_notification_color",
+                  "android:resource=\"@color/ic_notif_accent\""
+                ]
+              ];
+              for (const [name, attr] of fcmMeta) {
+                if (!xml.includes(name)) {
+                  xml = xml.replace(
+                    "</application>",
+                    `        <meta-data android:name="${name}" ${attr} />\n    </application>`
                   );
                 }
               }
@@ -459,7 +538,7 @@ jobs:
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
-          VITE_FCM_PUSH_ENABLED: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' && '1' || '0' }}
+          VITE_FCM_PUSH_ENABLED: ${{ (secrets.GOOGLE_SERVICES_JSON_BASE64 != '' || secrets.GOOGLE_SERVICES_JSON != '') && '1' || '0' }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

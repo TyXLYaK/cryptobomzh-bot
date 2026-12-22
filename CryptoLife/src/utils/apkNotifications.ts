@@ -83,11 +83,14 @@ async function ensureChannelsAndPermissions(): Promise<boolean> {
     try {
       await LocalNotifications.createChannel({
         id: CHANNEL_GAMEPLAY,
-        name: activeConfig.lang === 'en' ? 'P2P, Messages & Clan Alerts' : 'P2P-сделки, сообщения и клан',
+        name:
+          activeConfig.lang === 'en'
+            ? 'Tournaments, P2P, Messages & Clan'
+            : 'Турниры, P2P, сообщения и клан',
         description:
           activeConfig.lang === 'en'
-            ? 'Important account alerts for P2P deals, direct messages, and clan invites'
-            : 'Важные уведомления о P2P-сделках, личных сообщениях и приглашениях в клан',
+            ? 'Important account alerts for tournament results, P2P deals, direct messages, and clan invites'
+            : 'Важные уведомления об итогах турниров, P2P-сделках, личных сообщениях и приглашениях в клан',
         importance: 4,
         visibility: 1,
         vibration: true,
@@ -205,8 +208,12 @@ async function setupNativeFcmPush(): Promise<void> {
 
       await PushNotifications.addListener('pushNotificationReceived', (notification) => {
         if (!activeConfig.enabled) return;
-        const title = String(notification.title || 'CryptoHobo');
-        const body = String(notification.body || '');
+        const data =
+          notification.data && typeof notification.data === 'object'
+            ? (notification.data as Record<string, unknown>)
+            : {};
+        const title = String(notification.title || data.title || 'CryptoHobo');
+        const body = String(notification.body || data.body || '');
         if (!body) return;
         const notifId = 20_000 + (Math.floor(Date.now() / 100) % 70_000);
         void LocalNotifications.schedule({
@@ -221,6 +228,15 @@ async function setupNativeFcmPush(): Promise<void> {
           ],
         }).catch(() => null);
       });
+
+      await PushNotifications.addListener('pushNotificationActionPerformed', () => {
+        if (!activeConfig.enabled || !activeConfig.authenticated) return;
+        void pollServerNotificationsNow();
+      });
+
+      await PushNotifications.addListener('registrationError', () => {
+        // Ignore transient FCM registration failures; inbox polling remains active as fallback
+      });
     } catch {
       // Push plugin unavailable (e.g. build without Firebase google-services.json); local inbox still works
     }
@@ -228,7 +244,11 @@ async function setupNativeFcmPush(): Promise<void> {
 
   try {
     const perm = await PushNotifications.checkPermissions();
-    if (perm.receive === 'granted' || (await PushNotifications.requestPermissions()).receive === 'granted') {
+    const granted =
+      perm.receive === 'granted' ||
+      (perm.receive === 'prompt' &&
+        (await PushNotifications.requestPermissions()).receive === 'granted');
+    if (granted) {
       await PushNotifications.register();
     }
   } catch {
@@ -329,7 +349,7 @@ export async function syncApkNotificationsLifecycle(params: {
   }
 
   if (params.authenticated && hasSession()) {
-    void setupNativeFcmPush();
+    await setupNativeFcmPush();
     void pollServerNotificationsNow();
     if (pollingTimer === null) {
       pollingTimer = window.setInterval(() => {

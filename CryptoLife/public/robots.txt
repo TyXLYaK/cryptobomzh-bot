@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /functions/
+Disallow: /downloads/
+
+Sitemap: https://cryptohobo.ru/sitemap.xml

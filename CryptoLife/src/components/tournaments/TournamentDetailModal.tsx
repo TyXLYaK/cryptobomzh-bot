@@ -189,8 +189,8 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
             <span>
               {en
-                ? 'Exchange trading ROI only. Prizes require profit > $0.'
-                : 'Только ROI с биржи. Для приза нужна прибыль > $0.'}
+                ? 'Exchange trading ROI only. Prizes (profit > $0) are credited automatically when finished.'
+                : 'Только ROI с биржи. Призы (прибыль > $0) начисляются автоматически по итогам.'}
             </span>
           </div>
 

@@ -511,8 +511,8 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
             {state.tgNotificationsEnabled !== false && (
               <div className="text-[10px] text-slate-400 leading-snug">
                 {en
-                  ? 'P2P deals, limit fills, futures TP/SL, Race/Mafia/Battleship rooms, clan & Weekend Sprint.'
-                  : 'P2P, лимитки, TP/SL фьючерсов, комнаты гонок и мини-игр, клан и рывок выходного дня.'}
+                  ? 'Tournaments, P2P deals, limit fills, futures TP/SL, minigame rooms, clan & Weekend Sprint.'
+                  : 'Турниры, P2P, лимитки, TP/SL фьючерсов, комнаты мини-игр, клан и рывок выходного дня.'}
               </div>
             )}
           </div>
