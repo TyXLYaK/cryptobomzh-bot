@@ -188,6 +188,7 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
   streakSent: number;
   energySent: number;
   seasonSent: number;
+  recapSent: number;
   totalSent: number;
 }> {
   const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
@@ -198,6 +199,7 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
   let streakSent = 0;
   let energySent = 0;
   let seasonSent = 0;
+  let recapSent = 0;
 
   // 1) Daily streak at risk (offline 16..28h, loginStreak >= 1, not notified in last 22h)
   const streakCandidates = await db.query<{ user_id: string | number; streak: number }>(
@@ -295,12 +297,76 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     }
   }
 
+  // 4) Daily recap check-in (offline 12h..14d, max 1/day, skips players who just got streak/energy push)
+  const recapCandidates = await db.query<{
+    user_id: string | number;
+    net_worth: string | number | null;
+    streak: number | null;
+    limits_count: number | null;
+    lang: string | null;
+  }>(
+    `select p.user_id,
+            p.net_worth,
+            coalesce((s.state->>'loginStreak')::int, (s.state->>'dailyStreak')::int, 0) as streak,
+            coalesce(
+              jsonb_array_length(
+                case when jsonb_typeof(s.state->'spotLimitOrders') = 'array'
+                     then s.state->'spotLimitOrders'
+                     else '[]'::jsonb
+                end
+              ),
+              0
+            ) as limits_count,
+            coalesce(s.state->>'lang', 'ru') as lang
+     from players p
+     join saves s on s.user_id = p.user_id
+     where p.is_banned = false
+       and coalesce(p.tg_notifications_enabled, true) = true
+       and p.updated_at <= now() - interval '12 hours'
+       and p.updated_at >= now() - interval '14 days'
+       and not exists (
+         select 1 from player_notifications n
+         where n.user_id = p.user_id
+           and (
+             (n.category = 'retention_daily_recap' and n.created_at >= now() - interval '22 hours')
+             or (n.category in ('retention_streak', 'retention_energy') and n.created_at >= now() - interval '8 hours')
+           )
+       )
+     order by p.updated_at asc
+     limit 40`
+  );
+  for (const row of recapCandidates.rows) {
+    const uid = Number(row.user_id);
+    if (!Number.isSafeInteger(uid) || uid <= 0) continue;
+    const nw = Math.max(0, Math.round(Number(row.net_worth) || 0));
+    const nwLabel = nw.toLocaleString('en-US');
+    const limitsCount = Math.max(0, Math.trunc(Number(row.limits_count) || 0));
+    const streakDays = Math.max(0, Math.trunc(Number(row.streak) || 0));
+    const isEn = String(row.lang || '').toLowerCase() === 'en';
+    const parts: string[] = [isEn ? `Net worth $${nwLabel}` : `Капитал $${nwLabel}`];
+    if (limitsCount > 0) {
+      parts.push(isEn ? `limits: ${limitsCount}` : `лимиток: ${limitsCount}`);
+    }
+    if (streakDays > 0) {
+      parts.push(isEn ? `streak ${streakDays}d` : `серия ${streakDays} дн.`);
+    }
+    const body = isEn
+      ? `${parts.join(' · ')}. Claim your daily bonus!`
+      : `${parts.join(' · ')}. Зайди забрать бонус дня!`;
+    await notifyPlayerViaTelegramBot(BOT_TOKEN, uid, body, {
+      category: 'retention_daily_recap',
+      title: isEn ? 'Daily recap' : 'Дневная сводка',
+    });
+    recapSent += 1;
+  }
+
   return {
     ok: true,
     streakSent,
     energySent,
     seasonSent,
-    totalSent: streakSent + energySent + seasonSent,
+    recapSent,
+    totalSent: streakSent + energySent + seasonSent + recapSent,
   };
 }
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')

@@ -70,7 +70,6 @@ import {
 } from '../utils/api/minigamesApi';
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
-import { buildTelegramMiniAppLink } from '../utils/telegram';
 import type { InviteShareCardParams } from '../utils/shareCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -692,36 +691,7 @@ const MafiaPanelInner: React.FC<MafiaPanelProps> = ({
 
   const handleTelegramShare = () => {
     if (!room) return;
-    const link = buildTelegramMiniAppLink(`mafia_${room.code}`);
-    const lockLine = room.hasPassword
-      ? isEn
-        ? '🔒 Access: Password (ask me)'
-        : '🔒 Вход: по паролю (спроси у меня)'
-      : isEn
-        ? '🔓 Access: Open table'
-        : '🔓 Вход: свободный стол';
-    const text = isEn
-      ? [
-          `🎭 CRYPTOHOBO · CRYPTO MAFIA`,
-          `━━━━━━━━━━`,
-          `🃏 Room: ${room.title}`,
-          `👥 Players: ${room.players.length}/${room.maxPlayers}`,
-          lockLine,
-          `🔑 Code: ${room.code}`,
-          `━━━━━━━━━━`,
-          `Take a seat before night falls:\n${link}`,
-        ].join('\n')
-      : [
-          `🎭 CRYPTOHOBO · КРИПТО-МАФИЯ`,
-          `━━━━━━━━━━`,
-          `🃏 Стол: «${room.title}»`,
-          `👥 Игроки: ${room.players.length}/${room.maxPlayers}`,
-          lockLine,
-          `🔑 Код: ${room.code}`,
-          `━━━━━━━━━━`,
-          `Занимай место, пока не наступила ночь:\n${link}`,
-        ].join('\n');
-    onShareInvite(text, {
+    onShareInvite(room.code, {
       kind: 'mafia',
       lang: state.lang,
       title: room.title,

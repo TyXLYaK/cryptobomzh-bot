@@ -69,7 +69,6 @@ import {
 } from '../utils/api/minigamesApi';
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
-import { buildTelegramMiniAppLink } from '../utils/telegram';
 import type { InviteShareCardParams } from '../utils/shareCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -1132,36 +1131,7 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
 
   const handleTelegramShare = () => {
     if (!room) return;
-    const link = buildTelegramMiniAppLink(`bs_${room.code}`);
-    const lockLine = room.hasPassword
-      ? isEn
-        ? '🔒 Access: Password (ask me)'
-        : '🔒 Вход: по паролю (спроси у меня)'
-      : isEn
-        ? '🔓 Access: Open duel'
-        : '🔓 Вход: свободная дуэль';
-    const text = isEn
-      ? [
-          `⚓ CRYPTOHOBO · BATTLESHIP 1V1`,
-          `━━━━━━━━━━`,
-          `🚢 Arena: ${room.title}`,
-          `⚔️ Mode: Fleet duel 1v1`,
-          lockLine,
-          `🔑 Code: ${room.code}`,
-          `━━━━━━━━━━`,
-          `Accept the naval challenge:\n${link}`,
-        ].join('\n')
-      : [
-          `⚓ CRYPTOHOBO · МОРСКОЙ БОЙ 1×1`,
-          `━━━━━━━━━━`,
-          `🚢 Арена: «${room.title}»`,
-          `⚔️ Формат: дуэль флотов 1×1`,
-          lockLine,
-          `🔑 Код: ${room.code}`,
-          `━━━━━━━━━━`,
-          `Принимай вызов на дуэль:\n${link}`,
-        ].join('\n');
-    onShareInvite(text, {
+    onShareInvite(room.code, {
       kind: 'battleship',
       lang: state.lang,
       title: room.title,

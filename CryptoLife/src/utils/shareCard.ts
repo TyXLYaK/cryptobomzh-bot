@@ -321,13 +321,7 @@ export async function renderProfileShareCardBlob(
   ctx.font = '700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   ctx.fillStyle = '#e2e8f0';
   const assetsLine = `${params.housingName}  |  ${params.carName}`;
-  ctx.fillText(trimText(ctx, assetsLine, 640), 86, footY + 44);
-
-  ctx.font = '800 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-  ctx.fillStyle = '#34d399';
-  ctx.textAlign = 'right';
-  ctx.fillText('cryptohobo.ru', W - 86, footY + 44);
-  ctx.textAlign = 'left';
+  ctx.fillText(trimText(ctx, assetsLine, W - 172), 86, footY + 44);
 
   return new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
@@ -572,16 +566,15 @@ export async function renderTradePnlCardBlob(
     : en
       ? 'Play CryptoHobo | Live 24/7 Crypto Market'
       : 'Играй в CryptoHobo | Живой рынок 24/7';
-  ctx.fillText(trimText(ctx, leftFoot, 540), 84, footY + 41);
+  ctx.fillText(trimText(ctx, leftFoot, params.referralCode ? 640 : W - 168), 84, footY + 41);
 
-  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#34d399';
-  ctx.textAlign = 'right';
-  const rightFoot = params.referralCode
-    ? `CODE: ${params.referralCode}  |  cryptohobo.ru`
-    : 'cryptohobo.ru';
-  ctx.fillText(rightFoot, W - 84, footY + 41);
-  ctx.textAlign = 'left';
+  if (params.referralCode) {
+    ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#34d399';
+    ctx.textAlign = 'right';
+    ctx.fillText(`CODE: ${params.referralCode}`, W - 84, footY + 41);
+    ctx.textAlign = 'left';
+  }
 
   return new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);
@@ -963,20 +956,23 @@ export async function renderInviteShareCardBlob(
 
   ctx.font = '700 19px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   ctx.fillStyle = '#e2e8f0';
+  const showCodeInFooter = Boolean(params.code) && params.code !== params.heroValue;
   const leftText =
     params.footerLeft ||
-    (params.code
+    (showCodeInFooter
       ? `${en ? 'Code' : 'Код'}: ${params.code}`
       : en
-        ? 'Tap the link to join in CryptoHobo'
-        : 'Нажми на ссылку, чтобы зайти в CryptoHobo');
-  ctx.fillText(trimText(ctx, leftText, 620), 86, footY + 41);
+        ? 'Tap the button below to join'
+        : 'Нажми кнопку ниже, чтобы зайти');
+  ctx.fillText(trimText(ctx, leftText, params.footerRight ? 620 : W - 172), 86, footY + 41);
 
-  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = theme.primary;
-  ctx.textAlign = 'right';
-  ctx.fillText(params.footerRight || 'cryptohobo.ru', W - 86, footY + 41);
-  ctx.textAlign = 'left';
+  if (params.footerRight) {
+    ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = theme.primary;
+    ctx.textAlign = 'right';
+    ctx.fillText(params.footerRight, W - 86, footY + 41);
+    ctx.textAlign = 'left';
+  }
 
   return new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === 'image/jpeg' ? 0.9 : 0.95);

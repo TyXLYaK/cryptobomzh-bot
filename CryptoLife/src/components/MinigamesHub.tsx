@@ -7,8 +7,46 @@ import type { SoundKind } from '../utils/soundFx';
 import type { InviteShareCardParams } from '../utils/shareCard';
 import { MinigameTabIcon } from './art/MinigameTabIcon';
 import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
-import { Award, Crown, Medal, Shield } from 'lucide-react';
+import { Award, ClipboardPaste, Crown, Medal, Shield, X } from 'lucide-react';
 import { EnergyIcon, MentalIcon } from './HudIcons';
+
+const CLIPBOARD_DISMISS_KEY = 'cryptobomzh_dismissed_clip_room_v1';
+
+interface DetectedClipRoom {
+  code: string;
+  game: MinigameId | null;
+}
+
+function parseClipboardRoomCode(raw: string): DetectedClipRoom | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed.length > 160) return null;
+
+  const tagMatch = trimmed.match(/\[(RACE|MAFIA|BS)_INVITE:([A-Za-z0-9]{4,8})\]/i);
+  if (tagMatch) {
+    const gRaw = tagMatch[1].toUpperCase();
+    const game: MinigameId = gRaw === 'RACE' ? 'race' : gRaw === 'MAFIA' ? 'mafia' : 'battleship';
+    return { code: tagMatch[2].toUpperCase(), game };
+  }
+
+  const prefMatch = trimmed.match(/\b(race|mafia|bs)_([A-Za-z0-9]{4,8})\b/i);
+  if (prefMatch) {
+    const gRaw = prefMatch[1].toLowerCase();
+    const game: MinigameId = gRaw === 'race' ? 'race' : gRaw === 'mafia' ? 'mafia' : 'battleship';
+    return { code: prefMatch[2].toUpperCase(), game };
+  }
+
+  // Bare room code copied from cleaned TG invite text: require uppercase or at least one digit
+  // so regular lowercase words in clipboard do not trigger false positives.
+  if (/^[A-Za-z0-9]{4,8}$/.test(trimmed)) {
+    const hasDigit = /\d/.test(trimmed);
+    const isAllUpper = trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed);
+    if (hasDigit || isAllUpper) {
+      return { code: trimmed.toUpperCase(), game: null };
+    }
+  }
+
+  return null;
+}
 
 const BattleshipPanel = lazyRetry(() =>
   import('./BattleshipPanel').then((m) => ({ default: m.BattleshipPanel }))
@@ -37,6 +75,7 @@ export interface MinigamesHubProps {
   onClearPendingMafiaCode?: () => void;
   onClearPendingBattleshipCode?: () => void;
   onClearPendingRaceCode?: () => void;
+  onQuickJoinCode?: (game: MinigameId, code: string) => void;
   onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot' | 'race', won: boolean) => void;
   onMatchActiveChange?: (active: boolean) => void;
   onMinimizeRoom?: (info: Omit<MinimizedMinigameRoom, 'started'>) => void;
@@ -66,6 +105,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   onClearPendingMafiaCode,
   onClearPendingBattleshipCode,
   onClearPendingRaceCode,
+  onQuickJoinCode,
   onRecordMinigameResult,
   onMatchActiveChange,
   onMinimizeRoom,
@@ -79,6 +119,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
 }) => {
   const isEn = state.lang === 'en';
   const [matchActive, setMatchActive] = React.useState(false);
+  const [clipRoom, setClipRoom] = React.useState<DetectedClipRoom | null>(null);
 
   const handleMatchActiveChange = React.useCallback(
     (active: boolean) => {
@@ -93,6 +134,70 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
       onMatchActiveChange?.(false);
     };
   }, [onMatchActiveChange]);
+
+  React.useEffect(() => {
+    if (matchActive || !onQuickJoinCode || !hasOnlineSession) return;
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return;
+
+    let cancelled = false;
+    const scanClipboard = async () => {
+      try {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        const text = await navigator.clipboard.readText();
+        if (cancelled) return;
+        const parsed = parseClipboardRoomCode(text);
+        if (!parsed) {
+          setClipRoom(null);
+          return;
+        }
+        try {
+          if (sessionStorage.getItem(CLIPBOARD_DISMISS_KEY) === parsed.code) return;
+        } catch {
+          // ignore storage errors
+        }
+        if (
+          parsed.code === pendingMafiaCode ||
+          parsed.code === pendingBattleshipCode ||
+          parsed.code === pendingRaceCode
+        ) {
+          return;
+        }
+        setClipRoom(parsed);
+      } catch {
+        // Silently skip when clipboard permission is denied or unavailable
+      }
+    };
+
+    void scanClipboard();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void scanClipboard();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [matchActive, hasOnlineSession, onQuickJoinCode, pendingMafiaCode, pendingBattleshipCode, pendingRaceCode]);
+
+  const dismissClipRoom = React.useCallback((code: string) => {
+    try {
+      sessionStorage.setItem(CLIPBOARD_DISMISS_KEY, code);
+    } catch {
+      // ignore storage errors
+    }
+    setClipRoom(null);
+  }, []);
+
+  const triggerQuickJoin = React.useCallback(
+    (game: MinigameId, code: string) => {
+      playSfx('nav');
+      dismissClipRoom(code);
+      onQuickJoinCode?.(game, code);
+    },
+    [playSfx, dismissClipRoom, onQuickJoinCode]
+  );
 
   const panelFallback = (
     <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-8 text-center text-xs text-slate-400">
@@ -243,6 +348,68 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           </div>
         );
       })()}
+
+      {!matchActive && clipRoom && onQuickJoinCode && (
+        <div className="rounded-2xl bg-emerald-950/55 border border-emerald-400/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <ClipboardPaste className="w-4 h-4 text-emerald-300 shrink-0" />
+            <span className="text-slate-200 font-bold truncate">
+              {isEn ? 'Code in clipboard:' : 'Код из буфера:'}
+            </span>
+            <span className="font-mono-num font-black text-emerald-300 tracking-wide">
+              {clipRoom.code}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            {clipRoom.game ? (
+              <button
+                type="button"
+                onClick={() => triggerQuickJoin(clipRoom.game!, clipRoom.code)}
+                className="min-h-[30px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] transition active:scale-95 whitespace-nowrap"
+              >
+                {clipRoom.game === 'race'
+                  ? isEn ? `Join Race` : 'В гонки'
+                  : clipRoom.game === 'mafia'
+                    ? isEn ? `Join Mafia` : 'В мафию'
+                    : isEn ? `Join Battleship` : 'В морской бой'}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => triggerQuickJoin('race', clipRoom.code)}
+                  className="min-h-[30px] px-2 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-[11px] transition active:scale-95 whitespace-nowrap"
+                >
+                  {isEn ? 'Race' : 'Гонки'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerQuickJoin('mafia', clipRoom.code)}
+                  className="min-h-[30px] px-2 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 font-extrabold text-[11px] transition active:scale-95 whitespace-nowrap"
+                >
+                  {isEn ? 'Mafia' : 'Мафия'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerQuickJoin('battleship', clipRoom.code)}
+                  className="min-h-[30px] px-2 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-extrabold text-[11px] transition active:scale-95 whitespace-nowrap"
+                >
+                  {isEn ? 'Ships' : 'Морской бой'}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => dismissClipRoom(clipRoom.code)}
+              aria-label={isEn ? 'Dismiss' : 'Скрыть'}
+              className="w-7 h-7 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Active Mini-Game Panel (individually code-split with retry + error boundary) */}
       <LazyErrorBoundary lang={state.lang} resetKey={activeGame}>

@@ -54,8 +54,11 @@ import {
   getClanRoleDef,
   getNetWorth,
   getPlayerClanRoleId,
+  getSpotFeeRate,
   hasClan,
 } from './utils/gameEngine';
+import type { TradeReceiptData } from './components/TradeReceiptCard';
+import type { SharePreviewRequest } from './components/modals/ShareCardPreviewModal';
 import {
   createPriceAlert,
   evaluateTriggeredPriceAlerts,
@@ -257,9 +260,8 @@ export default function App() {
   );
   const [welcomePlaqueOpen, setWelcomePlaqueOpen] = useState(false);
   const [nicknameModalOpen, setNicknameModalOpen] = useState(false);
-  const [profitCelebrationEntry, setProfitCelebrationEntry] = useState<
-    import('./types/game').TradeHistoryEntry | null
-  >(null);
+  const [tradeReceipt, setTradeReceipt] = useState<TradeReceiptData | null>(null);
+  const [sharePreview, setSharePreview] = useState<SharePreviewRequest | null>(null);
   const [lifestyleUpgradeEvent, setLifestyleUpgradeEvent] =
     useState<LifestyleUpgradeEvent | null>(null);
   const highestSeenCareerIdxRef = useRef<number>(
@@ -816,6 +818,52 @@ export default function App() {
             });
           }
         }
+        if (
+          (cmd.type === 'spotTrade' && cmd.side === 'sell') ||
+          cmd.type === 'closeFutures'
+        ) {
+          const latestHist = nextState.tradeHistory?.[0];
+          if (latestHist && latestHist.id !== lastCelebratedTradeIdRef.current) {
+            lastCelebratedTradeIdRef.current = latestHist.id;
+            const pnlVal = typeof latestHist.pnlUsd === 'number' ? latestHist.pnlUsd : null;
+            if (cmd.type === 'spotTrade') {
+              const entryPx = Number(before.avgEntryPrices[before.selectedCoin] || 0) || null;
+              const costBasis = entryPx ? entryPx * latestHist.qty : Math.max(0.01, latestHist.qty * latestHist.price - (pnlVal ?? 0));
+              setTradeReceipt({
+                id: `rc_man_spot_${latestHist.id}`,
+                kind: 'spot',
+                coinId: latestHist.coinId,
+                side: 'sell',
+                qty: latestHist.qty,
+                entryPrice: entryPx,
+                exitPrice: latestHist.price,
+                feePct: Number((getSpotFeeRate(before) * 100).toFixed(3)),
+                pnlUsd: pnlVal,
+                roiPct: pnlVal !== null && costBasis >= 0.5 ? Math.max(-100, Math.min(9999, (pnlVal / costBasis) * 100)) : null,
+                reasonLabel: before.lang === 'en' ? 'Spot closed' : 'Спот закрыт',
+                historyEntry: latestHist,
+              });
+            } else {
+              const prevPos = before.futuresPos;
+              const margin = prevPos ? Math.max(0.01, prevPos.margin) : 0;
+              setTradeReceipt({
+                id: `rc_man_fut_${latestHist.id}`,
+                kind: 'futures',
+                coinId: latestHist.coinId,
+                side: latestHist.side,
+                qty: latestHist.qty,
+                entryPrice: prevPos ? prevPos.entryPrice : null,
+                exitPrice: latestHist.price,
+                leverage: prevPos?.leverage ?? latestHist.leverage ?? null,
+                feePct: 0.06,
+                pnlUsd: pnlVal,
+                roiPct: pnlVal !== null && margin >= 0.5 ? Math.max(-100, Math.min(9999, (pnlVal / margin) * 100)) : null,
+                reasonLabel: before.lang === 'en' ? 'Position closed' : 'Позиция закрыта',
+                historyEntry: latestHist,
+              });
+            }
+          }
+        }
         updateAndSave(() => nextState, coinsRef.current, immediateSync);
       }
       return res;
@@ -845,6 +893,7 @@ export default function App() {
     webAuthOpen,
     welcomePlaqueOpen,
     nicknameModalOpen,
+    sharePreviewOpen: Boolean(sharePreview),
     actionSheetOpen: false,
     inspectedOpen: false,
   });
@@ -931,17 +980,7 @@ export default function App() {
     },
   };
 
-  useEffect(() => {
-    const latest = state.tradeHistory?.[0];
-    if (!latest) return;
-    if (lastCelebratedTradeIdRef.current === latest.id) return;
-    lastCelebratedTradeIdRef.current = latest.id;
-    const pnl = typeof latest.pnlUsd === 'number' ? latest.pnlUsd : 0;
-    const minThreshold = state.balance < 500 ? 3 : 5;
-    if (pnl >= minThreshold) {
-      setProfitCelebrationEntry(latest);
-    }
-  }, [state.tradeHistory, state.balance]);
+  // Trade receipt cards now emit directly from dispatch (manual closes) and useSimulationLoop (auto TP/SL/limits).
 
   useEffect(() => {
     return subscribeNativePaymentReturn(() => {
@@ -1015,6 +1054,7 @@ export default function App() {
     webAuthOpen,
     welcomePlaqueOpen,
     nicknameModalOpen,
+    sharePreviewOpen: Boolean(sharePreview),
     actionSheetOpen: Boolean(social.actionSheetTarget),
     inspectedOpen: Boolean(social.inspectedTarget),
   };
@@ -1125,6 +1165,10 @@ export default function App() {
         void notifyGameEvent(payload);
       }
     },
+    onTradeReceipt: (rc) => {
+      lastCelebratedTradeIdRef.current = rc.historyEntry.id;
+      setTradeReceipt(rc);
+    },
     seasonRanksRef,
     paused:
       adBusy ||
@@ -1166,6 +1210,7 @@ export default function App() {
       roadmapOpen ||
       chatOpen ||
       portfolioOpen ||
+      Boolean(sharePreview) ||
       moreMenuOpen;
     telegram.syncBackButton(anyModal || state.activeTab !== 'home');
   }, [
@@ -1192,7 +1237,8 @@ export default function App() {
 
   handleBackActionRef.current = (): boolean => {
     const m = backButtonStateRef.current;
-    if (m.privacyOpen) setPrivacyOpen(false);
+    if (m.sharePreviewOpen) setSharePreview(null);
+    else if (m.privacyOpen) setPrivacyOpen(false);
     else if (m.inspectedOpen) social.setInspectedTarget(null);
     else if (m.actionSheetOpen) social.setActionSheetTarget(null);
     else if (m.nicknameModalOpen) setNicknameModalOpen(false);
@@ -1794,6 +1840,7 @@ export default function App() {
     setPortfolioOpen,
     setWebAuthMode,
     setWebAuthOpen,
+    onOpenSharePreview: setSharePreview,
   });
   const {
     handleSwitchTab,
@@ -2469,6 +2516,7 @@ export default function App() {
               triggerCelebration={triggerCelebration}
               notify={notify}
               playSfx={playSfx}
+              onOpenSharePreview={setSharePreview}
             />
           </main>
 
@@ -2532,7 +2580,8 @@ export default function App() {
         Boolean(state.activeSideJob) ||
         state.sleepSecLeft > 0 ||
         Boolean(state.gameOverReason) ||
-        Boolean(profitCelebrationEntry && !state.gameOverReason) ||
+        Boolean(tradeReceipt && !state.gameOverReason) ||
+        Boolean(sharePreview) ||
         Boolean(energyWarningSecLeft > 0 && state.futuresPos && state.focus <= 0 && !state.gameOverReason)) && (
         <LazyErrorBoundary lang={state.lang} compact>
           <Suspense fallback={null}>
@@ -2611,8 +2660,10 @@ export default function App() {
               portfolioOpen={portfolioOpen}
               setPortfolioOpen={setPortfolioOpen}
               portfolioInitialTab={portfolioInitialTab}
-              profitCelebrationEntry={profitCelebrationEntry}
-              setProfitCelebrationEntry={setProfitCelebrationEntry}
+              tradeReceipt={tradeReceipt}
+              setTradeReceipt={setTradeReceipt}
+              sharePreview={sharePreview}
+              setSharePreview={setSharePreview}
               energyWarningSecLeft={energyWarningSecLeft}
               resetEnergyWarning={resetEnergyWarning}
               blockedPlayers={blockedPlayers}

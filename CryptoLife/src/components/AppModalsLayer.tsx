@@ -1,7 +1,8 @@
 import React, { Suspense } from 'react';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import { FeatureUnlockToast } from './FeatureUnlockToast';
-import { TradeProfitToast } from './TradeProfitToast';
+import { TradeReceiptCard, type TradeReceiptData } from './TradeReceiptCard';
+import { ShareCardPreviewModal, type SharePreviewRequest } from './modals/ShareCardPreviewModal';
 import { extractIncomingTrafficSource } from '../core/attribution';
 import type { CommandResult, GameCommand } from '../core/commands';
 import { hydrateState, isSavingFrozen, type OfflineRecoveryReport } from '../core/save';
@@ -20,7 +21,6 @@ import type {
   FeatureUnlockId,
   GameState,
   MinigameId,
-  TradeHistoryEntry,
 } from '../types/game';
 import { hasNativeRewardedAdBridge, isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import {
@@ -216,8 +216,10 @@ export interface AppModalsLayerProps {
   portfolioOpen: boolean;
   setPortfolioOpen: React.Dispatch<React.SetStateAction<boolean>>;
   portfolioInitialTab: 'assets' | 'vault';
-  profitCelebrationEntry: TradeHistoryEntry | null;
-  setProfitCelebrationEntry: React.Dispatch<React.SetStateAction<TradeHistoryEntry | null>>;
+  tradeReceipt: TradeReceiptData | null;
+  setTradeReceipt: React.Dispatch<React.SetStateAction<TradeReceiptData | null>>;
+  sharePreview: SharePreviewRequest | null;
+  setSharePreview: React.Dispatch<React.SetStateAction<SharePreviewRequest | null>>;
   energyWarningSecLeft: number;
   resetEnergyWarning: () => void;
   blockedPlayers: BlockedPlayerEntry[];
@@ -332,8 +334,10 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
   portfolioOpen,
   setPortfolioOpen,
   portfolioInitialTab,
-  profitCelebrationEntry,
-  setProfitCelebrationEntry,
+  tradeReceipt,
+  setTradeReceipt,
+  sharePreview,
+  setSharePreview,
   energyWarningSecLeft,
   resetEnergyWarning,
   blockedPlayers,
@@ -1354,14 +1358,24 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
           />
         )}
 
-        {profitCelebrationEntry && !state.gameOverReason && (
-          <TradeProfitToast
-            entry={profitCelebrationEntry}
+        {tradeReceipt && !state.gameOverReason && (
+          <TradeReceiptCard
+            receipt={tradeReceipt}
             lang={state.lang}
             hasOnlineSession={social.sessionReady}
             hasClan={hasClan(state)}
             onShare={actions.handleShareTrade}
-            onDismiss={() => setProfitCelebrationEntry(null)}
+            onDismiss={() => setTradeReceipt(null)}
+          />
+        )}
+
+        {sharePreview && (
+          <ShareCardPreviewModal
+            request={sharePreview}
+            uiLang={state.lang}
+            onClose={() => setSharePreview(null)}
+            notify={notify}
+            playSfx={playSfx}
           />
         )}
 

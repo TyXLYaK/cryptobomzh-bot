@@ -70,7 +70,6 @@ import {
 } from '../utils/api/minigamesApi';
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
-import { buildTelegramMiniAppLink } from '../utils/telegram';
 import type { InviteShareCardParams } from '../utils/shareCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -1449,40 +1448,9 @@ const RacePanelInner: React.FC<RacePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const link = buildTelegramMiniAppLink(`race_${room.code}`);
                     const trackName = isEn ? activeTrack.enName : activeTrack.ruName;
                     const playersCount = room.racers.length;
-                    const lockLine = room.hasPassword
-                      ? isEn
-                        ? '🔒 Access: Password (ask me)'
-                        : '🔒 Вход: по паролю (спроси у меня)'
-                      : isEn
-                        ? '🔓 Access: Open grid'
-                        : '🔓 Вход: свободный';
-                    const text = isEn
-                      ? [
-                          `🏎️ CRYPTOHOBO · GRAND PRIX`,
-                          `━━━━━━━━━━`,
-                          `🏁 Race: ${room.title}`,
-                          `🛣️ Track: ${trackName}`,
-                          `👥 Grid: ${playersCount} racers`,
-                          lockLine,
-                          `🔑 Code: ${room.code}`,
-                          `━━━━━━━━━━`,
-                          `Join the starting grid:\n${link}`,
-                        ].join('\n')
-                      : [
-                          `🏎️ CRYPTOHOBO · ГРАН-ПРИ`,
-                          `━━━━━━━━━━`,
-                          `🏁 Заезд: «${room.title}»`,
-                          `🛣️ Трасса: ${trackName}`,
-                          `👥 Участники: ${playersCount}`,
-                          lockLine,
-                          `🔑 Код: ${room.code}`,
-                          `━━━━━━━━━━`,
-                          `Залетай на стартовую решётку:\n${link}`,
-                        ].join('\n');
-                    onShareInvite(text, {
+                    onShareInvite(room.code, {
                       kind: 'race',
                       lang: state.lang,
                       title: room.title,

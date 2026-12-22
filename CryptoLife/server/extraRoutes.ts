@@ -382,6 +382,38 @@ function inferNotificationMeta(text: string): { category: string; title: string 
   return { category: 'general', title: 'CryptoHobo' };
 }
 
+function stripPushDecorations(raw: string): string {
+  return String(raw || '')
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[\uFE0F\u200D\u20E3]/g, '')
+    .replace(/━+/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s*\|\s*/g, ' · ')
+    .replace(/\s*·\s*(?:·\s*)+/g, ' · ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s·:;,\-–—]+|[\s·:;,\-–—]+$/g, '')
+    .trim();
+}
+
+function clampAtWordBoundary(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const sliced = text.slice(0, Math.max(1, maxLen - 1));
+  const lastSpace = sliced.lastIndexOf(' ');
+  const trimmed = lastSpace >= Math.floor(maxLen * 0.55) ? sliced.slice(0, lastSpace) : sliced;
+  return `${trimmed.replace(/[\s·:;,\-–—]+$/g, '').trim()}…`;
+}
+
+export function formatCompactPushTitle(raw: string, maxLen = 42): string {
+  const cleaned = stripPushDecorations(raw) || 'CryptoHobo';
+  return clampAtWordBoundary(cleaned, maxLen);
+}
+
+export function formatCompactPushText(raw: string, maxLen = 115): string {
+  const cleaned = stripPushDecorations(raw);
+  if (!cleaned) return '';
+  return clampAtWordBoundary(cleaned, maxLen);
+}
+
 async function sendFcmPushToPlayer(
   targetUserId: number,
   title: string,
@@ -407,8 +439,8 @@ async function sendFcmPushToPlayer(
       console.warn(`[fcm] skipped: could not obtain OAuth access token for user=${targetUserId}`);
       return false;
     }
-    const safeTitle = title.slice(0, 80);
-    const safeBody = body.slice(0, 240);
+    const safeTitle = formatCompactPushTitle(title, 42);
+    const safeBody = formatCompactPushText(body, 115);
     let deliveredAny = false;
     for (const row of tokensRes.rows) {
       const fcmRes = await fetch(

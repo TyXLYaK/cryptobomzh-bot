@@ -49,6 +49,7 @@ import {
 import { computeTraderStats } from '../utils/traderStats';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
+import type { SharePreviewRequest } from '../components/modals/ShareCardPreviewModal';
 
 interface UseGameActionHandlersParams {
   state: GameState;
@@ -75,6 +76,7 @@ interface UseGameActionHandlersParams {
   setPortfolioOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setWebAuthMode: React.Dispatch<React.SetStateAction<'login' | 'register'>>;
   setWebAuthOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  onOpenSharePreview?: (req: SharePreviewRequest) => void;
 }
 
 export function useGameActionHandlers({
@@ -100,6 +102,7 @@ export function useGameActionHandlers({
   setPortfolioOpen,
   setWebAuthMode,
   setWebAuthOpen,
+  onOpenSharePreview,
 }: UseGameActionHandlersParams) {
   const handleSwitchTab = (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => {
     if (tab === 'p2p') {
@@ -496,16 +499,13 @@ export function useGameActionHandlers({
   const handleClaimStreak = () => dispatch({ type: 'claimStreak', nowMs: Date.now() });
 
   const handleShareProfile = async () => {
-    const isEn = state.lang === 'en';
     const nw = getNetWorth(state, coins);
     const career = getCareerProgress(nw);
-    const title = isEn ? career.current.enTitle : career.current.ruTitle;
     const nowMs = Date.now();
     const seasonClock = getSeasonClockState(nowMs);
     const seasonPts = getSeasonPoints(state, nw);
     const seasonRoi = getSeasonRoiPct(state, nw);
     const league = getLeagueProgress(seasonPts);
-    const leagueTitle = isEn ? league.current.enTitle : league.current.ruTitle;
     const seasonBoard = getSeasonLeaderboard(state, nw, playerName, nowMs);
     const seasonRank = Math.max(1, seasonBoard.findIndex((r) => r.isPlayer) + 1);
     const highestPrestige = getHighestPrestigeTier(state);
@@ -516,58 +516,92 @@ export function useGameActionHandlers({
     const traderStats = computeTraderStats(state.tradeHistory);
     const roiSign = seasonRoi >= 0 ? '+' : '';
     const link = buildReferralLink(state.referral.myCode);
-    const text = isEn
-      ? [
-          `${career.current.icon} CRYPTOHOBO · PLAYER CARD`,
-          `━━━━━━━━━━`,
-          `👤 ${playerName}${inClan ? ` [${syndicate.tag}]` : ''}`,
-          `🏅 ${title} · ${leagueTitle}`,
-          `💰 Net Worth: ${formatUsd(nw, 0)} (Peak ${formatUsd(state.peakNetWorth, 0)})`,
-          `📈 Season #${seasonClock.seasonNumber} (#${seasonRank}) · ROI ${roiSign}${seasonRoi.toFixed(1)}%`,
-          `📅 Day ${state.day} · Streak ${state.loginStreak}d`,
-          `━━━━━━━━━━`,
-          `Beat my score in CryptoHobo:\n${link}`,
-        ].join('\n')
-      : [
-          `${career.current.icon} CRYPTOHOBO · КАРТОЧКА ИГРОКА`,
-          `━━━━━━━━━━`,
-          `👤 ${playerName}${inClan ? ` [${syndicate.tag}]` : ''}`,
-          `🏅 ${title} · ${leagueTitle}`,
-          `💰 Капитал: ${formatUsd(nw, 0)} (пик ${formatUsd(state.peakNetWorth, 0)})`,
-          `📈 Сезон #${seasonClock.seasonNumber} (#${seasonRank}) · ROI ${roiSign}${seasonRoi.toFixed(1)}%`,
-          `📅 День ${state.day} · Серия ${state.loginStreak} дн.`,
-          `━━━━━━━━━━`,
-          `Попробуй обогнать меня в CryptoHobo:\n${link}`,
-        ].join('\n');
 
-    const profileCardParams = {
-      lang: state.lang,
-      playerName,
-      clanTag: inClan ? syndicate.tag : null,
-      avatar: state.avatar,
-      careerTitle: title,
-      leagueTitle,
-      prestigeTitle: highestPrestige
-        ? isEn
-          ? highestPrestige.enTitle
-          : highestPrestige.ruTitle
-        : null,
-      seasonNumber: seasonClock.seasonNumber,
-      seasonRank,
-      netWorth: nw,
-      seasonRoiPct: seasonRoi,
-      bestTradeUsd: Math.max(0, Number(traderStats.bestTrade?.pnlUsd || 0)),
-      day: state.day,
-      streak: state.loginStreak,
-      housingName: isEn ? activeHome.enName : activeHome.ruName,
-      carName: isEn ? activeCar.enName : activeCar.ruName,
+    const buildCardParams = (lang: 'ru' | 'en') => {
+      const en = lang === 'en';
+      return {
+        lang,
+        playerName,
+        clanTag: inClan ? syndicate.tag : null,
+        avatar: state.avatar,
+        careerTitle: en ? career.current.enTitle : career.current.ruTitle,
+        leagueTitle: en ? league.current.enTitle : league.current.ruTitle,
+        prestigeTitle: highestPrestige
+          ? en
+            ? highestPrestige.enTitle
+            : highestPrestige.ruTitle
+          : null,
+        seasonNumber: seasonClock.seasonNumber,
+        seasonRank,
+        netWorth: nw,
+        seasonRoiPct: seasonRoi,
+        bestTradeUsd: Math.max(0, Number(traderStats.bestTrade?.pnlUsd || 0)),
+        day: state.day,
+        streak: state.loginStreak,
+        housingName: en ? activeHome.enName : activeHome.ruName,
+        carName: en ? activeCar.enName : activeCar.ruName,
+      };
     };
+
+    const buildText = (lang: 'ru' | 'en') => {
+      const en = lang === 'en';
+      const title = en ? career.current.enTitle : career.current.ruTitle;
+      const leagueTitle = en ? league.current.enTitle : league.current.ruTitle;
+      return en
+        ? [
+            `${career.current.icon} CRYPTOHOBO · PLAYER CARD`,
+            `━━━━━━━━━━`,
+            `👤 ${playerName}${inClan ? ` [${syndicate.tag}]` : ''}`,
+            `🏅 ${title} · ${leagueTitle}`,
+            `💰 Net Worth: ${formatUsd(nw, 0)} (Peak ${formatUsd(state.peakNetWorth, 0)})`,
+            `📈 Season #${seasonClock.seasonNumber} (#${seasonRank}) · ROI ${roiSign}${seasonRoi.toFixed(1)}%`,
+            `📅 Day ${state.day} · Streak ${state.loginStreak}d`,
+            `━━━━━━━━━━`,
+            `Beat my score in CryptoHobo:\n${link}`,
+          ].join('\n')
+        : [
+            `${career.current.icon} CRYPTOHOBO · КАРТОЧКА ИГРОКА`,
+            `━━━━━━━━━━`,
+            `👤 ${playerName}${inClan ? ` [${syndicate.tag}]` : ''}`,
+            `🏅 ${title} · ${leagueTitle}`,
+            `💰 Капитал: ${formatUsd(nw, 0)} (пик ${formatUsd(state.peakNetWorth, 0)})`,
+            `📈 Сезон #${seasonClock.seasonNumber} (#${seasonRank}) · ROI ${roiSign}${seasonRoi.toFixed(1)}%`,
+            `📅 День ${state.day} · Серия ${state.loginStreak} дн.`,
+            `━━━━━━━━━━`,
+            `Попробуй обогнать меня в CryptoHobo:\n${link}`,
+          ].join('\n');
+    };
+
+    if (onOpenSharePreview) {
+      onOpenSharePreview({
+        kind: 'profile',
+        initialLang: state.lang,
+        fileName: 'cryptohobo-profile.png',
+        startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
+        renderBlob: (lang, mimeType) => renderProfileShareCardBlob(buildCardParams(lang), mimeType),
+        buildMeta: (lang) => {
+          const en = lang === 'en';
+          const fallbackText = buildText(lang);
+          return {
+            title: en ? 'Player Card' : 'Карточка игрока',
+            caption: stripUrlsForCardCaption(fallbackText),
+            fallbackText,
+            fallbackUrl: link,
+            buttonText: en ? '🎮 Play CryptoHobo' : '🎮 Играть в CryptoHobo',
+          };
+        },
+      });
+      return;
+    }
+
+    const text = buildText(state.lang);
+    const profileCardParams = buildCardParams(state.lang);
     if (telegram.isActive()) {
       const jpgBlob = await renderProfileShareCardBlob(profileCardParams, 'image/jpeg');
       const tgRes = await telegram.sharePreparedCard({
         imageBlob: jpgBlob,
         caption: stripUrlsForCardCaption(text),
-        buttonText: isEn ? '🎮 Play CryptoHobo' : '🎮 Играть в CryptoHobo',
+        buttonText: state.lang === 'en' ? '🎮 Play CryptoHobo' : '🎮 Играть в CryptoHobo',
         startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
       });
       if (tgRes === 'shared' || tgRes === 'aborted') return;
@@ -618,15 +652,16 @@ export function useGameActionHandlers({
         ? `🚀 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}${roiLine}!`
         : `📉 CryptoHobo | Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText}${roiLine} — рынок не пощадил!`;
 
-    const buildCardParams = () => {
+    const buildCardParams = (lang: 'ru' | 'en' = state.lang) => {
+      const en = lang === 'en';
       const highestPrestige = getHighestPrestigeTier(state);
       const syndicate = getPlayerSyndicateInfo(state);
       return {
-        lang: state.lang,
+        lang,
         playerName,
         clanTag: hasClan(state) ? syndicate.tag : null,
         prestigeTitle: highestPrestige
-          ? isEn
+          ? en
             ? highestPrestige.enTitle
             : highestPrestige.ruTitle
           : null,
@@ -643,7 +678,7 @@ export function useGameActionHandlers({
     };
 
     if (target === 'png') {
-      const status = await shareOrDownloadTradePnlCard(buildCardParams());
+      const status = await shareOrDownloadTradePnlCard(buildCardParams(state.lang));
       if (status === 'downloaded' || status === 'shared') {
         playSfx('reward');
         notify(
@@ -691,30 +726,55 @@ export function useGameActionHandlers({
     }
 
     const link = buildReferralLink(state.referral.myCode);
-    const cardText = isEn
-      ? [
-          `${isProfit ? '🚀' : '📉'} CRYPTOHOBO · TRADE RESULT`,
-          `━━━━━━━━━━`,
-          `📊 Pair: ${entry.coinId}/USDT · ${label}`,
-          `🎯 Close Price: ${formatUsdUnit(entry.price)}`,
-          `💵 PnL: ${pnlText}${roiLine}`,
-          `👤 Trader: ${playerName}`,
-          `━━━━━━━━━━`,
-          `Trade 24/7 in CryptoHobo:\n${link}`,
-        ].join('\n')
-      : [
-          `${isProfit ? '🚀' : '📉'} CRYPTOHOBO · ИТОГ СДЕЛКИ`,
-          `━━━━━━━━━━`,
-          `📊 Пара: ${entry.coinId}/USDT · ${label}`,
-          `🎯 Цена закрытия: ${formatUsdUnit(entry.price)}`,
-          `💵 Результат: ${pnlText}${roiLine}`,
-          `👤 Трейдер: ${playerName}`,
-          `━━━━━━━━━━`,
-          `Торгуй 24/7 в CryptoHobo:\n${link}`,
-        ].join('\n');
+    const buildCardText = (lang: 'ru' | 'en') =>
+      lang === 'en'
+        ? [
+            `${isProfit ? '🚀' : '📉'} CRYPTOHOBO · TRADE RESULT`,
+            `━━━━━━━━━━`,
+            `📊 Pair: ${entry.coinId}/USDT · ${label}`,
+            `🎯 Close Price: ${formatUsdUnit(entry.price)}`,
+            `💵 PnL: ${pnlText}${roiLine}`,
+            `👤 Trader: ${playerName}`,
+            `━━━━━━━━━━`,
+            `Trade 24/7 in CryptoHobo:\n${link}`,
+          ].join('\n')
+        : [
+            `${isProfit ? '🚀' : '📉'} CRYPTOHOBO · ИТОГ СДЕЛКИ`,
+            `━━━━━━━━━━`,
+            `📊 Пара: ${entry.coinId}/USDT · ${label}`,
+            `🎯 Цена закрытия: ${formatUsdUnit(entry.price)}`,
+            `💵 Результат: ${pnlText}${roiLine}`,
+            `👤 Трейдер: ${playerName}`,
+            `━━━━━━━━━━`,
+            `Торгуй 24/7 в CryptoHobo:\n${link}`,
+          ].join('\n');
+
+    if (onOpenSharePreview) {
+      onOpenSharePreview({
+        kind: 'trade',
+        initialLang: state.lang,
+        fileName: `cryptohobo-pnl-${entry.coinId.toLowerCase()}.png`,
+        startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
+        renderBlob: (lang, mimeType) => renderTradePnlCardBlob(buildCardParams(lang), mimeType),
+        buildMeta: (lang) => {
+          const en = lang === 'en';
+          const fallbackText = buildCardText(lang);
+          return {
+            title: `${label} · ${pnlText}`,
+            caption: stripUrlsForCardCaption(fallbackText),
+            fallbackText,
+            fallbackUrl: link,
+            buttonText: en ? '📈 Open Exchange' : '📈 Открыть биржу',
+          };
+        },
+      });
+      return;
+    }
+
+    const cardText = buildCardText(state.lang);
 
     if (telegram.isActive()) {
-      const jpgBlob = await renderTradePnlCardBlob(buildCardParams(), 'image/jpeg');
+      const jpgBlob = await renderTradePnlCardBlob(buildCardParams(state.lang), 'image/jpeg');
       const tgRes = await telegram.sharePreparedCard({
         imageBlob: jpgBlob,
         caption: stripUrlsForCardCaption(cardText),
@@ -724,7 +784,7 @@ export function useGameActionHandlers({
       if (tgRes === 'shared' || tgRes === 'aborted') return;
     }
 
-    const blob = await renderTradePnlCardBlob(buildCardParams(), 'image/png');
+    const blob = await renderTradePnlCardBlob(buildCardParams(state.lang), 'image/png');
     const fileRes = await trySharePngCardFile(
       blob,
       `cryptohobo-pnl-${entry.coinId.toLowerCase()}.png`,
@@ -765,47 +825,75 @@ export function useGameActionHandlers({
   };
 
   const handleShareReferralLink = async () => {
-    const isEn = state.lang === 'en';
     const link = buildReferralLink(state.referral.myCode);
     const code = state.referral.myCode;
-    const text = isEn
-      ? [
-          `🎁 CRYPTOHOBO · FRIEND INVITE`,
-          `━━━━━━━━━━`,
-          `💵 Bonus: +$${REFERRAL_CONFIG.inviteeRewardCash}`,
-          `⚡ Energy: +${REFERRAL_CONFIG.inviteeRewardFocus}`,
-          `🔑 Code: ${code}`,
-          `━━━━━━━━━━`,
-          `Join me in the crypto trader simulator:\n${link}`,
-        ].join('\n')
-      : [
-          `🎁 CRYPTOHOBO · ПРИГЛАШЕНИЕ`,
-          `━━━━━━━━━━`,
-          `💵 Бонус: +$${REFERRAL_CONFIG.inviteeRewardCash}`,
-          `⚡ Энергия: +${REFERRAL_CONFIG.inviteeRewardFocus}`,
-          `🔑 Код: ${code}`,
-          `━━━━━━━━━━`,
-          `Залетай в симулятор криптотрейдера:\n${link}`,
-        ].join('\n');
 
-    const refCardParams = {
-      kind: 'referral' as const,
-      lang: state.lang,
-      title: isEn ? 'Join CryptoHobo!' : 'Залетай в CryptoHobo!',
-      subtitle: isEn ? `Invite from ${playerName}` : `Приглашение от ${playerName}`,
-      code,
-      heroValue: `+$${REFERRAL_CONFIG.inviteeRewardCash}`,
-      badges: [
-        isEn ? `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} energy` : `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} энергии`,
-        isEn ? `🔑 Code: ${code}` : `🔑 Код: ${code}`,
-      ],
+    const buildRefText = (lang: 'ru' | 'en') =>
+      lang === 'en'
+        ? [
+            `🎁 CRYPTOHOBO · FRIEND INVITE`,
+            `━━━━━━━━━━`,
+            `💵 Bonus: +$${REFERRAL_CONFIG.inviteeRewardCash}`,
+            `⚡ Energy: +${REFERRAL_CONFIG.inviteeRewardFocus}`,
+            `🔑 Code: ${code}`,
+            `━━━━━━━━━━`,
+            `Join me in the crypto trader simulator:\n${link}`,
+          ].join('\n')
+        : [
+            `🎁 CRYPTOHOBO · ПРИГЛАШЕНИЕ`,
+            `━━━━━━━━━━`,
+            `💵 Бонус: +$${REFERRAL_CONFIG.inviteeRewardCash}`,
+            `⚡ Энергия: +${REFERRAL_CONFIG.inviteeRewardFocus}`,
+            `🔑 Код: ${code}`,
+            `━━━━━━━━━━`,
+            `Залетай в симулятор криптотрейдера:\n${link}`,
+          ].join('\n');
+
+    const buildRefCardParams = (lang: 'ru' | 'en') => {
+      const en = lang === 'en';
+      return {
+        kind: 'referral' as const,
+        lang,
+        title: en ? 'Join CryptoHobo!' : 'Залетай в CryptoHobo!',
+        subtitle: en ? `Invite from ${playerName}` : `Приглашение от ${playerName}`,
+        code,
+        heroValue: `+$${REFERRAL_CONFIG.inviteeRewardCash}`,
+        badges: [
+          en ? `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} energy` : `⚡ +${REFERRAL_CONFIG.inviteeRewardFocus} энергии`,
+        ],
+      };
     };
+
+    if (onOpenSharePreview) {
+      onOpenSharePreview({
+        kind: 'referral',
+        initialLang: state.lang,
+        fileName: 'cryptohobo-invite.png',
+        startParam: `ref_${code}`,
+        renderBlob: (lang, mimeType) => renderInviteShareCardBlob(buildRefCardParams(lang), mimeType),
+        buildMeta: (lang) => {
+          const en = lang === 'en';
+          const fallbackText = buildRefText(lang);
+          return {
+            title: en ? 'Friend Invite' : 'Приглашение друга',
+            caption: stripUrlsForCardCaption(fallbackText),
+            fallbackText,
+            fallbackUrl: link,
+            buttonText: en ? '🎁 Claim Bonus & Play' : '🎁 Забрать бонус и играть',
+          };
+        },
+      });
+      return;
+    }
+
+    const text = buildRefText(state.lang);
+    const refCardParams = buildRefCardParams(state.lang);
     if (telegram.isActive()) {
       const jpgBlob = await renderInviteShareCardBlob(refCardParams, 'image/jpeg');
       const tgRes = await telegram.sharePreparedCard({
         imageBlob: jpgBlob,
         caption: stripUrlsForCardCaption(text),
-        buttonText: isEn ? '🎁 Claim Bonus & Play' : '🎁 Забрать бонус и играть',
+        buttonText: state.lang === 'en' ? '🎁 Claim Bonus & Play' : '🎁 Забрать бонус и играть',
         startParam: `ref_${code}`,
       });
       if (tgRes === 'shared' || tgRes === 'aborted') return;

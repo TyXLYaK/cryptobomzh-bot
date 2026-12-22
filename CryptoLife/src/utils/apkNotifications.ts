@@ -23,33 +23,51 @@ const REMINDER_DELAY_SECOND_MS = 48 * 3600_000; // 48 hours after leaving
 
 const REMINDER_VARIANTS_RU: Array<{ title: string; body: string }> = [
   {
-    title: '📈 Рынок CryptoHobo движется',
-    body: 'Загляни проверить курсы монет, свежие P2P-сделки и ежедневный бонус.',
+    title: 'Рынок CryptoHobo движется',
+    body: 'Проверь курсы монет, P2P-сделки и ежедневный бонус.',
   },
   {
-    title: '⚡ Энергия полностью восстановилась',
-    body: 'Самое время сделать пару удачных сделок на бирже или заглянуть в клан.',
+    title: 'Энергия восстановлена',
+    body: 'Время для новых сделок на бирже или заглянуть в клан.',
   },
   {
-    title: '💼 Твой криптопортфель ждёт тебя',
-    body: 'Проверь позиции на бирже и посмотри, кто вырвался в топ сезона.',
+    title: 'Портфель ждёт тебя',
+    body: 'Проверь позиции и место в рейтинге сезона.',
   },
 ];
 
 const REMINDER_VARIANTS_EN: Array<{ title: string; body: string }> = [
   {
-    title: '📈 CryptoHobo market is moving',
-    body: 'Check live coin prices, new P2P offers, and your daily bonus.',
+    title: 'CryptoHobo market is moving',
+    body: 'Check coin prices, P2P offers, and your daily bonus.',
   },
   {
-    title: '⚡ Energy is fully restored',
-    body: 'Good time for a few sharp trades or checking in with your clan.',
+    title: 'Energy restored',
+    body: 'Good time for fresh trades or checking in with your clan.',
   },
   {
-    title: '💼 Your crypto portfolio is waiting',
-    body: 'Check your open positions and see who climbed the season leaderboard.',
+    title: 'Portfolio is waiting',
+    body: 'Check open positions and the season leaderboard.',
   },
 ];
+
+function compactShadeText(raw: string, maxLen: number): string {
+  const cleaned = String(raw || '')
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[\uFE0F\u200D\u20E3]/g, '')
+    .replace(/━+/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s*\|\s*/g, ' · ')
+    .replace(/\s*·\s*(?:·\s*)+/g, ' · ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s·:;,\-–—]+|[\s·:;,\-–—]+$/g, '')
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, Math.max(1, maxLen - 1));
+  const lastSpace = sliced.lastIndexOf(' ');
+  const trimmed = lastSpace >= Math.floor(maxLen * 0.55) ? sliced.slice(0, lastSpace) : sliced;
+  return `${trimmed.replace(/[\s·:;,\-–—]+$/g, '').trim()}…`;
+}
 
 let channelsReady = false;
 let permissionChecked = false;
@@ -219,8 +237,8 @@ async function setupNativeFcmPush(): Promise<void> {
           notification.data && typeof notification.data === 'object'
             ? (notification.data as Record<string, unknown>)
             : {};
-        const title = String(notification.title || data.title || 'CryptoHobo');
-        const body = String(notification.body || data.body || '');
+        const title = compactShadeText(String(notification.title || data.title || 'CryptoHobo'), 42) || 'CryptoHobo';
+        const body = compactShadeText(String(notification.body || data.body || ''), 115);
         if (!body) return;
         const notifId = 20_000 + (Math.floor(Date.now() / 100) % 70_000);
         void LocalNotifications.schedule({
@@ -304,12 +322,15 @@ export async function pollServerNotificationsNow(): Promise<void> {
         if (typeof first === 'number') deliveredLocalIds.delete(first);
       }
       const localId = 100_000 + (item.id % 800_000);
+      const compactTitle = compactShadeText(item.title || 'CryptoHobo', 42) || 'CryptoHobo';
+      const compactBody = compactShadeText(item.body, 115);
+      if (!compactBody) continue;
       await LocalNotifications.schedule({
         notifications: [
           {
             id: localId,
-            title: item.title || 'CryptoHobo',
-            body: item.body,
+            title: compactTitle,
+            body: compactBody,
             channelId: CHANNEL_GAMEPLAY,
             autoCancel: true,
           },

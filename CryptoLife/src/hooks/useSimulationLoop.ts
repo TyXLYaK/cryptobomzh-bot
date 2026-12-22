@@ -65,6 +65,7 @@ import { fetchAuthoritativeMarket, getMarketStreamUrl } from '../utils/api/billi
 import { syncClockMs } from '../utils/clockStore';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
+import type { TradeReceiptData } from '../components/TradeReceiptCard';
 
 function appendBoundedPrice(history: number[], nextPrice: number, limit = PRICE_HISTORY_LIMIT): number[] {
   const len = history.length;
@@ -104,6 +105,7 @@ interface UseSimulationLoopParams {
     closePrice?: number;
     leverage?: number;
   }) => void;
+  onTradeReceipt?: (receipt: TradeReceiptData) => void;
   seasonRanksRef?: React.MutableRefObject<{ personalRank?: number; clanRank?: number }>;
   paused?: boolean;
 }
@@ -125,6 +127,7 @@ export function useSimulationLoop({
   playSfx,
   spawnFloater,
   onBotPushEvent,
+  onTradeReceipt,
   seasonRanksRef,
   paused = false,
 }: UseSimulationLoopParams) {
@@ -132,6 +135,8 @@ export function useSimulationLoop({
   pausedRef.current = paused;
   const onBotPushEventRef = useRef(onBotPushEvent);
   onBotPushEventRef.current = onBotPushEvent;
+  const onTradeReceiptRef = useRef(onTradeReceipt);
+  onTradeReceiptRef.current = onTradeReceipt;
   const lastWeekendNotifiedWeekRef = useRef<string | null>(null);
   const simSubTickRef = useRef(Math.floor(Date.now() / PRICE_TICK_MS));
   const localRngSeedRef = useRef(stateRef.current.rngSeed);
@@ -278,6 +283,10 @@ export function useSimulationLoop({
                 : 'Лимитный ордер исполнен!'
           );
           if (firstFilled) {
+            const feePct =
+              typeof firstFilled.feeRate === 'number'
+                ? Number((firstFilled.feeRate * 100).toFixed(3))
+                : undefined;
             onBotPushEventRef.current?.({
               eventType: 'limit_filled',
               coinId: firstFilled.coinId,
@@ -287,12 +296,42 @@ export function useSimulationLoop({
               targetPrice: firstFilled.targetPrice,
               fillPrice: firstFilled.fillPrice,
               effectivePrice: firstFilled.effectivePrice,
-              feePct:
-                typeof firstFilled.feeRate === 'number'
-                  ? Number((firstFilled.feeRate * 100).toFixed(3))
-                  : undefined,
+              feePct,
               feeUsd: firstFilled.feeUsd,
               isMarketable: firstFilled.isMarketable,
+            });
+            const limHistory = s.tradeHistory[0] ?? {
+              id: `lim_${tickNowMs}_${firstFilled.coinId}`,
+              kind: 'limit' as const,
+              side: firstFilled.side,
+              coinId: firstFilled.coinId,
+              qty: firstFilled.qty,
+              price: firstFilled.effectivePrice ?? firstFilled.fillPrice,
+              pnlUsd: firstFilled.pnlUsd ?? null,
+              day: s.day,
+              time: formatShortTime(),
+            };
+            const limNotional = Math.max(0.01, firstFilled.qty * (firstFilled.effectivePrice ?? firstFilled.fillPrice));
+            const limPnl = typeof firstFilled.pnlUsd === 'number' ? firstFilled.pnlUsd : null;
+            const limRoi =
+              limPnl !== null && limNotional - limPnl >= 0.5
+                ? Math.max(-100, Math.min(9999, (limPnl / (limNotional - limPnl)) * 100))
+                : null;
+            onTradeReceiptRef.current?.({
+              id: `rc_lim_${tickNowMs}_${firstFilled.coinId}`,
+              kind: 'limit',
+              coinId: firstFilled.coinId,
+              side: firstFilled.side,
+              qty: firstFilled.qty,
+              exitPrice: firstFilled.effectivePrice ?? firstFilled.fillPrice,
+              targetPrice: firstFilled.targetPrice,
+              feePct: feePct ?? null,
+              feeUsd: firstFilled.feeUsd ?? null,
+              pnlUsd: limPnl,
+              roiPct: limRoi,
+              reasonLabel: s.lang === 'en' ? 'Limit filled' : 'Лимит исполнен',
+              isMarketable: firstFilled.isMarketable,
+              historyEntry: limHistory,
             });
           }
         }
@@ -315,6 +354,7 @@ export function useSimulationLoop({
         const statusMods = getStatusModifiers(s);
         let lastProtNote = '';
         let lastProtWin = false;
+        let lastProtReceipt: TradeReceiptData | null = null;
         let protExchangePnl = 0;
 
         for (const [cidKey, prot] of activeProtEntries) {
@@ -407,6 +447,26 @@ export function useSimulationLoop({
                   ? `🛑 Spot SL: sold ${qtyLabel} ${coin.id} @ ${fillLabel} (${pnlFormatted}, incl. ${feePctStr} fee + slip)`
                   : `🛑 Спот SL: продано ${qtyLabel} ${coin.id} по ${fillLabel} (${pnlFormatted}, ком. ${feePctStr} + проскальз.)`;
             }
+            const protCost = held * costBasis;
+            lastProtReceipt = {
+              id: `rc_prot_${tickNowMs}_${protSoldCount}`,
+              kind: 'spot',
+              coinId: cid,
+              side: 'sell',
+              qty: held,
+              entryPrice: avgEntry > 0 ? avgEntry : null,
+              exitPrice: fillPrice,
+              feePct: Number((feeRate * 100).toFixed(3)),
+              pnlUsd: realizedPnl,
+              roiPct: protCost >= 0.5 ? Math.max(-100, Math.min(9999, (realizedPnl / protCost) * 100)) : null,
+              reasonLabel:
+                trigReason === 'trailing'
+                  ? s.lang === 'en' ? 'Trailing Stop' : 'Трейлинг-стоп'
+                  : trigReason === 'tp'
+                    ? 'Take Profit'
+                    : 'Stop Loss',
+              historyEntry: nextHistory[0],
+            };
           }
         }
 
@@ -436,6 +496,7 @@ export function useSimulationLoop({
           shouldPersistNow = true;
           playSfx(lastProtWin ? 'win' : 'trade');
           if (lastProtNote) notify(lastProtNote);
+          if (lastProtReceipt) onTradeReceiptRef.current?.(lastProtReceipt);
         } else if (protChanged) {
           s = {
             ...s,
@@ -447,6 +508,8 @@ export function useSimulationLoop({
       // Futures TP / SL / Liquidation check (responds live to 800ms price ticks via shared engine)
       if (s.futuresPos) {
         const coin = nextCoins.find((c) => c.id === s.futuresPos!.coinId) || nextCoins[0];
+        const futEntryPrice = s.futuresPos.entryPrice;
+        const futMargin = s.futuresPos.margin;
         const settledFut = settleFuturesPositionAtPrice(s, coin.price, tickNowMs);
         if (settledFut.closed && settledFut.summary) {
           const sum = settledFut.summary;
@@ -476,6 +539,33 @@ export function useSimulationLoop({
               ? `${sum.closeReason} · ${futSide} ${sum.coinId} x${sum.leverage} @ ${formatOrderPrice(sum.closePrice)} (${futPnlStr}${futFeeNote})`
               : `${sum.closeReason} · ${futSide} ${sum.coinId} x${sum.leverage} по ${formatOrderPrice(sum.closePrice)} (${futPnlStr}${futFeeNote})`
           );
+          const futHistory = s.tradeHistory[0] ?? {
+            id: `fut_${tickNowMs}_${sum.coinId}`,
+            kind: 'futures' as const,
+            side: sum.side,
+            coinId: sum.coinId,
+            qty: Number(((futMargin * sum.leverage) / Math.max(0.0001, sum.closePrice)).toFixed(4)),
+            price: sum.closePrice,
+            leverage: sum.leverage,
+            pnlUsd: sum.pnlUsd,
+            day: s.day,
+            time: formatShortTime(),
+          };
+          onTradeReceiptRef.current?.({
+            id: `rc_fut_${tickNowMs}_${sum.coinId}`,
+            kind: 'futures',
+            coinId: sum.coinId,
+            side: sum.side,
+            qty: futHistory.qty,
+            entryPrice: futEntryPrice,
+            exitPrice: sum.closePrice,
+            leverage: sum.leverage,
+            feePct: sum.shieldSaved ? null : 0.06,
+            pnlUsd: sum.pnlUsd,
+            roiPct: futMargin >= 0.5 ? Math.max(-100, Math.min(9999, (sum.pnlUsd / futMargin) * 100)) : null,
+            reasonLabel: sum.closeReason,
+            historyEntry: futHistory,
+          });
         }
       }
 

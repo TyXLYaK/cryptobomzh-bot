@@ -24,7 +24,7 @@ import { hasNativeRewardedAdBridge, isRewardedAdsEnabled, type StoreChannel } fr
 import { openExternalUrl } from '../utils/appUpdate';
 import type { PriceAlert } from '../utils/priceAlerts';
 import type { SoundKind } from '../utils/soundFx';
-import { telegram } from '../utils/telegram';
+import { buildTelegramMiniAppLink, telegram } from '../utils/telegram';
 import type { useBillingActions } from '../hooks/useBillingActions';
 import type { useGameActionHandlers } from '../hooks/useGameActionHandlers';
 import type { useSocialSync } from '../hooks/useSocialSync';
@@ -32,6 +32,7 @@ import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 import type { NavMenuKey } from './NavMenus';
 import type { P2PSubtab } from './P2PPanel';
 import type { ShopCategory } from './ShopPanel';
+import type { SharePreviewRequest } from './modals/ShareCardPreviewModal';
 
 // Tab panels — loaded on demand with automatic retry on transient fetch errors
 const HomePanel = lazyRetry(() =>
@@ -154,6 +155,7 @@ export interface AppTabRouterProps {
   triggerCelebration: () => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
+  onOpenSharePreview?: (req: SharePreviewRequest) => void;
 }
 
 export const AppTabRouter: React.FC<AppTabRouterProps> = ({
@@ -214,6 +216,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
   triggerCelebration,
   notify,
   playSfx,
+  onOpenSharePreview,
 }) => {
   return (
     <LazyErrorBoundary
@@ -827,6 +830,16 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             onClearPendingMafiaCode={() => setPendingMafiaCode(null)}
             onClearPendingBattleshipCode={() => setPendingBattleshipCode(null)}
             onClearPendingRaceCode={() => setPendingRaceCode(null)}
+            onQuickJoinCode={(game, code) => {
+              setActiveMinigame(game);
+              if (game === 'mafia') {
+                setPendingMafiaCode(code);
+              } else if (game === 'battleship') {
+                setPendingBattleshipCode(code);
+              } else {
+                setPendingRaceCode(code);
+              }
+            }}
             onSyncRaceEconomy={(eco) => {
               updateAndSave((s) => {
                 const curRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
@@ -891,6 +904,45 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
               social.handleSendChat(text, channel);
             }}
             onShareInvite={async (text, card) => {
+              if (card && onOpenSharePreview) {
+                const { renderInviteShareCardBlob, stripUrlsForCardCaption } = await import(
+                  '../utils/shareCard'
+                );
+                const fallbackUrl = card.startParam
+                  ? buildTelegramMiniAppLink(card.startParam)
+                  : undefined;
+                const getInviteBtnText = (lang: 'ru' | 'en') => {
+                  const en = lang === 'en';
+                  if (card.kind === 'race') return en ? '🏎️ Join Race' : '🏎️ Зайти в гонку';
+                  if (card.kind === 'race_lap') return en ? '🏁 Beat My Lap' : '🏁 Побить мой рекорд';
+                  if (card.kind === 'mafia') return en ? '🎭 Join Mafia' : '🎭 Зайти за стол';
+                  if (card.kind === 'battleship') return en ? '⚓ Join Duel' : '⚓ Вступить в бой';
+                  return en ? '🎁 Claim Bonus & Play' : '🎁 Забрать бонус и играть';
+                };
+                onOpenSharePreview({
+                  kind: card.kind,
+                  initialLang: card.lang,
+                  fileName: card.fileName || `cryptohobo-${card.kind}.png`,
+                  startParam: card.startParam || '',
+                  renderBlob: (lang, mimeType) =>
+                    renderInviteShareCardBlob({ ...card, lang }, mimeType),
+                  buildMeta: (lang) => {
+                    const en = lang === 'en';
+                    const isRoomCodeOnly = /^[A-Z0-9]{4,8}$/.test(text.trim());
+                    return {
+                      title: card.title,
+                      caption: isRoomCodeOnly ? text.trim() : stripUrlsForCardCaption(text),
+                      fallbackText: text,
+                      fallbackUrl,
+                      buttonText:
+                        lang === card.lang && card.buttonText
+                          ? card.buttonText
+                          : getInviteBtnText(lang) || (en ? '🎮 Open CryptoHobo' : '🎮 Открыть CryptoHobo'),
+                    };
+                  },
+                });
+                return;
+              }
               if (card) {
                 const {
                   renderInviteShareCardBlob,
@@ -914,7 +966,10 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 const fileRes = await trySharePngCardFile(blob, fileName, card.title, text);
                 if (fileRes === 'shared' || fileRes === 'aborted') return;
               }
-              const res = await telegram.shareResult(text);
+              const fallbackUrl = card?.startParam
+                ? buildTelegramMiniAppLink(card.startParam)
+                : undefined;
+              const res = await telegram.shareResult(text, fallbackUrl);
               if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
             }}
             notify={notify}
