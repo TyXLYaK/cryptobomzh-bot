@@ -567,12 +567,14 @@ export interface ExtraRoutesContext {
 
 type ServerRegionTag = 'eu' | 'ru';
 
-function resolveServerRegionTag(publicBaseUrl: string): ServerRegionTag {
+export function resolveServerRegionTag(publicBaseUrl: string): ServerRegionTag {
   const explicit = (process.env.SERVER_REGION || process.env.VITE_SERVER_REGION || '').trim().toLowerCase();
   if (explicit === 'ru') return 'ru';
   if (explicit === 'eu') return 'eu';
   const low = (publicBaseUrl || '').toLowerCase();
   if (low.includes('ru.cryptohobo') || low.includes('//ru.')) return 'ru';
+  if (low.includes('eu.cryptohobo') || low.includes('//eu.')) return 'eu';
+  if (low.includes('cryptohobo.ru')) return 'ru';
   return 'eu';
 }
 
@@ -593,7 +595,7 @@ function sanitizePeerBaseUrl(rawUrl: string): string {
   }
 }
 
-function resolvePeerServerBaseUrl(region: ServerRegionTag): string {
+export function resolvePeerServerBaseUrl(region: ServerRegionTag): string {
   if (region === 'eu') {
     const candidates = [
       process.env.EU_SERVER_URL || '',
@@ -1062,7 +1064,8 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ ok: false, error: 'bot_username_unavailable' }, 503);
     }
 
-    const code = `ru_${generateAuthLinkCode()}`;
+    const serverRegionTag = resolveServerRegionTag(publicBaseUrl);
+    const code = `${serverRegionTag}_${generateAuthLinkCode()}`;
     const codeHash = sha256Hex(code);
     const startParam = typeof body.startParam === 'string' ? body.startParam.trim().slice(0, 80) : '';
 

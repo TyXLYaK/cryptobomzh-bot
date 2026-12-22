@@ -3,7 +3,11 @@ import {
   withTransaction,
 } from '../db';
 import { DEV_MODE } from '../auth';
-import { approveTelegramAuthLinkFromWebhook } from '../extraRoutes';
+import {
+  approveTelegramAuthLinkFromWebhook,
+  resolvePeerServerBaseUrl,
+  resolveServerRegionTag,
+} from '../extraRoutes';
 import { secretMatches } from './shared';
 import {
   DONATE_CATALOG,
@@ -188,12 +192,60 @@ export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Res
             const last = typeof fromUser?.last_name === 'string' ? fromUser.last_name : '';
             const uname = typeof fromUser?.username === 'string' ? fromUser.username : '';
             const dName = [first, last].filter(Boolean).join(' ').trim() || uname || 'CryptoBum';
-            const approved = await approveTelegramAuthLinkFromWebhook({
-              rawCode,
-              tgUserId: tgUid,
-              username: uname,
-              displayName: dName,
-            });
+            const codeRegion = rawCode.startsWith('ru_')
+              ? 'ru'
+              : rawCode.startsWith('eu_')
+                ? 'eu'
+                : null;
+            const selfRegion = resolveServerRegionTag(process.env.PUBLIC_API_URL || '');
+            let approved: { ok: boolean; status: string } = { ok: false, status: 'expired' };
+            if (codeRegion && codeRegion !== selfRegion && WEBHOOK_SECRET) {
+              const peerBase = resolvePeerServerBaseUrl(codeRegion);
+              try {
+                const bridgeRes = await fetch(`${peerBase}/api/auth/telegram-link/bridge-approve`, {
+                  method: 'POST',
+                  signal: AbortSignal.timeout(6_000),
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-telegram-bot-api-secret-token': WEBHOOK_SECRET,
+                  },
+                  body: JSON.stringify({
+                    rawCode,
+                    tgUserId: tgUid,
+                    username: uname,
+                    displayName: dName,
+                  }),
+                });
+                const bridgeJson = (await bridgeRes.json().catch(() => null)) as {
+                  ok?: boolean;
+                  status?: string;
+                } | null;
+                if (bridgeRes.ok && bridgeJson?.ok) {
+                  approved = { ok: true, status: bridgeJson.status || 'approved' };
+                } else {
+                  approved = await approveTelegramAuthLinkFromWebhook({
+                    rawCode,
+                    tgUserId: tgUid,
+                    username: uname,
+                    displayName: dName,
+                  });
+                }
+              } catch {
+                approved = await approveTelegramAuthLinkFromWebhook({
+                  rawCode,
+                  tgUserId: tgUid,
+                  username: uname,
+                  displayName: dName,
+                });
+              }
+            } else {
+              approved = await approveTelegramAuthLinkFromWebhook({
+                rawCode,
+                tgUserId: tgUid,
+                username: uname,
+                displayName: dName,
+              });
+            }
             const replyText = approved.ok
               ? '✅ Вход подтверждён! Возвращайся в приложение CryptoHobo — оно уже вошло в аккаунт.'
               : '⏳ Ссылка для входа устарела или уже использована. Запроси новую в приложении.';
