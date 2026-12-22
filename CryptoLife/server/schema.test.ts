@@ -997,13 +997,12 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(serverSrc.includes('where user_id = $1 and nickname_changes = 0')).toBe(true);
   });
 
-  test('Client API, vercel.json proxy, and dual-VPS / APK workflows wire clean EU + RU routing without Edge Functions', async () => {
-    const [apiSrc, apkWorkflowSrc, euWorkflowSrc, ruWorkflowSrc, vercelCfg] = await Promise.all([
+  test('Client API and dual-VPS / APK workflows wire clean EU + RU routing without Edge Functions', async () => {
+    const [apiSrc, apkWorkflowSrc, euWorkflowSrc, ruWorkflowSrc] = await Promise.all([
       readAllApiSources(),
       readWorkflowFile('build-android-apk.yml'),
       readWorkflowFile('deploy-eu-vps.yml'),
       readWorkflowFile('deploy-moscow-vps.yml'),
-      readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
     ]);
     expect(apiSrc.includes('VITE_EU_SERVER_URL')).toBe(true);
     expect(apiSrc.includes('VITE_EU_FALLBACK_URL')).toBe(true);
@@ -1022,8 +1021,6 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     if (ruWorkflowSrc) {
       expect(ruWorkflowSrc.includes('ru.cryptohobo.ru')).toBe(true);
     }
-    expect(vercelCfg.includes('/api/:path*')).toBe(true);
-    expect(vercelCfg.includes('https://eu.cryptohobo.ru')).toBe(true);
   });
 
   test('Email OTP hashing/verification and email-or-nickname login identifier parsing', async () => {

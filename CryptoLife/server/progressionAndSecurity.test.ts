@@ -81,11 +81,10 @@ describe('API rate limiter & security hygiene', () => {
     expect(existsSync(new URL('../public/icon-192.png', import.meta.url))).toBe(true);
     expect(existsSync(new URL('../public/icon-512.png', import.meta.url))).toBe(true);
 
-    const [tsconfigRaw, serverTsconfigRaw, vercelRaw, caddyEu, indexHtml, settingsModalSrc] =
+    const [tsconfigRaw, serverTsconfigRaw, caddyEu, indexHtml, settingsModalSrc] =
       await Promise.all([
         readFile(new URL('../tsconfig.json', import.meta.url), 'utf8'),
         readFile(new URL('../tsconfig.server.json', import.meta.url), 'utf8'),
-        readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
         readFile(new URL('../deploy/Caddyfile-eu.txt', import.meta.url), 'utf8'),
         readFile(new URL('../index.html', import.meta.url), 'utf8'),
         readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
@@ -93,9 +92,8 @@ describe('API rate limiter & security hygiene', () => {
 
     expect(tsconfigRaw.includes('"strict": true')).toBe(true);
     expect(serverTsconfigRaw.includes('"strictNullChecks": true')).toBe(true);
-    expect(vercelRaw.includes('Content-Security-Policy')).toBe(true);
-    expect(vercelRaw.includes('web.telegram.org')).toBe(true);
     expect(caddyEu.includes('Content-Security-Policy')).toBe(true);
+    expect(caddyEu.includes('web.telegram.org')).toBe(true);
     expect(caddyEu.includes('handle /downloads/*')).toBe(true);
     expect(indexHtml.includes('manifest.webmanifest')).toBe(true);
     expect(settingsModalSrc.includes('setSfxVolume')).toBe(true);
@@ -379,17 +377,15 @@ describe('economic progression curve simulation', () => {
 
   test('PWA service worker exists, bypasses APIs/downloads, and main.tsx skips registration inside Telegram/Capacitor', async () => {
     expect(existsSync(new URL('../public/sw.js', import.meta.url))).toBe(true);
-    const [swSrc, mainSrc, vercelSrc] = await Promise.all([
+    const [swSrc, mainSrc] = await Promise.all([
       readFile(new URL('../public/sw.js', import.meta.url), 'utf8'),
       readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
     ]);
     expect(swSrc.includes("url.pathname.startsWith('/api/')")).toBe(true);
     expect(swSrc.includes("url.pathname.startsWith('/downloads/')")).toBe(true);
     expect(swSrc.includes("request.mode === 'navigate'")).toBe(true);
     expect(mainSrc.includes("register('/sw.js'")).toBe(true);
     expect(mainSrc.includes('looksLikeTelegramLaunch()')).toBe(true);
-    expect(vercelSrc.includes('"/sw.js"')).toBe(true);
   });
 
   test('Robokassa URL signing, ResultURL SHA-256 verification, and invId parsing work safely', () => {

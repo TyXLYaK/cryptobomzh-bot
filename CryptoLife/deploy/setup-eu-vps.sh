@@ -67,7 +67,7 @@ DATABASE_URL=postgres://cryptohobo:${DB_PASS}@127.0.0.1:5432/cryptohobo
 SESSION_SECRET=${SESSION_SEC}
 # IMPORTANT: Copy exact MARKET_SECRET from Moscow VPS /opt/cryptohobo/.env so coin prices match!
 MARKET_SECRET=
-ALLOWED_ORIGINS=https://eu.cryptohobo.ru,https://ru.cryptohobo.ru,https://cryptohobo.ru,https://www.cryptohobo.ru,https://cryptobomzh-bot.vercel.app,capacitor://localhost,http://localhost
+ALLOWED_ORIGINS=https://eu.cryptohobo.ru,https://ru.cryptohobo.ru,https://cryptohobo.ru,https://www.cryptohobo.ru,capacitor://localhost,http://localhost
 PUBLIC_API_URL=https://eu.cryptohobo.ru
 MINI_APP_URL=https://cryptohobo.ru
 ADMIN_USER_IDS=

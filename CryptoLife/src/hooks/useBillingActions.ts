@@ -22,7 +22,14 @@ import {
   spendInGameStars,
 } from '../utils/api/billingMarketApi';
 import { isNativeApp, openExternalUrl } from '../utils/appUpdate';
-import { isRewardedAdsEnabled, runRewardedAd, type StoreChannel } from '../utils/ads';
+import {
+  getSafeApkDownloadUrl,
+  getSafeTelegramCommunityUrl,
+  hasNativeRewardedAdBridge,
+  isRewardedAdsEnabled,
+  runRewardedAd,
+  type StoreChannel,
+} from '../utils/ads';
 
 const PENDING_ROBOKASSA_KEY = 'cb_pending_robokassa_v1';
 const PENDING_ROBOKASSA_TTL_MS = 24 * 60 * 60 * 1000;
@@ -406,6 +413,35 @@ export function useBillingActions({
 
   const handleWatchRewardedAd = useCallback(async () => {
     if (!isRewardedAdsEnabled(storeChannel)) return;
+    if (!hasNativeRewardedAdBridge()) {
+      playSfx('nav');
+      const apkUrl = getSafeApkDownloadUrl();
+      if (apkUrl) {
+        void openExternalUrl(apkUrl);
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Video rewards are available in the Android APK — opening download.'
+            : 'Награды за видео доступны в Android APK — открываем загрузку.'
+        );
+        return;
+      }
+      const tgUrl = getSafeTelegramCommunityUrl();
+      if (tgUrl) {
+        void openExternalUrl(tgUrl);
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Video rewards are in the Android APK — grab the link in our Telegram channel.'
+            : 'Награды за видео доступны в Android APK — ссылка есть в нашем Telegram-канале.'
+        );
+        return;
+      }
+      notify(
+        stateRef.current.lang === 'en'
+          ? 'Video rewards are available in the Android APK app.'
+          : 'Награды за видео доступны в Android-приложении (APK).'
+      );
+      return;
+    }
     if (adBusy || adCooldownSec > 0) return;
     playSfx('click');
     if (!sessionReady) {

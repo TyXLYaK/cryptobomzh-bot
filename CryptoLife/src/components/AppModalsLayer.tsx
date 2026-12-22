@@ -22,7 +22,7 @@ import type {
   MinigameId,
   TradeHistoryEntry,
 } from '../types/game';
-import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
+import { hasNativeRewardedAdBridge, isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import {
   flushPendingSync,
   getActiveSaveStorageKey,
@@ -1378,7 +1378,9 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
               const res = actions.handleUseVaultEnergy();
               if (res.ok && res.state.focus > 0) resetEnergyWarning();
             }}
-            canWatchRewardedAd={social.sessionReady && isRewardedAdsEnabled(storeChannel)}
+            canWatchRewardedAd={
+              social.sessionReady && isRewardedAdsEnabled(storeChannel) && hasNativeRewardedAdBridge()
+            }
             adsRemaining={Math.max(0, billing.dailyAdsLimit - billing.dailyAdsUsed)}
             adCooldownSec={billing.adCooldownSec}
             adBusy={billing.adBusy}

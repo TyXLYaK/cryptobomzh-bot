@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, PlayCircle, RefreshCw, Sparkles, Star, X } from 'lucide-react';
+import { Download, FileText, PlayCircle, RefreshCw, Smartphone, Sparkles, Star, X } from 'lucide-react';
 import { EnergyIcon } from '../HudIcons';
 import { DONATE_CATALOG, type DonateSkuDef } from '../../core/donate';
 import { AD_REWARD_CONFIG, getSkuRubPrice, getSkuTgStarsPrice } from '../../core/promosAndAds';
 import type { PendingRubPayment } from '../../hooks/useBillingActions';
 import type { Lang } from '../../types/game';
-import { isRewardedAdsEnabled, type StoreChannel } from '../../utils/ads';
+import {
+  getSafeApkDownloadUrl,
+  hasNativeRewardedAdBridge,
+  isRewardedAdsEnabled,
+  type StoreChannel,
+} from '../../utils/ads';
 import { openExternalUrl } from '../../utils/appUpdate';
 import { telegram } from '../../utils/telegram';
 import { SwipeSheet } from '../SwipeSheet';
@@ -69,6 +74,8 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
 
   const adsRemaining = Math.max(0, dailyAdsLimit - dailyAdsUsed);
   const adButtonDisabled = adBusy || adsRemaining <= 0 || adCooldownSec > 0;
+  const hasNativeAd = hasNativeRewardedAdBridge();
+  const hasApkUrl = Boolean(getSafeApkDownloadUrl());
   const canDirectCheckout = isTelegram || rubPaymentsEnabled;
 
   return (
@@ -272,38 +279,70 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
           <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-white truncate">
-                {isEn ? 'Free Stars for video' : 'Бесплатные ⭐ за видео'}
+                {hasNativeAd
+                  ? isEn
+                    ? 'Free Stars for video'
+                    : 'Бесплатные ⭐ за видео'
+                  : isEn
+                    ? 'Free Stars in Android APK'
+                    : 'Бесплатные ⭐ за видео — в APK'}
               </div>
               <div className="text-[10px] font-mono-num text-slate-400 inline-flex items-center gap-1 flex-wrap">
                 <span>+{AD_REWARD_CONFIG.rewardStars} ⭐ | +{AD_REWARD_CONFIG.rewardFocus}</span>
                 <EnergyIcon className="w-3 h-3 shrink-0" />
-                <span>({dailyAdsUsed}/{dailyAdsLimit})</span>
+                {hasNativeAd ? (
+                  <span>({dailyAdsUsed}/{dailyAdsLimit})</span>
+                ) : (
+                  <span className="font-sans">
+                    {isEn ? '· available in app' : '· в Android-приложении'}
+                  </span>
+                )}
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={adButtonDisabled}
-              onClick={onWatchRewardedAd}
-              className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
-            >
-              <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>
-                {adCountdownSec > 0
-                  ? `${adCountdownSec}s...`
-                  : adBusy
-                    ? isEn
-                      ? 'Loading...'
-                      : 'Загрузка...'
-                    : adsRemaining <= 0
-                      ? `${dailyAdsLimit}/${dailyAdsLimit}`
-                      : adCooldownSec > 0
-                        ? `${adCooldownSec}s`
-                        : isEn
-                          ? 'Watch Ad'
-                          : 'Смотреть'}
-              </span>
-            </button>
+            {hasNativeAd ? (
+              <button
+                type="button"
+                disabled={adButtonDisabled}
+                onClick={onWatchRewardedAd}
+                className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+              >
+                <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  {adCountdownSec > 0
+                    ? `${adCountdownSec}s...`
+                    : adBusy
+                      ? isEn
+                        ? 'Loading...'
+                        : 'Загрузка...'
+                      : adsRemaining <= 0
+                        ? `${dailyAdsLimit}/${dailyAdsLimit}`
+                        : adCooldownSec > 0
+                          ? `${adCooldownSec}s`
+                          : isEn
+                            ? 'Watch Ad'
+                            : 'Смотреть'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onWatchRewardedAd}
+                className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition whitespace-nowrap"
+              >
+                {hasApkUrl ? (
+                  <>
+                    <Download className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{isEn ? 'Get APK' : 'Скачать APK'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{isEn ? 'In APK' : 'В APK'}</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
         <div className="pt-0.5 flex items-center justify-center">

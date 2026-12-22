@@ -83,11 +83,44 @@ export function getSafeTelegramCommunityUrl(): string {
   return '';
 }
 
+const SAFE_HTTPS_URL_RE = /^https:\/\/[^\s<>"]+$/i;
+
+/**
+ * True only when a real rewarded ad SDK bridge is attached
+ * (Android Yandex Mobile Ads bridge or a future web SDK bridge).
+ */
+export function hasNativeRewardedAdBridge(): boolean {
+  try {
+    if (
+      window.CryptoBomzhAndroidAds &&
+      typeof window.CryptoBomzhAndroidAds.requestRewardedAd === 'function'
+    ) {
+      return true;
+    }
+    if (window.CryptoBomzhAds && typeof window.CryptoBomzhAds.showRewardedAd === 'function') {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns a validated direct Android APK download URL if configured in env.
+ * Ignores placeholder templates such as "<owner>/<repo>".
+ */
+export function getSafeApkDownloadUrl(): string {
+  const raw = String(import.meta.env?.VITE_APK_DOWNLOAD_URL || '').trim();
+  if (!raw || raw.includes('<') || raw.includes('>')) return '';
+  return SAFE_HTTPS_URL_RE.test(raw) ? raw : '';
+}
+
 export interface RewardedAdRunResult {
   ok: boolean;
-  provider: 'native' | 'sponsor_card';
+  provider: 'native' | 'apk_promo';
   proof?: AdSsvProof;
-  error?: 'cancelled' | 'no_fill' | 'unavailable';
+  error?: 'cancelled' | 'no_fill' | 'unavailable' | 'app_only';
 }
 
 function parseAdSsvProof(raw: unknown): AdSsvProof | undefined {
@@ -159,9 +192,9 @@ function runAndroidYandexRewardedAd(): Promise<{
  * - Telegram Mini App -> disabled (returns unavailable)
  * - Android native Yandex Mobile Ads bridge (CryptoBomzhAndroidAds) -> real Yandex RewardedAd
  * - Web / custom bridge (CryptoBomzhAds) -> web ad SDK when attached (supports optional SSV proof)
- * - Web fallback -> 5s interactive sponsor countdown until a browser ad SDK is attached (capped 5/day on server)
+ * - Plain Web without an ad SDK -> returns app_only so UI invites players to the Android APK
  */
-export async function runRewardedAd(options?: {
+export async function runRewardedAd(_options?: {
   onCountdownTick?: (secondsLeft: number) => void;
 }): Promise<RewardedAdRunResult> {
   if (!isRewardedAdsEnabled()) {
@@ -194,11 +227,5 @@ export async function runRewardedAd(options?: {
     }
   }
 
-  // Clean 5-second sponsor countdown fallback on Web before a browser ad SDK (e.g. RSYa / H5) is attached
-  for (let sec = 5; sec >= 1; sec -= 1) {
-    options?.onCountdownTick?.(sec);
-    await new Promise((resolve) => window.setTimeout(resolve, 1000));
-  }
-  options?.onCountdownTick?.(0);
-  return { ok: true, provider: 'sponsor_card' };
+  return { ok: false, provider: 'apk_promo', error: 'app_only' };
 }

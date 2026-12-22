@@ -20,7 +20,7 @@ import type {
 import { hasClan } from '../utils/gameEngine';
 import { hasSession } from '../utils/api/transport';
 import type { MinigamesSummaryResponse } from '../utils/api/minigamesSummaryApi';
-import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
+import { hasNativeRewardedAdBridge, isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import { openExternalUrl } from '../utils/appUpdate';
 import type { PriceAlert } from '../utils/priceAlerts';
 import type { SoundKind } from '../utils/soundFx';
@@ -280,7 +280,9 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
               }
             }}
-            showRewardedAdCta={social.sessionReady && isRewardedAdsEnabled(storeChannel)}
+            showRewardedAdCta={
+              social.sessionReady && isRewardedAdsEnabled(storeChannel) && hasNativeRewardedAdBridge()
+            }
             adsRemaining={Math.max(0, billing.dailyAdsLimit - billing.dailyAdsUsed)}
             adCooldownSec={billing.adCooldownSec}
             adBusy={billing.adBusy}
