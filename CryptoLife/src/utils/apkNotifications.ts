@@ -6,6 +6,7 @@ import {
   unregisterPushDeviceToken,
 } from './api/socialApi';
 import { isNativeApp } from './appUpdate';
+import { reportClientError } from './errorReporter';
 
 const CHANNEL_GAMEPLAY = 'gameplay_alerts';
 const CHANNEL_REMINDERS = 'game_reminders';
@@ -204,7 +205,11 @@ async function setupNativeFcmPush(): Promise<void> {
           // ignore
         }
         if (hasSession()) {
-          void registerPushDeviceToken(value, 'android');
+          void registerPushDeviceToken(value, 'android').then((ok) => {
+            if (!ok) {
+              reportClientError('FCM device-token POST failed', { source: 'fcm_token_sync' });
+            }
+          });
         }
       });
 
@@ -236,11 +241,15 @@ async function setupNativeFcmPush(): Promise<void> {
         void pollServerNotificationsNow();
       });
 
-      await PushNotifications.addListener('registrationError', () => {
-        // Ignore transient FCM registration failures; inbox polling remains active as fallback
+      await PushNotifications.addListener('registrationError', (err) => {
+        const msg =
+          typeof err?.error === 'string' && err.error.trim()
+            ? err.error.trim()
+            : 'unknown_registration_error';
+        reportClientError(`FCM registrationError: ${msg}`, { source: 'fcm_registration' });
       });
-    } catch {
-      // Push plugin unavailable (e.g. build without Firebase google-services.json); local inbox still works
+    } catch (err) {
+      reportClientError(err, { source: 'fcm_listeners' });
     }
   }
 
@@ -248,13 +257,15 @@ async function setupNativeFcmPush(): Promise<void> {
     const perm = await PushNotifications.checkPermissions();
     const granted =
       perm.receive === 'granted' ||
-      (perm.receive === 'prompt' &&
+      (perm.receive !== 'denied' &&
         (await PushNotifications.requestPermissions()).receive === 'granted');
     if (granted) {
       await PushNotifications.register();
+    } else {
+      reportClientError(`FCM permission status: ${perm.receive}`, { source: 'fcm_permission' });
     }
-  } catch {
-    // Graceful fallback when google-services.json is not bundled
+  } catch (err) {
+    reportClientError(err, { source: 'fcm_register' });
   }
 
   // Re-sync cached token if already obtained earlier in this session

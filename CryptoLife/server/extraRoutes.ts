@@ -319,15 +319,23 @@ async function getFcmAccessToken(sa: FcmServiceAccount): Promise<string | null> 
         assertion: jwt,
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      console.warn(`[fcm] oauth failed status=${res.status} body=${errTxt.slice(0, 160)}`);
+      return null;
+    }
     const data = (await res.json()) as { access_token?: string; expires_in?: number };
-    if (!data.access_token) return null;
+    if (!data.access_token) {
+      console.warn('[fcm] oauth response missing access_token');
+      return null;
+    }
     cachedFcmToken = {
       token: data.access_token,
       expiresAt: now + Math.max(300, Number(data.expires_in) || 3500) * 1000,
     };
     return data.access_token;
-  } catch {
+  } catch (err) {
+    console.warn(`[fcm] oauth exception: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
 }
@@ -359,15 +367,24 @@ async function sendFcmPushToPlayer(
   category: string
 ): Promise<boolean> {
   const sa = getFcmServiceAccount();
-  if (!sa) return false;
+  if (!sa) {
+    console.warn('[fcm] skipped: FCM service account is not configured');
+    return false;
+  }
   try {
     const tokensRes = await db.query<{ token: string }>(
       `select token from player_device_tokens where user_id = $1 order by updated_at desc limit 5`,
       [targetUserId]
     );
-    if (tokensRes.rows.length === 0) return false;
+    if (tokensRes.rows.length === 0) {
+      console.warn(`[fcm] skipped: no registered device token for user=${targetUserId}`);
+      return false;
+    }
     const accessToken = await getFcmAccessToken(sa);
-    if (!accessToken) return false;
+    if (!accessToken) {
+      console.warn(`[fcm] skipped: could not obtain OAuth access token for user=${targetUserId}`);
+      return false;
+    }
     const safeTitle = title.slice(0, 80);
     const safeBody = body.slice(0, 240);
     let deliveredAny = false;
@@ -449,7 +466,8 @@ async function sendFcmPushToPlayer(
       }
     }
     return deliveredAny;
-  } catch {
+  } catch (err) {
+    console.warn(`[fcm] send exception: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
@@ -742,6 +760,30 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       await db.query(`delete from player_device_tokens where user_id = $1`, [uid]);
     }
     return sendJson({ ok: true });
+  }
+
+  if (path === '/api/admin/fcm-status' && req.method === 'GET') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+    const targetParam = Number(url.searchParams.get('userId') || uid);
+    const targetUid = Number.isSafeInteger(targetParam) && targetParam > 0 ? targetParam : uid;
+    const sa = getFcmServiceAccount();
+    const tokRes = await db.query<{ cnt: string; last_updated: string | null }>(
+      `select count(*)::text as cnt, max(updated_at)::text as last_updated
+       from player_device_tokens where user_id = $1`,
+      [targetUid]
+    );
+    const oauthOk = sa ? Boolean(await getFcmAccessToken(sa)) : false;
+    return sendJson({
+      ok: true,
+      fcmConfigured: Boolean(sa),
+      projectId: sa ? sa.project_id : null,
+      oauthOk,
+      targetUserId: targetUid,
+      deviceTokenCount: Number(tokRes.rows[0]?.cnt || 0),
+      lastTokenUpdatedAt: tokRes.rows[0]?.last_updated || null,
+    });
   }
 
   // --- In-app Account & Cloud Data Deletion (Google Play compliant) -------
