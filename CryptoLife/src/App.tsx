@@ -1730,10 +1730,6 @@ export default function App() {
         if (unlocks.listing) {
           updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'listing' }));
         }
-      } else if (ctx === 'market:copy') {
-        if (unlocks.copy) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'copy' }));
-        }
       } else if (ctx === 'market:p2p') {
         if (unlocks.p2p) {
           updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'p2p' }));

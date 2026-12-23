@@ -155,7 +155,7 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
                 {career.current.icon} {state.lang === 'en' ? career.current.enTitle : career.current.ruTitle}
               </span>
               <span className="text-[11px] text-slate-400 font-mono-num shrink-0">
-                {career.next ? `→ ${formatUsd(career.next.minNetWorth, 0)}` : 'MAX'}
+                {career.next ? `→ ${formatUsd(career.next.minNetWorth, 0)}` : state.lang === 'en' ? 'MAX' : 'МАКС'}
               </span>
             </div>
             <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
@@ -240,14 +240,19 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
               </span>
             </div>
 
-            {(sb.tradeEdge > 0 || sb.p2pEdge > 0 || sb.maxFocusBonus > 0 || sb.maxStressBonus > 0) && (
+            {(sb.tradeEdge > 0 || sb.slipCut > 0 || sb.p2pEdge > 0 || sb.maxFocusBonus > 0 || sb.maxStressBonus > 0) && (
               <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
                 <span className="text-slate-400 font-semibold">
                   {state.lang === 'en' ? 'Buffs:' : 'Бонусы:'}
                 </span>
                 {sb.tradeEdge > 0 && (
                   <span className="text-indigo-300 whitespace-nowrap">
-                    -{(sb.tradeEdge * 100).toFixed(1)}% {state.lang === 'en' ? 'slip' : 'спред'}
+                    -{Math.round(sb.tradeEdge * 5000) / 10}% {state.lang === 'en' ? 'fee' : 'ком.'}
+                  </span>
+                )}
+                {sb.slipCut > 0 && (
+                  <span className="text-sky-300 whitespace-nowrap">
+                    -{Math.round(sb.slipCut * 100)}% {state.lang === 'en' ? 'slip' : 'спред'}
                   </span>
                 )}
                 {sb.p2pEdge > 0 && (
@@ -259,14 +264,14 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
                   <span className="inline-flex items-center gap-0.5 text-emerald-300 whitespace-nowrap">
                     <span>+{sb.maxFocusBonus}</span>
                     <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>/max</span>
+                    <span>/{state.lang === 'en' ? 'max' : 'макс'}</span>
                   </span>
                 )}
                 {sb.maxStressBonus > 0 && (
                   <span className="inline-flex items-center gap-0.5 text-sky-300 whitespace-nowrap">
                     <span>+{sb.maxStressBonus}</span>
                     <MentalIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>/max</span>
+                    <span>/{state.lang === 'en' ? 'max' : 'макс'}</span>
                   </span>
                 )}
               </div>

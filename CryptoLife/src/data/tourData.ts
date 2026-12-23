@@ -192,7 +192,6 @@ export type TourContextId =
   | 'market:futures'
   | 'market:options'
   | 'market:listing'
-  | 'market:copy'
   | 'market:p2p'
   | 'market:whales'
   | 'city:shop'
@@ -454,8 +453,8 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         'Tap Place Limit Order to test placing an auto-order in sandbox mode.',
       ruWhat: 'Кнопка «Поставить лимитку»',
       enWhat: 'Place Limit button',
-      ruWhy: 'Первая реальная лимитка откроет Быстрые опционы.',
-      enWhy: 'Your first live limit order unlocks Turbo Options.',
+      ruWhy: 'Первая реальная лимитка откроет Рейтинг, Сезон и Медали.',
+      enWhy: 'Your first live limit order unlocks Top, Season & Medals.',
       tour: 'market-confirm',
       requiresAction: true,
     },
@@ -549,8 +548,8 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         'Pick 30s or 60s and tap ▲ HIGHER or ▼ LOWER — payout is fixed upfront (slightly tighter on Whale Wave 🐋 coins due to 1.8x volatility).',
       ruWhat: 'Кнопки ▲ ВЫШЕ или ▼ НИЖЕ',
       enWhat: '▲ HIGHER or ▼ LOWER buttons',
-      ruWhy: '1 завершённый опцион откроет живой P2P-обменник.',
-      enWhy: '1 completed option unlocks the live P2P Exchange.',
+      ruWhy: '1 завершённый опцион откроет Листинг новых токенов.',
+      enWhy: '1 completed option unlocks Token Launchpad.',
       tour: 'market-options-cta',
       fallbackTour: 'market-options-dur',
       requiresAction: true,
@@ -592,46 +591,6 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       requiresAction: false,
     },
   ],
-  'market:copy': [
-    {
-      ruTitle: '1. Выбор лидера из Топа',
-      enTitle: '1. Pick a Top Trader',
-      ruBody:
-        'Выбери реального игрока из рейтинга — копи-бот автоматически повторит серию до 6 сделок.',
-      enBody:
-        'Pick a real leaderboard player — the bot mirrors up to 6 trades automatically.',
-      ruWhat: 'Карточка трейдера из списка',
-      enWhat: 'Leaderboard trader card',
-      ruWhy: 'Смотри на винрейт (WR) и стиль риска перед стартом.',
-      enWhy: 'Check win rate (WR) and risk style before allocating.',
-      ruTerms: [
-        { sym: 'WR', label: '% прибыльных сделок лидера' },
-        { sym: 'SL', label: 'авто-стоп при просадке' },
-      ],
-      enTerms: [
-        { sym: 'WR', label: 'trader win rate percentage' },
-        { sym: 'SL', label: 'auto-stop drawdown cap' },
-      ],
-      tour: 'copy-leaders',
-      fallbackTour: 'copy-empty',
-      requiresAction: true,
-    },
-    {
-      ruTitle: '2. Защита Стоп-Лосс',
-      enTitle: '2. Stop-Loss Cap',
-      ruBody:
-        'Задай порог убытка (-15%..-50%) — серия сама остановится при просадке. Доля лидеру берётся только с прибыли.',
-      enBody:
-        'Set a Stop-Loss cap (-15%..-50%) to halt drawdowns automatically. Profit share applies only on gains.',
-      ruWhat: 'Кнопки -15% / -25% / -50%',
-      enWhat: 'Stop-Loss cap buttons',
-      ruWhy: '1 завершённая серия откроет Кланы.',
-      enWhy: '1 completed run unlocks Clans.',
-      tour: 'copy-controls',
-      fallbackTour: 'copy-empty',
-      requiresAction: true,
-    },
-  ],
   'market:p2p': [
     {
       ruTitle: '1. Вкладки P2P-обменника',
@@ -664,8 +623,8 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         'Funds lock automatically in escrow. Positive ratings raise your seasonal trust and trade limits.',
       ruWhat: 'Лента активных заявок игроков',
       enWhat: 'Live player offers feed',
-      ruWhy: '1 P2P-сделка откроет Рейтинг, Сезон и Медали.',
-      enWhy: '1 P2P deal unlocks Rankings, Season & Medals.',
+      ruWhy: '1 P2P-сделка откроет Быстрые опционы (30с / 60с).',
+      enWhy: '1 P2P deal unlocks Turbo Options (30s / 60s).',
       tour: 'p2p-deals',
       fallbackTour: 'p2p-tabs',
       requiresAction: false,

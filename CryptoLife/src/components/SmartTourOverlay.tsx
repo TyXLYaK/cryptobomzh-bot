@@ -22,7 +22,6 @@ const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en:
   'market:futures': { icon: '⚡', ru: 'Фьючерсы и плечи', en: 'Futures & Leverage' },
   'market:options': { icon: '⏱️', ru: 'Быстрые опционы', en: 'Turbo Options' },
   'market:listing': { icon: '🚀', ru: 'Листинг токенов', en: 'Token Launchpad' },
-  'market:copy': { icon: '👥', ru: 'Копитрейдинг', en: 'Copy Trading' },
   'market:p2p': { icon: '🤝', ru: 'P2P-обменник', en: 'P2P Exchange' },
   'market:whales': { icon: '🐋', ru: 'Биржа | Волна китов', en: 'Exchange | Whale Waves' },
   'city:shop': { icon: '🛒', ru: 'Город | Магазин', en: 'City | Shop' },
@@ -295,7 +294,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
 
     const found = findTourElement(stepTour || undefined, stepFallback || undefined);
     const targetEl = found?.el ?? null;
-    const isEffectiveActionStep = stepRequiresAction && found?.matchedAttr !== 'copy-empty';
+    const isEffectiveActionStep = stepRequiresAction;
     const clickableInside = isEffectiveActionStep && hasEnabledClickableChild(targetEl);
     setCanInteractWithHole((prev) => (prev === clickableInside ? prev : clickableInside));
 
@@ -658,7 +657,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
 
     const onDocumentClick = (e: MouseEvent) => {
       const found = findTourElement(stepTour || undefined, stepFallback || undefined);
-      if (!found || found.matchedAttr === 'copy-empty' || !(e.target instanceof Element)) return;
+      if (!found || !(e.target instanceof Element)) return;
       const targetEl = found.el;
       if (!targetEl.contains(e.target)) return;
 

@@ -435,7 +435,7 @@ const ListingPanelInner: React.FC<ListingPanelProps> = ({
                         : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
                     }`}
                   >
-                    MAX
+                    {isEn ? 'MAX' : 'МАКС'}
                   </button>
                 </div>
               </div>

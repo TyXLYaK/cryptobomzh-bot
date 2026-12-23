@@ -24,7 +24,6 @@ import type {
 import { getListingRoundState } from '../core/listing';
 import { buildLimitFillNote, formatOrderPrice, matchSpotLimitOrders } from '../core/limitOrders';
 import { settleFuturesPositionAtPrice } from '../core/futuresSettlement';
-import { computeCopySessionState } from '../core/copytrade';
 import { evaluateAchievements } from '../core/achievements';
 import {
   BANKRUPTCY_DEBT_LIMIT,
@@ -402,7 +401,8 @@ export function useSimulationLoop({
             const realizedPnl = Number((proceeds - held * costBasis).toFixed(2));
             nextHoldings[cid] = 0;
             const hasSellLimit = s.spotLimitOrders.some((o) => o.side === 'sell' && o.coinId === cid);
-            if (!hasSellLimit) delete nextAvg[cid];
+            const hasSellP2p = s.userP2pOrders.some((o) => o.side === 'sell' && o.coinId === cid);
+            if (!hasSellLimit && !hasSellP2p) delete nextAvg[cid];
             delete nextProtections[cid];
             protChanged = true;
             protSoldCount += 1;
@@ -410,7 +410,7 @@ export function useSimulationLoop({
             if (proceeds >= 10) protCountedTrades += 1;
             const tInfo = getTournamentBonusMult(s, 'spot', cid, tickNowMs);
             protExchangePnl += realizedPnl;
-            protTourneyPnl += realizedPnl * tInfo.mult;
+            protTourneyPnl += realizedPnl > 0 ? realizedPnl * tInfo.mult : realizedPnl;
             const ev = getActiveDailyEvent(undefined, tickNowMs);
             const weekend = getWeekendSprintInfo(tickNowMs);
             const ptsMult = (ev.seasonPtsMult ?? 1) * weekend.seasonPtsMult;
@@ -424,7 +424,7 @@ export function useSimulationLoop({
               price: Number(fillPrice.toFixed(coin.price < 0.01 ? 6 : 4)),
               pnlUsd: realizedPnl,
               day: s.day,
-              time: formatShortTime(),
+              time: formatShortTime(new Date(tickNowMs)),
             });
             lastProtWin = realizedPnl >= 0;
             const pnlSign = realizedPnl >= 0 ? '+' : '-';
@@ -1074,11 +1074,21 @@ export function useSimulationLoop({
       // Active Side Job completion check
       if (s.activeSideJob && tickNowMs >= s.activeSideJob.endsAtMs) {
         const doneJob = s.activeSideJob;
+        const nextChallengeAfterJob =
+          s.tradingChallenge && !s.tradingChallenge.claimed && doneJob.payout > 0
+            ? {
+                ...s.tradingChallenge,
+                excludedCashDelta: Number(
+                  ((Number(s.tradingChallenge.excludedCashDelta) || 0) + doneJob.payout).toFixed(2)
+                ),
+              }
+            : s.tradingChallenge;
         s = {
           ...s,
           balance: Number((s.balance + doneJob.payout).toFixed(2)),
           stress: Math.max(0, Math.round(s.stress - doneJob.stressGain)),
           activeSideJob: null,
+          tradingChallenge: nextChallengeAfterJob,
           dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
           weeklyStats: {
             tradesWeek: s.weeklyStats?.tradesWeek ?? 0,
@@ -1175,7 +1185,7 @@ export function useSimulationLoop({
       // Auto-match user P2P orders when timer elapsed AND price is near market
       if (s.userP2pOrders.length > 0) {
         const now = Date.now();
-        const remainingOrders = [];
+        const remainingOrders: typeof s.userP2pOrders = [];
         let balanceDelta = 0;
         const holdingDeltas: Partial<Record<CoinId, number>> = {};
         const nextAvg = { ...s.avgEntryPrices };
@@ -1214,6 +1224,12 @@ export function useSimulationLoop({
           const nextHoldings = { ...s.holdings };
           (Object.keys(holdingDeltas) as CoinId[]).forEach((cid) => {
             nextHoldings[cid] = Number((nextHoldings[cid] + (holdingDeltas[cid] || 0)).toFixed(6));
+          });
+          (Object.keys(nextAvg) as CoinId[]).forEach((cid) => {
+            const held = Number(nextHoldings[cid] || 0);
+            const hasSellLimit = s.spotLimitOrders.some((o) => o.side === 'sell' && o.coinId === cid);
+            const hasSellP2p = remainingOrders.some((o) => o.side === 'sell' && o.coinId === cid);
+            if (held <= 0 && !hasSellLimit && !hasSellP2p) delete nextAvg[cid];
           });
           s = {
             ...s,
@@ -1259,28 +1275,6 @@ export function useSimulationLoop({
             shouldPersistNow = true;
             if (settled.sfx) playSfx(settled.sfx);
             if (settled.msg) notify(s.lang === 'en' ? settled.msg.en : settled.msg.ru);
-          }
-        }
-      }
-
-      // Auto-settle finished Copy Trading session (6 trades done or SL triggered)
-      if (s.activeCopy && computeCopySessionState(s.activeCopy, tickNowMs).isFinished) {
-        const settledCopy = applyCommand(
-          s,
-          { type: 'settleFinishedCopyTrade', nowMs: tickNowMs },
-          { coins: nextCoins }
-        );
-        if (settledCopy.ok) {
-          s = settledCopy.state;
-          shouldPersistNow = true;
-          if (settledCopy.sfx) playSfx(settledCopy.sfx);
-          if (settledCopy.msg) notify(s.lang === 'en' ? settledCopy.msg.en : settledCopy.msg.ru);
-          const copyPnl = settledCopy.state.copyHistory[0]?.pnlUsd ?? 0;
-          if (copyPnl > 0) {
-            telegram.haptic('success');
-            spawnFloater(`+${formatUsd(copyPnl)}`, 'emerald');
-          } else if (copyPnl < 0) {
-            telegram.haptic('error');
           }
         }
       }
@@ -1409,7 +1403,6 @@ export function useSimulationLoop({
         s.sleepSecLeft !== prevS.sleepSecLeft ||
         s.activeSideJob !== prevS.activeSideJob ||
         s.activeListing !== prevS.activeListing ||
-        s.activeCopy !== prevS.activeCopy ||
         s.userP2pOrders !== prevS.userP2pOrders ||
         s.dailyQuestDate !== prevS.dailyQuestDate ||
         s.weeklyQuestKey !== prevS.weeklyQuestKey ||

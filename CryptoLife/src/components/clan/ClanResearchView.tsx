@@ -295,7 +295,7 @@ export const ClanResearchView: React.FC<ClanResearchViewProps> = ({
                   </span>
                 ) : researchLimitReached ? (
                   <span className="text-[11px] font-mono-num font-bold text-amber-300 shrink-0 whitespace-nowrap">
-                    15/15 MAX
+                    {isEn ? '15/15 MAX' : '15/15 МАКС'}
                   </span>
                 ) : !canManageResearch ? (
                   <span

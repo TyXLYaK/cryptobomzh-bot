@@ -434,6 +434,10 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
         )
       : 0;
   const totalMarketSlip = m.spotSlipRate + spotImpactSlip;
+  const heldSellSlipRate =
+    heldQty > 0 && activeCoin.price > 0
+      ? m.spotSlipRate + getSpotOrderImpactSlip(state, heldQty * activeCoin.price)
+      : m.spotSlipRate;
   const effectiveNowMs = Math.max(nowMs, spotClockMs);
   const spotCooldownLeftMs =
     effectiveSpotMode === 'market' && !tourSandboxActive && lastSpotAtMs > 0
@@ -720,6 +724,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
       heldQty,
       avgEntry,
       spotFeeRate,
+      spotSlipRate: heldSellSlipRate,
       inspectNormX,
       hasCachedServerCandles: Boolean(cachedTfEntry),
       prevScale: chartScaleRef.current,
@@ -741,6 +746,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
     heldQty,
     avgEntry,
     spotFeeRate,
+    heldSellSlipRate,
     inspectNormX,
     cachedTfEntry,
     priceAlerts,
@@ -1732,6 +1738,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
             spotBuyFocusCost={spotBuyFocusCost}
             spotSellFocusCost={spotSellFocusCost}
             totalMarketSlip={totalMarketSlip}
+            heldSellSlipRate={heldSellSlipRate}
             fatigueSlipRate={m.spotSlipRate}
             spotCooldownLeftSec={spotCooldownLeftSec}
             spotBuyEstUsd={spotBuyEstUsd}

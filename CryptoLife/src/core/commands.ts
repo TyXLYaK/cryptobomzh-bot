@@ -29,12 +29,56 @@ export type {
  * from the seeded counter RNG stored in the state, so the same function can run
  * in a Supabase Edge Function and reproduce the client's outcome exactly.
  */
+const TRADING_CASH_COMMANDS = new Set<GameCommand['type']>([
+  'spotTrade',
+  'openFutures',
+  'closeFutures',
+  'createLimitOrder',
+  'cancelLimitOrder',
+  'buyEscrowP2P',
+  'buyRiskyP2P',
+  'createUserP2pOrder',
+  'cancelUserP2pOrder',
+  'enterListing',
+  'sellListing',
+  'settleExpiredListing',
+  'openOption',
+  'settleOption',
+  'borrow',
+  'repay',
+  'startTradingChallenge',
+  'claimTradingChallenge',
+]);
+
+function applyNonTradeWindfallExclusion(
+  prevState: GameState,
+  nextState: GameState,
+  cmdType: GameCommand['type']
+): GameState {
+  const ch = nextState.tradingChallenge;
+  if (!ch || ch.claimed || TRADING_CASH_COMMANDS.has(cmdType)) return nextState;
+  const cashGain = Number((nextState.balance - prevState.balance).toFixed(2));
+  if (cashGain <= 0) return nextState;
+  return {
+    ...nextState,
+    tradingChallenge: {
+      ...ch,
+      excludedCashDelta: Number(((Number(ch.excludedCashDelta) || 0) + cashGain).toFixed(2)),
+    },
+  };
+}
+
 export function applyCommand(state: GameState, cmd: GameCommand, ctx: CommandContext): CommandResult {
-  if (ctx.rng) return runCommand(state, cmd, ctx, ctx.rng);
+  if (ctx.rng) {
+    const res = runCommand(state, cmd, ctx, ctx.rng);
+    if (!res.ok) return res;
+    return { ...res, state: applyNonTradeWindfallExclusion(state, res.state, cmd.type) };
+  }
   const rng = createCounterRng(state.rngSeed, state.rngCounter);
   const res = runCommand(state, cmd, ctx, rng);
   if (!res.ok) return res;
-  return { ...res, rngFrom: state.rngCounter, state: { ...res.state, rngCounter: rng.cursor() } };
+  const nextState = applyNonTradeWindfallExclusion(state, res.state, cmd.type);
+  return { ...res, rngFrom: state.rngCounter, state: { ...nextState, rngCounter: rng.cursor() } };
 }
 
 function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng: Rng): CommandResult {
@@ -48,7 +92,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     cmd.type === 'applyVerifiedStarPurchase' ||
     cmd.type === 'settleExpiredListing' ||
     cmd.type === 'settleOption' ||
-    cmd.type === 'settleFinishedCopyTrade' ||
     cmd.type === 'recordMinigameResult';
   if (state.activeSideJob && !allowedWhileBusy) {
     return fail(state, 'busy', {

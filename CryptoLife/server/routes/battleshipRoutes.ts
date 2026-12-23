@@ -192,6 +192,13 @@ export async function handleBattleshipRoutes(ctx: ServerRouteContext): Promise<R
       if (upd.rows[0]) {
         if (shotRes.allSunk) {
           await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все корабли соперника потоплены.`);
+          await db.query(
+            `update players
+             set battleship_games = battleship_games + 1,
+                 battleship_wins = battleship_wins + case when user_id = $1 then 1 else 0 end
+             where user_id in ($1, $2)`,
+            [turnUid, oppUid]
+          );
           if (shouldSettleAuto) {
             await withTransaction((tx) => applyRaceCashMutation(turnUid, autoPot, false, tx));
             await addBsSystemMsg(Number(room.id), `💰 Банк $${autoPot} зачислен победителю!`);
@@ -528,52 +535,60 @@ export async function handleBattleshipRoutes(ctx: ServerRouteContext): Promise<R
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
     const body = await readJson(req, 6_000);
     const code = sanitizeBattleshipRoomCode(body?.code);
-    const rRes = await db.query<DbBsRoom>(
-      `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
-      [code, uid]
-    );
-    const room = rRes.rows[0];
-    if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
-    if (room.status !== 'placing') return sendJson({ ok: false, error: 'wrong_phase' }, 400);
-
     const validated = validateFleet(body?.ships);
     if (!validated.ok) return sendJson({ ok: false, error: validated.error }, 400);
 
-    const isHost = Number(room.host_user_id) === uid;
-    const gs = normalizeBattleshipState(room.game_state);
-    if (isHost) gs.hostShips = validated.ships;
-    else gs.guestShips = validated.ships;
-
-    const hostReady = isHost ? true : Boolean(room.host_ready);
-    const guestReady = !isHost ? true : Boolean(room.guest_ready);
-
-    if (hostReady && guestReady && room.guest_user_id) {
-      const firstTurn = Math.random() < 0.5 ? Number(room.host_user_id) : Number(room.guest_user_id);
-      const firstNick = firstTurn === Number(room.host_user_id) ? room.host_nick : room.guest_nick;
-      gs.lastEventRu = `🔥 Оба флота готовы! Бой начался — первым стреляет ${firstNick}!`;
-      gs.lastEventEn = `🔥 Both fleets ready! Battle begins — ${firstNick} fires first!`;
-      const turnEnds = new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
-      await db.query(
-        `update battleship_rooms
-         set status = 'playing', host_ready = true, guest_ready = true,
-             turn_user_id = $2, phase_ends_at = $3, game_state = $4::jsonb, updated_at = now()
-         where id = $1 and status = 'placing'`,
-        [Number(room.id), firstTurn, turnEnds, JSON.stringify(gs)]
+    const placeTx = await withTransaction(async (tx) => {
+      const rRes = await tx.query<DbBsRoom>(
+        `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2) for update`,
+        [code, uid]
       );
-      await addBsSystemMsg(Number(room.id), gs.lastEventRu);
-    } else {
+      const room = rRes.rows[0];
+      if (!room) return { ok: false as const, status: 404, error: 'not_in_room' };
+      if (room.status !== 'placing') return { ok: false as const, status: 400, error: 'wrong_phase' };
+
+      const isHost = Number(room.host_user_id) === uid;
+      const gs = normalizeBattleshipState(room.game_state);
+      if (isHost) gs.hostShips = validated.ships;
+      else gs.guestShips = validated.ships;
+
+      const hostReady = isHost ? true : Boolean(room.host_ready);
+      const guestReady = !isHost ? true : Boolean(room.guest_ready);
+
+      if (hostReady && guestReady && room.guest_user_id) {
+        const firstTurn = Math.random() < 0.5 ? Number(room.host_user_id) : Number(room.guest_user_id);
+        const firstNick = firstTurn === Number(room.host_user_id) ? room.host_nick : room.guest_nick;
+        gs.lastEventRu = `🔥 Оба флота готовы! Бой начался — первым стреляет ${firstNick}!`;
+        gs.lastEventEn = `🔥 Both fleets ready! Battle begins — ${firstNick} fires first!`;
+        const turnEnds = new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
+        await tx.query(
+          `update battleship_rooms
+           set status = 'playing', host_ready = true, guest_ready = true,
+               turn_user_id = $2, phase_ends_at = $3, game_state = $4::jsonb, updated_at = now()
+           where id = $1 and status = 'placing'`,
+          [Number(room.id), firstTurn, turnEnds, JSON.stringify(gs)]
+        );
+        return { ok: true as const, roomId: Number(room.id), sysMsg: gs.lastEventRu };
+      }
+
       const readyNick = isHost ? room.host_nick : room.guest_nick;
       gs.lastEventRu = `✅ ${readyNick} расставил флот и ждёт соперника...`;
       gs.lastEventEn = `✅ ${readyNick} locked in their fleet and is waiting...`;
-      await db.query(
+      await tx.query(
         `update battleship_rooms
          set host_ready = $2, guest_ready = $3, game_state = $4::jsonb, updated_at = now()
          where id = $1 and status = 'placing'`,
         [Number(room.id), hostReady, guestReady, JSON.stringify(gs)]
       );
+      return { ok: true as const, roomId: Number(room.id), sysMsg: null as string | null };
+    });
+
+    if (!placeTx.ok) return sendJson({ ok: false, error: placeTx.error }, placeTx.status);
+    if (placeTx.sysMsg) {
+      await addBsSystemMsg(placeTx.roomId, placeTx.sysMsg);
     }
 
-    const view = await buildDevBattleshipView(Number(room.id), uid);
+    const view = await buildDevBattleshipView(placeTx.roomId, uid);
     rtNotifyRoomDirty('battleship', code, false);
     return sendJson({ ok: true, room: view });
   }

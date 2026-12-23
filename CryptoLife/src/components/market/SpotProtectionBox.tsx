@@ -106,7 +106,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
                       protection.tpPct ? `TP +${protection.tpPct}%` : null,
                       protection.slPct ? `SL -${protection.slPct}%` : null,
                       protection.trailingPct
-                        ? `${en ? 'Trail' : 'Трейл'} -${protection.trailingPct}% (max ${formatUsdUnit(protection.peakPrice)})`
+                        ? `${en ? 'Trail' : 'Трейл'} -${protection.trailingPct}% (${en ? 'max' : 'макс.'} ${formatUsdUnit(protection.peakPrice)})`
                         : null,
                     ]
                       .filter(Boolean)

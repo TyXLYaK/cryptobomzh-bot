@@ -280,11 +280,9 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                 | {isEn ? starterPackSku.enTag : starterPackSku.ruTag}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-num font-bold">
               <span className="text-emerald-300">+$1,000</span>
-              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-amber-200">{isEn ? '24h VIP' : '24ч VIP'}</span>
-              <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
               <span className="text-sky-200 inline-flex items-center gap-0.5">
                 <Zap className="w-3 h-3 shrink-0" />
                 <span>{isEn ? '24h' : '24ч'}</span>
@@ -296,7 +294,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
             type="button"
             disabled={busySkuId === starterPackSku.id}
             onClick={() => onBuySku(starterPackSku)}
-            className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 text-xs font-extrabold font-mono-num shrink-0 transition disabled:opacity-50 whitespace-nowrap"
+            className="min-h-[40px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] border border-emerald-300/70 text-slate-950 text-xs font-extrabold font-mono-num shrink-0 transition shadow-[0_2px_12px_rgba(16,185,129,0.28)] disabled:opacity-50 whitespace-nowrap"
           >
             {busySkuId === starterPackSku.id
               ? isEn

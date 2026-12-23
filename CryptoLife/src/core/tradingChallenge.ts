@@ -82,7 +82,9 @@ export function getTradingChallengeProgress(
     };
   }
   const baseNw = Math.max(50, Number(challenge.startNetWorth) || 100);
-  const liveRoiPct = Number((((currentNetWorth - baseNw) / baseNw) * 100).toFixed(2));
+  const excludedCash = Math.max(0, Number(challenge.excludedCashDelta) || 0);
+  const adjustedNw = currentNetWorth - excludedCash;
+  const liveRoiPct = Number((((adjustedNw - baseNw) / baseNw) * 100).toFixed(2));
   const effectiveRoiPct = Math.max(liveRoiPct, Number(challenge.bestRoiPct) || 0);
   const canClaim =
     !challenge.claimed &&

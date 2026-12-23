@@ -59,19 +59,27 @@ const PREFORMATTED_TIERS: PreformattedTier[] = SEASON_PASS_TIERS.map((tr) => ({
 }));
 
 function getBoostLabel(boostId: DonateBoostId, boostHours: number, isEn: boolean): string {
+  const dur =
+    boostHours >= 24 && boostHours % 24 === 0 && boostId === 'boost_vip_7d'
+      ? isEn
+        ? `${Math.round(boostHours / 24)}d`
+        : `${Math.round(boostHours / 24)}д`
+      : isEn
+        ? `${boostHours}h`
+        : `${boostHours}ч`;
   switch (boostId) {
     case 'boost_vip_7d':
-      return isEn ? `VIP ${Math.round(boostHours / 24)}d` : `VIP ${Math.round(boostHours / 24)}д`;
+      return isEn ? `VIP Comfort ${dur}` : `VIP-комфорт ${dur}`;
     case 'boost_trader_24h':
-      return isEn ? `Trader ${boostHours}h` : `Трейдер ${boostHours}ч`;
+      return isEn ? `Terminal PRO ${dur}` : `Терминал PRO ${dur}`;
     case 'boost_energy_24h':
-      return isEn ? `Energy ${boostHours}h` : `Энергия ${boostHours}ч`;
+      return isEn ? `Energy Reserve ${dur}` : `Энерго-резерв ${dur}`;
     case 'boost_focus_24h':
-      return isEn ? `Focus ${boostHours}h` : `Фокус ${boostHours}ч`;
+      return isEn ? `Calm Pass ${dur}` : `Антистресс ${dur}`;
     case 'boost_job_24h':
-      return isEn ? `Hustle ${boostHours}h` : `Буст дел ${boostHours}ч`;
+      return isEn ? `Trader Rhythm ${dur}` : `Ритм трейдера ${dur}`;
     default:
-      return isEn ? `Boost ${boostHours}h` : `Буст ${boostHours}ч`;
+      return isEn ? `Boost ${dur}` : `Буст ${dur}`;
   }
 }
 

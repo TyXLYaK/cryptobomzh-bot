@@ -32,6 +32,7 @@ import { PRESTIGE_TIERS } from './prestige';
 import { REFERRAL_CONFIG, REFERRAL_MILESTONES } from './referral';
 import { FREE_STICKER_PACK_IDS, STARS_STICKER_PACK_IDS } from './stickers';
 import { DEFAULT_NAME_STYLE_ID, FREE_NAME_STYLE_IDS, STARS_NAME_STYLE_IDS } from './nameStyles';
+import { getTradingChallengeReward, getTradingChallengeWindow } from './tradingChallenge';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
 export const VALID_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
@@ -335,7 +336,6 @@ function getActivityScore(stateObj: Record<string, unknown>): number {
   const weekly = asObj(stateObj.weeklyStats) || {};
   const optHist = Array.isArray(stateObj.optionHistory) ? stateObj.optionHistory.length : 0;
   const listHist = Array.isArray(stateObj.listingHistory) ? stateObj.listingHistory.length : 0;
-  const copyHist = Array.isArray(stateObj.copyHistory) ? stateObj.copyHistory.length : 0;
   const tradeHist = Array.isArray(stateObj.tradeHistory) ? stateObj.tradeHistory.length : 0;
   const crashHist = Array.isArray(stateObj.crashBetHistory) ? stateObj.crashBetHistory.length : 0;
   const claimedTasks = Array.isArray(stateObj.claimedDailyTaskIds) ? stateObj.claimedDailyTaskIds.length : 0;
@@ -352,7 +352,6 @@ function getActivityScore(stateObj: Record<string, unknown>): number {
     Math.max(0, Number(weekly.jobsWeek) || 0) +
     optHist +
     listHist +
-    copyHist +
     tradeHist +
     crashHist +
     claimedTasks +
@@ -479,7 +478,6 @@ function computeActivityDelta(
     (asObj(prev.futuresPos) && !asObj(next.futuresPos) ? 1 : 0) +
     (asObj(prev.activeOption) && !asObj(next.activeOption) ? 1 : 0) +
     (asObj(prev.activeListing) && !asObj(next.activeListing) ? 1 : 0) +
-    (asObj(prev.activeCopy) && !asObj(next.activeCopy) ? 1 : 0) +
     (posDiff(prev.listingLastSettledRoundId, next.listingLastSettledRoundId) > 0 ? 1 : 0);
 
   return (
@@ -496,7 +494,6 @@ function computeActivityDelta(
     histDelta('tradeHistory') +
     histDelta('optionHistory') +
     histDelta('listingHistory') +
-    histDelta('copyHistory') +
     histDelta('crashBetHistory') +
     closedPosDelta
   );
@@ -506,7 +503,7 @@ function hasAnyOpenExposure(stateObj: Record<string, unknown>, holdingsSum: numb
   if (holdingsSum > 0) return true;
   if (asObj(stateObj.futuresPos)) return true;
   if (asObj(stateObj.crashBet) || asObj(stateObj.activeMines)) return true;
-  if (asObj(stateObj.activeOption) || asObj(stateObj.activeListing) || asObj(stateObj.activeCopy)) return true;
+  if (asObj(stateObj.activeOption) || asObj(stateObj.activeListing)) return true;
   if (Array.isArray(stateObj.spotLimitOrders) && stateObj.spotLimitOrders.length > 0) return true;
   if (Array.isArray(stateObj.userP2pOrders) && stateObj.userP2pOrders.length > 0) return true;
   return false;
@@ -711,12 +708,14 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
 
   let allowedVaultEnergyGain = 0;
   let allowedVaultStressGain = 0;
+  let allowedShieldsGain = 0;
   const allowedTicketsGain: Partial<Record<BoostVaultTicketId, number>> = {};
 
   for (const tierDef of SEASON_PASS_TIERS) {
     if (incomingFreeTiers.includes(tierDef.tier) && !existingFreeTiers.has(tierDef.tier)) {
       allowedVaultEnergyGain += Math.max(0, tierDef.free.focus ?? 0);
       allowedVaultStressGain += Math.max(0, -(tierDef.free.stress ?? 0));
+      allowedShieldsGain += Math.max(0, Math.floor(Number(tierDef.free.liquidationShields) || 0));
       if (tierDef.free.boostId && tierDef.free.boostHours) {
         const tid = BOOST_ID_TO_TICKET_ID[tierDef.free.boostId];
         allowedTicketsGain[tid] =
@@ -726,6 +725,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (incomingProTiers.includes(tierDef.tier) && !existingProTiers.has(tierDef.tier)) {
       allowedVaultEnergyGain += Math.max(0, tierDef.pro.focus ?? 0);
       allowedVaultStressGain += Math.max(0, -(tierDef.pro.stress ?? 0));
+      allowedShieldsGain += Math.max(0, Math.floor(Number(tierDef.pro.liquidationShields) || 0));
       if (tierDef.pro.boostId && tierDef.pro.boostHours) {
         const tid = BOOST_ID_TO_TICKET_ID[tierDef.pro.boostId];
         allowedTicketsGain[tid] =
@@ -966,6 +966,40 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const allowedInviteeBonusCash = allowedInviteeBonusClaim ? REFERRAL_CONFIG.inviteeRewardCash : 0;
   const finalInviteeBonusClaimed = wasInviteeBonusClaimed || allowedInviteeBonusClaim;
 
+  // Verify newly claimed 15-min Trading Challenge sprint before checking Boost Vault liquidationShields
+  let allowedTradingChallengeCash = 0;
+  let allowedTradingChallengePts = 0;
+  const existingChallenge = asObj(existing?.tradingChallenge);
+  const nextChallenge = asObj(nextState.tradingChallenge);
+  if (nextChallenge && Boolean(nextChallenge.claimed)) {
+    const nextSlotId = Math.floor(Number(nextChallenge.slotId) || 0);
+    const prevSlotId = Math.floor(Number(existingChallenge?.slotId) || 0);
+    const wasAlreadyClaimed = Boolean(existingChallenge?.claimed) && prevSlotId === nextSlotId;
+    if (!wasAlreadyClaimed) {
+      const currentSlotId = getTradingChallengeWindow(nowMs).slotId;
+      const tradesOnCoin = Math.max(0, Math.floor(Number(nextChallenge.tradesOnCoin) || 0));
+      const tradesIncreased = existing
+        ? Math.floor(Number(nextStatsObj.tradesCount) || 0) > Math.floor(Number(existingStatsObj.tradesCount) || 0) ||
+          Math.floor(Number(nextStatsObj.futuresOpened) || 0) > Math.floor(Number(existingStatsObj.futuresOpened) || 0) ||
+          (prevSlotId === nextSlotId && Math.floor(Number(existingChallenge?.tradesOnCoin) || 0) >= 1)
+        : Math.floor(Number(nextStatsObj.tradesCount) || 0) >= 1 ||
+          Math.floor(Number(nextStatsObj.futuresOpened) || 0) >= 1;
+      const slotValid = nextSlotId >= currentSlotId - 1 && nextSlotId <= currentSlotId;
+      if (isAdmin || (slotValid && tradesOnCoin >= 1 && tradesIncreased)) {
+        const reward = getTradingChallengeReward(
+          typeof nextState.housingId === 'string' ? nextState.housingId : undefined
+        );
+        allowedShieldsGain += reward.liquidationShields;
+        allowedVaultEnergyGain += reward.vaultEnergy;
+        allowedTradingChallengeCash = reward.cash;
+        allowedTradingChallengePts = reward.seasonPts;
+      } else {
+        flag('invalid_payload_values');
+        nextState.tradingChallenge = existing ? existing.tradingChallenge ?? null : null;
+      }
+    }
+  }
+
   const existingVault = normalizeBoostVault(existing?.boostVault, nowMs);
   const incomingVault = normalizeBoostVault(nextState.boostVault, nowMs);
   const sanitizedTickets: Partial<Record<BoostVaultTicketId, number>> = {};
@@ -994,9 +1028,11 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
 
   let finalEnergyPool = incomingVault.energyPool;
   let finalAntistressPool = incomingVault.antistressPool;
+  let finalLiquidationShields = incomingVault.liquidationShields ?? 0;
   if (!isAdmin) {
     const baseEnergy = existing ? existingVault.energyPool : 0;
     const baseStress = existing ? existingVault.antistressPool : 0;
+    const prevShields = existing ? (existingVault.liquidationShields ?? 0) : 0;
     const maxAllowedEnergy = Math.min(
       BOOST_VAULT_CAPS.energyPool,
       baseEnergy + allowedVaultEnergyGain + 25
@@ -1004,6 +1040,10 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     const maxAllowedStress = Math.min(
       BOOST_VAULT_CAPS.antistressPool,
       baseStress + allowedVaultStressGain + 20
+    );
+    const maxAllowedShields = Math.min(
+      BOOST_VAULT_CAPS.liquidationShields,
+      prevShields + allowedShieldsGain
     );
     if (finalEnergyPool > maxAllowedEnergy) {
       if (finalEnergyPool - maxAllowedEnergy > 40) flag('invalid_payload_values');
@@ -1013,12 +1053,17 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       if (finalAntistressPool - maxAllowedStress > 40) flag('invalid_payload_values');
       finalAntistressPool = maxAllowedStress;
     }
+    if (finalLiquidationShields > maxAllowedShields) {
+      flag('invalid_payload_values');
+      finalLiquidationShields = maxAllowedShields;
+    }
   }
 
   nextState.boostVault = {
     ...incomingVault,
     energyPool: finalEnergyPool,
     antistressPool: finalAntistressPool,
+    liquidationShields: finalLiquidationShields,
     tickets: sanitizedTickets,
   };
 
@@ -1408,14 +1453,11 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       nextState.activeListing = null;
     }
   }
-  const rawCopyObj = asObj(nextState.activeCopy);
-  if (rawCopyObj) {
-    const st = finiteOrNaN(rawCopyObj.investedUsd);
-    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
-      flag('invalid_payload_values');
-      nextState.activeCopy = null;
-    }
-  }
+  // Strip removed Copy Trading legacy fields from incoming snapshots
+  delete nextState.activeCopy;
+  delete nextState.copyHistory;
+  delete nextState.copyStakeAmount;
+  delete nextState.copyStopLossPct;
 
   // 3. Temporal, velocity, and unearned-asset checks (when comparing against an existing server save)
   const existingCoinsList = Array.isArray(input.existingCoins)
@@ -1586,6 +1628,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       allowedReferralBonusPts +
       allowedStreakBonusPts +
       allowedPrestigeSeasonPts +
+      allowedTradingChallengePts +
       tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
       if (
@@ -1595,7 +1638,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
             allowedWeeklySeasonPts -
             allowedReferralBonusPts -
             allowedStreakBonusPts -
-            allowedPrestigeSeasonPts >
+            allowedPrestigeSeasonPts -
+            allowedTradingChallengePts >
             5)
       ) {
         flag('invalid_payload_values');
@@ -1613,7 +1657,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
           allowedWeeklyCash +
           allowedStreakCash +
           allowedRolloverCash +
-          allowedDailyTournamentCash
+          allowedDailyTournamentCash +
+          allowedTradingChallengeCash
         : Math.max(prevMetrics.netWorth, nextMetrics.netWorth - requestedNewPassCash);
     let existingClaimedPassCash = 0;
     for (const tierDef of SEASON_PASS_TIERS) {
@@ -1664,7 +1709,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       allowedDailyTournamentCash +
       allowedReferralCash +
       allowedSeasonPassCashGain +
-      allowedCareerCashGain;
+      allowedCareerCashGain +
+      allowedTradingChallengeCash;
 
     // Zero-activity wealth injection (excluding verified non-trade progression payouts)
     const unexplainedNwDelta = nwDelta - allowedNonTradeCashGain;

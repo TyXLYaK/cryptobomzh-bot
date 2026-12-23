@@ -266,7 +266,7 @@ export function matchSpotLimitOrders(
         price: roundedPrice,
         pnlUsd: null,
         day: state.day,
-        time: formatShortTime(),
+        time: formatShortTime(new Date(triggeredAtMs)),
       });
       const feeUsd = Number(Math.max(0, actualSpend - filledQty * fillPrice).toFixed(2));
       filledOrders.push({
@@ -312,7 +312,7 @@ export function matchSpotLimitOrders(
         price: roundedPrice,
         pnlUsd: realizedPnl,
         day: state.day,
-        time: formatShortTime(),
+        time: formatShortTime(new Date(triggeredAtMs)),
       });
       const feeUsd = Number(Math.max(0, ord.qty * fillPrice - proceeds).toFixed(2));
       filledOrders.push({
@@ -340,7 +340,8 @@ export function matchSpotLimitOrders(
   (Object.keys(nextAvg) as CoinId[]).forEach((cid) => {
     const held = Number(nextHoldings[cid] || 0);
     const lockedSell = remainingLimits.some((o) => o.side === 'sell' && o.coinId === cid);
-    if (held <= 0 && !lockedSell) delete nextAvg[cid];
+    const lockedP2pSell = state.userP2pOrders.some((o) => o.side === 'sell' && o.coinId === cid);
+    if (held <= 0 && !lockedSell && !lockedP2pSell) delete nextAvg[cid];
   });
 
   let extraTourneyPnl = 0;
@@ -356,7 +357,7 @@ export function matchSpotLimitOrders(
     }
     if (typeof entry.pnlUsd === 'number') {
       extraExchangePnl += entry.pnlUsd;
-      extraTourneyPnl += entry.pnlUsd * tInfo.mult;
+      extraTourneyPnl += entry.pnlUsd > 0 ? entry.pnlUsd * tInfo.mult : entry.pnlUsd;
       const ev = getActiveDailyEvent(undefined, nowMs);
       const weekend = getWeekendSprintInfo(nowMs);
       const ptsMult = (ev.seasonPtsMult ?? 1) * weekend.seasonPtsMult;

@@ -62,13 +62,11 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
         className={`min-h-[36px] px-3 rounded-lg border text-xs font-extrabold leading-none inline-flex items-center gap-1.5 whitespace-nowrap transition active:scale-95 ${
           open
             ? 'bg-emerald-500/25 border-emerald-400/70 text-white shadow-sm shadow-emerald-500/20'
-            : activeItem.key === 'copy'
-              ? 'bg-sky-500/18 border-sky-400/50 text-sky-100 hover:bg-sky-500/25'
-              : activeItem.key === 'listing'
-                ? 'bg-indigo-500/18 border-indigo-400/50 text-indigo-100 hover:bg-indigo-500/25'
-                : activeItem.key === 'p2p'
-                  ? 'bg-amber-500/18 border-amber-400/50 text-amber-100 hover:bg-amber-500/25'
-                  : 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100 hover:bg-emerald-500/22'
+            : activeItem.key === 'listing'
+              ? 'bg-indigo-500/18 border-indigo-400/50 text-indigo-100 hover:bg-indigo-500/25'
+              : activeItem.key === 'p2p'
+                ? 'bg-amber-500/18 border-amber-400/50 text-amber-100 hover:bg-amber-500/25'
+                : 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100 hover:bg-emerald-500/22'
         }`}
       >
         <span className="text-xs leading-none shrink-0">{activeItem.icon}</span>

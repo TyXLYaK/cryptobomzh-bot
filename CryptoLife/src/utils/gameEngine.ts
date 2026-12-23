@@ -47,7 +47,6 @@ import { getPrestigeGameplayBonuses } from '../core/prestige';
 
 import { BALANCE } from '../core/balance';
 import { createInitialBoostVault } from '../core/boostVault';
-import { computeCopySessionState } from '../core/copytrade';
 import { createInitialDonateState, DONATE_CONFIG, isBoostActive } from '../core/donate';
 import { DEFAULT_P2P_TRUST, getP2PTrustProfile } from '../core/p2pTrust';
 import { createInitialReferralState } from '../core/referral';
@@ -149,10 +148,6 @@ export function createInitialState(): GameState {
     optionDurationSec: 30,
     activeOption: null,
     optionHistory: [],
-    copyStakeAmount: 25,
-    copyStopLossPct: 35,
-    activeCopy: null,
-    copyHistory: [],
     selectedCoin: 'BTC',
     spotSide: 'buy',
     spotQty: 0,
@@ -281,6 +276,11 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     stressMult: 1,
   };
 
+  const addSlipCut = (v: number) => {
+    if (v <= 0) return;
+    b.slipCut = Math.min(0.65, Number((1 - (1 - b.slipCut) * (1 - v)).toFixed(4)));
+  };
+
   const apply = (obj?: ShopBonus) => {
     if (!obj) return;
     if (obj.maxFocusBonus) b.maxFocusBonus += obj.maxFocusBonus;
@@ -297,7 +297,7 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     if (obj.dayStressRelief) b.dayStressRelief += obj.dayStressRelief;
     if (obj.jobMult) b.jobMult *= obj.jobMult;
     if (obj.jobFocusMult) b.jobFocusMult *= obj.jobFocusMult;
-    if (obj.slipCut) b.slipCut = Math.max(b.slipCut, obj.slipCut);
+    if (obj.slipCut) addSlipCut(obj.slipCut);
     if (obj.tradeEdge) b.tradeEdge += obj.tradeEdge;
     if (obj.p2pEdge) b.p2pEdge += obj.p2pEdge;
   };
@@ -322,11 +322,11 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     const cu = state.clanUpgrades || {};
     // Branch 1: Trading (Терминал)
     if (cu.clan_trade_2) {
-      b.slipCut = Math.max(b.slipCut, 0.1);
+      addSlipCut(0.1);
       b.tradeEdge += 0.005;
     }
     if (cu.clan_slip_desk) {
-      b.slipCut = Math.max(b.slipCut, 0.2);
+      addSlipCut(0.2);
       b.tradeEdge += 0.01;
     }
     if (cu.clan_trade_4) {
@@ -401,7 +401,7 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
       b.dayStressRelief += 3;
     }
     if (cu.clan_job_agency) {
-      b.slipCut = Math.max(b.slipCut, 0.12);
+      addSlipCut(0.12);
       b.tradeEdge += 0.005;
     }
     if (cu.clan_job_4) {
@@ -450,7 +450,7 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
   if (isBoostActive(state.donate, 'boost_trader_24h', nowMs)) {
     donateFocusCapBonus += DONATE_CONFIG.traderBoost.maxFocusBonus;
     donateStressCapBonus += DONATE_CONFIG.traderBoost.maxStressBonus;
-    b.slipCut = Math.max(b.slipCut, DONATE_CONFIG.traderBoost.slipCut);
+    addSlipCut(DONATE_CONFIG.traderBoost.slipCut);
     b.tradeEdge += DONATE_CONFIG.traderBoost.tradeEdge;
   }
   if (isBoostActive(state.donate, 'boost_vip_7d', nowMs)) {
@@ -675,7 +675,7 @@ export function getStatusModifiers(state: GameState) {
   else if (isTired) optionPayoutPenalty += 0.02;
   optionPayoutPenalty = Number(optionPayoutPenalty.toFixed(2));
 
-  // Listings & Copy Trading fee add-on
+  // Listings fee add-on
   let derivateFeeAdd = 0;
   if (isTilt) derivateFeeAdd += 0.025;
   else if (isPanicked) derivateFeeAdd += 0.012;
@@ -833,6 +833,18 @@ export function getSpotExecutionPrices(
   };
 }
 
+export function getSpotBreakevenPrice(
+  avgEntry: number,
+  slipRate: number,
+  feeRate = 0
+): number {
+  const entry = Number.isFinite(avgEntry) ? Math.max(0, avgEntry) : 0;
+  if (entry <= 0) return 0;
+  const slip = Number.isFinite(slipRate) ? Math.max(0, Math.min(0.5, slipRate)) : 0;
+  const fee = Number.isFinite(feeRate) ? Math.max(0, Math.min(0.1, feeRate)) : 0;
+  return entry / (Math.max(0.5, 1 - slip) * Math.max(0.5, 1 - fee));
+}
+
 export function appendDailyPnl(
   prev: Record<string, number> | undefined,
   pnlUsd: number,
@@ -862,10 +874,10 @@ export function getSpotLiquidDepthUsd(state: GameState): number {
   const trustProfile = getP2PTrustProfile(state.p2pTrust);
   const trustMult = BALANCE.spot.trustDepthMult[trustProfile.tier] ?? 1.0;
   let upgradeMult = 1;
-  if (state.upgrades?.fast_net) upgradeMult += 0.15;
-  if (state.upgrades?.dual_screen) upgradeMult += 0.2;
-  if (state.upgrades?.pro_terminal) upgradeMult += 0.3;
-  if (state.upgrades?.ai_scanners) upgradeMult += 0.35;
+  if (state.upgrades?.terminal_pro) upgradeMult += 0.15;
+  if (state.upgrades?.terminal_v3) upgradeMult += 0.2;
+  if (state.upgrades?.upg_low_latency) upgradeMult += 0.3;
+  if (state.upgrades?.upg_pro_desk) upgradeMult += 0.35;
   const ev = getActiveDailyEvent();
   const evDepthMult = ev.liquidDepthMult ?? 1;
   return Math.max(30, Math.round(baseDepth * trustMult * upgradeMult * evDepthMult));
@@ -1186,7 +1198,7 @@ export function getStoryPurchaseGate(
   return { allowed: true, status: 'ready' };
 }
 
-export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now()): number {
+export function getGrossAssets(state: GameState, coins: Coin[], _nowMs = Date.now()): number {
   const priceMap = new Map(coins.map((c) => [c.id, c.price]));
   const coinsVal = coins.reduce((sum, c) => sum + Math.max(0, Number(state.holdings[c.id] || 0)) * c.price, 0);
   const futVal = state.futuresPos ? Math.max(0, state.futuresPos.margin + getFuturesPnl(state.futuresPos, coins)) : 0;
@@ -1200,11 +1212,8 @@ export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now
   }, 0);
   const listingVal = state.activeListing ? Math.max(0, Number(state.activeListing.investedUsd) || 0) : 0;
   const optionVal = state.activeOption ? Math.max(0, Number(state.activeOption.stake) || 0) : 0;
-  const copyVal = state.activeCopy
-    ? Math.max(0, computeCopySessionState(state.activeCopy, nowMs).payoutUsd)
-    : 0;
   return Number(
-    (state.balance + coinsVal + futVal + limitVal + p2pVal + listingVal + optionVal + copyVal).toFixed(2)
+    (state.balance + coinsVal + futVal + limitVal + p2pVal + listingVal + optionVal).toFixed(2)
   );
 }
 
@@ -1666,13 +1675,11 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
   if (cu.clan_job_5) feeMult *= 0.94;
   const spotFeeDiscountPct = Math.round((1 - feeMult) * 100);
 
-  const slipCutPct = cu.clan_slip_desk
-    ? 20
-    : cu.clan_job_agency
-      ? 12
-      : cu.clan_trade_2
-        ? 10
-        : 0;
+  let slipMult = 1;
+  if (cu.clan_trade_2) slipMult *= 0.9;
+  if (cu.clan_slip_desk) slipMult *= 0.8;
+  if (cu.clan_job_agency) slipMult *= 0.88;
+  const slipCutPct = Math.round((1 - slipMult) * 100);
   const tradeEdgePct = Number(
     (
       (cu.clan_trade_2 ? 0.5 : 0) +

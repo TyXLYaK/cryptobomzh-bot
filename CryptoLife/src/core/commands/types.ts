@@ -7,7 +7,6 @@ import {
   type BoostVaultTicketId,
   type Coin,
   type CoinId,
-  type CopyTraderProfile,
   type CustomSyndicate,
   type GameState,
   type OptionDirection,
@@ -29,7 +28,8 @@ export function updateTradingChallengeOnTrade(
   const win = getTradingChallengeWindow(nowMs);
   if (challenge.slotId !== win.slotId) return challenge;
   const baseNw = Math.max(50, Number(challenge.startNetWorth) || 100);
-  const liveRoi = Number((((nextNetWorth - baseNw) / baseNw) * 100).toFixed(2));
+  const excludedCash = Math.max(0, Number(challenge.excludedCashDelta) || 0);
+  const liveRoi = Number((((nextNetWorth - excludedCash - baseNw) / baseNw) * 100).toFixed(2));
   const bestRoiPct = Math.max(Number(challenge.bestRoiPct) || 0, liveRoi);
   const tradesOnCoin =
     incrementTrade && challenge.coinId === coinId
@@ -75,7 +75,7 @@ export type GameCommand =
   | { type: 'createLimitOrder'; side: SpotSide; qty: number; targetPrice: number; nowMs: number }
   | { type: 'cancelLimitOrder'; orderId: string }
   | { type: 'setLeverage'; leverage: number }
-  | { type: 'openFutures'; side: 'long' | 'short'; margin: number; tpPct: number | null; slPct: number | null }
+  | { type: 'openFutures'; side: 'long' | 'short'; margin: number; tpPct: number | null; slPct: number | null; nowMs?: number }
   | { type: 'updateFuturesTpSl'; tpPct: number | null; slPct: number | null; breakeven?: boolean }
   | { type: 'closeFutures'; nowMs: number }
   | { type: 'buyEscrowP2P'; sellerId: string; amountUsd: number }
@@ -109,15 +109,6 @@ export type GameCommand =
       nowMs: number;
     }
   | { type: 'settleOption'; nowMs: number }
-  | {
-      type: 'startCopyTrade';
-      trader: CopyTraderProfile;
-      stake: number;
-      stopLossPct: number;
-      nowMs: number;
-    }
-  | { type: 'stopCopyTrade'; nowMs: number }
-  | { type: 'settleFinishedCopyTrade'; nowMs: number }
   | {
       type: 'recordMinigameResult';
       game: 'mafia' | 'battleship' | 'battleship_bot' | 'race';

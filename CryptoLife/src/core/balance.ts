@@ -101,7 +101,6 @@ export const BALANCE = {
     option30s: 6,
     option60s: 5,
     listingEnter: 8,
-    copyStart: 7,
     p2pEscrow: 4,
     p2pRisky: 6,
     p2pOrder: 4,
@@ -214,15 +213,6 @@ export const BALANCE = {
     whaleSpreadPenalty: 0.14,
     entryStress30s: 6,
     entryStress60s: 4,
-  },
-  copy: {
-    tradeIntervalMs: 30_000,
-    maxTradesPerSession: 6,
-    minStake: 25,
-    maxStakeCap: 500,
-    maxNetWorthShare: 0.4,
-    entryFeeRate: 0.005,
-    validStopLosses: [20, 35, 50] as const,
   },
 } as const;
 
@@ -451,7 +441,7 @@ export function getDailyQuestHousingMult(housingId?: string): number {
 }
 
 /**
- * Scales max stake caps for Options, Launchpad Listings, and Copy Trading
+ * Scales max stake caps for Options and Launchpad Listings
  * by housing tier so late-game players can deploy meaningful capital.
  */
 export const HOUSING_STAKE_CAP_MULT: Record<string, number> = {

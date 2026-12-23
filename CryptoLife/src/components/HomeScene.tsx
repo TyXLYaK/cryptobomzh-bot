@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BookOpen, Home } from 'lucide-react';
 import { getHighestPrestigeTier } from '../core/prestige';
 import { PrestigeTierIcon } from './PrestigeTierIcon';
@@ -10,6 +10,8 @@ import { VehicleArtwork } from './VehicleArt';
 
 export type HomeMarketMood = 'bull' | 'bear' | 'neutral';
 
+type DaylightPhase = 'morning' | 'day' | 'sunset' | 'night';
+
 interface HomeSceneProps {
   state: GameState;
   unseenStoryCount: number;
@@ -18,13 +20,47 @@ interface HomeSceneProps {
   onOpenShopCategory: (category: 'housing' | 'cars' | 'clothes' | 'upgrades') => void;
 }
 
-function getDaylightPhase(): 'morning' | 'day' | 'sunset' | 'night' {
+function getDaylightPhase(): DaylightPhase {
   const hour = new Date().getHours();
   if (hour >= 6 && hour < 11) return 'morning';
   if (hour >= 11 && hour < 18) return 'day';
   if (hour >= 18 && hour < 21) return 'sunset';
   return 'night';
 }
+
+const DAYLIGHT_META: Record<
+  DaylightPhase,
+  { emoji: string; ru: string; en: string; badgeCls: string; tint: string }
+> = {
+  morning: {
+    emoji: '🌅',
+    ru: 'Утро',
+    en: 'Morning',
+    badgeCls: 'text-amber-200 border-amber-300/25',
+    tint: 'bg-[radial-gradient(ellipse_at_20%_18%,rgba(253,224,71,0.20),rgba(56,189,248,0.10)_48%,transparent_76%)]',
+  },
+  day: {
+    emoji: '☀️',
+    ru: 'День',
+    en: 'Day',
+    badgeCls: 'text-sky-200 border-sky-300/20',
+    tint: 'bg-[radial-gradient(ellipse_at_55%_10%,rgba(254,249,195,0.10),rgba(56,189,248,0.06)_48%,transparent_75%)]',
+  },
+  sunset: {
+    emoji: '🌇',
+    ru: 'Закат',
+    en: 'Sunset',
+    badgeCls: 'text-orange-200 border-orange-300/30',
+    tint: 'bg-[radial-gradient(ellipse_at_78%_16%,rgba(251,146,60,0.28),rgba(192,132,252,0.14)_46%,transparent_78%)]',
+  },
+  night: {
+    emoji: '🌙',
+    ru: 'Ночь',
+    en: 'Night',
+    badgeCls: 'text-indigo-200 border-indigo-300/30',
+    tint: 'bg-[linear-gradient(180deg,rgba(15,23,42,0.52)_0%,rgba(30,27,75,0.24)_50%,rgba(2,6,23,0.38)_100%)]',
+  },
+};
 
 type HeroMood = 'distressed' | 'grinding' | 'hopeful' | 'confident' | 'thriving';
 
@@ -1051,8 +1087,18 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
   onOpenShopCategory,
 }) => {
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
+  const [daylightPhase, setDaylightPhase] = useState<DaylightPhase>(() => getDaylightPhase());
   const en = state.lang === 'en';
-  const daylightPhase = getDaylightPhase();
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const next = getDaylightPhase();
+      setDaylightPhase((prev) => (prev === next ? prev : next));
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const daylightDef = DAYLIGHT_META[daylightPhase];
 
   const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
   const currentHome = HOUSING[homeIdx] || HOUSING[0];
@@ -1075,18 +1121,12 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
   const isOnBox = currentHome.id === 'home_box';
   const prestigeTier = getHighestPrestigeTier(state);
 
-  const atmosphereTint =
+  const marketMoodTint =
     marketMood === 'bull'
-      ? 'bg-[radial-gradient(ellipse_at_78%_14%,rgba(52,211,153,0.22),rgba(251,191,36,0.12)_40%,transparent_72%)]'
+      ? 'bg-[radial-gradient(ellipse_at_80%_14%,rgba(52,211,153,0.18),rgba(251,191,36,0.08)_40%,transparent_72%)]'
       : marketMood === 'bear'
-        ? 'bg-[radial-gradient(ellipse_at_24%_12%,rgba(56,189,248,0.18),rgba(244,63,94,0.12)_44%,rgba(2,6,23,0.34)_82%)]'
-        : daylightPhase === 'sunset'
-          ? 'bg-[radial-gradient(ellipse_at_78%_16%,rgba(251,146,60,0.24),rgba(192,132,252,0.10)_45%,transparent_74%)]'
-          : daylightPhase === 'night'
-            ? 'bg-[linear-gradient(180deg,rgba(15,23,42,0.42)_0%,rgba(2,6,23,0.16)_52%,rgba(2,6,23,0.32)_100%)]'
-            : daylightPhase === 'morning'
-              ? 'bg-[radial-gradient(ellipse_at_22%_18%,rgba(253,224,71,0.16),rgba(56,189,248,0.08)_46%,transparent_72%)]'
-              : '';
+        ? 'bg-[radial-gradient(ellipse_at_24%_12%,rgba(56,189,248,0.15),rgba(244,63,94,0.10)_42%,rgba(2,6,23,0.22)_82%)]'
+        : '';
 
   return (
     <div
@@ -1154,11 +1194,16 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
           aria-hidden="true"
         />
 
-        {/* Dynamic market & time-of-day atmospheric lighting layer */}
-        {atmosphereTint && (
+        {/* Live time-of-day atmospheric lighting layer (always visible) */}
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 pointer-events-none transition-all duration-700 ${daylightDef.tint}`}
+        />
+        {/* Subtle market mood overlay blended on top */}
+        {marketMoodTint && (
           <div
             aria-hidden="true"
-            className={`absolute inset-0 pointer-events-none transition-opacity duration-700 ${atmosphereTint}`}
+            className={`absolute inset-0 pointer-events-none transition-opacity duration-700 ${marketMoodTint}`}
           />
         )}
 
@@ -1195,11 +1240,17 @@ const HomeSceneInner: React.FC<HomeSceneProps> = ({
           />
         )}
 
-        {/* Quiet top-left mood caption — clean translucent scrim, far from Hero, Cat & Car */}
-        <div className="absolute top-2 left-2.5 z-10 pointer-events-none flex items-center gap-1.5 max-w-[calc(100%-20px)]">
+        {/* Quiet top-left mood caption & time-of-day badge — far from Hero, Cat & Car */}
+        <div className="absolute top-2 left-2.5 z-10 pointer-events-none flex items-center gap-1.5 max-w-[calc(100%-20px)] flex-wrap">
           <div className="px-2.5 py-1 rounded-lg bg-[#070a12]/72 border border-white/[0.06] sm:backdrop-blur-sm text-[11px] font-bold flex items-center gap-1.5 truncate">
             <span>{moodDef.emoji}</span>
             <span className={`${moodDef.textCls} truncate`}>{en ? moodDef.en : moodDef.ru}</span>
+          </div>
+          <div
+            className={`px-2 py-1 rounded-lg bg-[#070a12]/70 border sm:backdrop-blur-sm text-[10.5px] font-bold flex items-center gap-1 shrink-0 ${daylightDef.badgeCls}`}
+          >
+            <span>{daylightDef.emoji}</span>
+            <span>{en ? daylightDef.en : daylightDef.ru}</span>
           </div>
           {prestigeTier && (
             <div className="sm:hidden px-2 py-1 rounded-lg bg-[#070a12]/72 border border-amber-400/35 sm:backdrop-blur-sm text-[10.5px] font-extrabold text-amber-300 flex items-center gap-1 shrink-0">

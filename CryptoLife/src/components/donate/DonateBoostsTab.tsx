@@ -49,7 +49,7 @@ export const DonateBoostsTab: React.FC<DonateBoostsTabProps> = ({
     <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
       <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(245,158,11,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 rounded-t-2xl flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-400/32 to-amber-600/15 border border-amber-400/45 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.24)] flex items-center justify-center shrink-0">
             <Zap className="w-3.5 h-3.5" />
           </span>
           <span className="font-bold text-[13px] text-amber-200 tracking-tight truncate">
@@ -78,8 +78,8 @@ export const DonateBoostsTab: React.FC<DonateBoostsTabProps> = ({
                 <div
                   className={`relative h-14 rounded-xl overflow-hidden border flex items-center justify-center ${
                     active
-                      ? 'bg-gradient-to-br from-emerald-500/14 via-emerald-950/25 to-[#070b14] border-emerald-400/30'
-                      : 'bg-gradient-to-br from-amber-500/12 via-amber-950/24 to-[#070b14] border-amber-500/20'
+                      ? 'bg-gradient-to-br from-emerald-500/24 via-teal-950/42 to-[#070b14] border-emerald-400/40 shadow-[inset_0_1px_12px_rgba(52,211,153,0.18)]'
+                      : 'bg-gradient-to-br from-amber-500/24 via-orange-950/38 to-[#070b14] border-amber-400/35 shadow-[inset_0_1px_12px_rgba(245,158,11,0.18)]'
                   }`}
                 >
                   <span
@@ -97,33 +97,25 @@ export const DonateBoostsTab: React.FC<DonateBoostsTabProps> = ({
                   {isEn ? sku.enTitle : sku.ruTitle}
                 </div>
 
-                <div className="pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-mono-num font-bold">
-                  {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map(
-                    (chip, idx) => (
-                      <React.Fragment key={chip.text}>
-                        {idx > 0 && (
-                          <span className="text-slate-600 font-semibold select-none" aria-hidden="true">
-                            |
-                          </span>
-                        )}
-                        <span
-                          className={`whitespace-nowrap ${
-                            chip.tone === 'emerald'
-                              ? 'text-emerald-300'
-                              : chip.tone === 'amber'
-                                ? 'text-amber-300'
-                                : chip.tone === 'sky'
-                                  ? 'text-sky-300'
-                                  : chip.tone === 'indigo'
-                                    ? 'text-indigo-300'
-                                    : 'text-slate-300'
-                          }`}
-                        >
-                          {chip.text}
-                        </span>
-                      </React.Fragment>
-                    )
-                  )}
+                <div className="pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10.5px] font-mono-num font-bold">
+                  {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip) => (
+                    <span
+                      key={chip.text}
+                      className={`whitespace-nowrap ${
+                        chip.tone === 'emerald'
+                          ? 'text-emerald-300'
+                          : chip.tone === 'amber'
+                            ? 'text-amber-300'
+                            : chip.tone === 'sky'
+                              ? 'text-sky-300'
+                              : chip.tone === 'indigo'
+                                ? 'text-indigo-300'
+                                : 'text-slate-300'
+                      }`}
+                    >
+                      {chip.text}
+                    </span>
+                  ))}
                 </div>
 
                 {active && (
@@ -137,7 +129,7 @@ export const DonateBoostsTab: React.FC<DonateBoostsTabProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => onBuySku(sku)}
-                className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] border border-emerald-300/70 text-slate-950 text-xs font-black font-mono-num transition shadow-[0_2px_10px_rgba(16,185,129,0.24)] disabled:opacity-50 whitespace-nowrap"
               >
                 {busy
                   ? isEn
@@ -175,7 +167,7 @@ export const DonateCashTab: React.FC<DonateCashTabProps> = ({
   <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
     <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-[linear-gradient(135deg,rgba(16,185,129,0.12)_0%,rgba(12,16,27,0.98)_68%)] border-b border-slate-800/90 rounded-t-2xl flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="w-7 h-7 rounded-lg bg-[#070a12] border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+        <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-emerald-400/32 to-emerald-600/15 border border-emerald-400/45 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.24)] flex items-center justify-center shrink-0">
           <Banknote className="w-3.5 h-3.5" />
         </span>
         <span className="font-bold text-[13px] text-emerald-200 tracking-tight truncate">
@@ -201,7 +193,7 @@ export const DonateCashTab: React.FC<DonateCashTabProps> = ({
             className="card-hover-lift rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 p-2 flex flex-col justify-between gap-1.5"
           >
             <div className="space-y-1.5">
-              <div className="relative h-14 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500/12 via-emerald-950/28 to-[#070b14] border border-emerald-500/20 flex items-center justify-center">
+              <div className="relative h-14 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500/24 via-teal-950/42 to-[#070b14] border border-emerald-400/35 shadow-[inset_0_1px_12px_rgba(52,211,153,0.16)] flex items-center justify-center">
                 <span
                   className="text-3xl leading-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
                   aria-hidden="true"
@@ -230,7 +222,7 @@ export const DonateCashTab: React.FC<DonateCashTabProps> = ({
               type="button"
               disabled={busy || capReached}
               onClick={() => onBuySku(sku)}
-              className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 active:scale-[0.97] border border-emerald-400/45 text-emerald-100 text-xs font-black font-mono-num transition disabled:opacity-45 whitespace-nowrap"
+              className="w-full min-h-[40px] px-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 active:scale-[0.97] border border-indigo-300/60 text-white text-xs font-black font-mono-num transition shadow-[0_2px_10px_rgba(99,102,241,0.28)] disabled:bg-slate-800 disabled:border-slate-700 disabled:text-slate-400 disabled:shadow-none disabled:opacity-100 whitespace-nowrap"
             >
               {capReached
                 ? isEn

@@ -2,7 +2,6 @@ import type {
   ClanRoleId,
   ClanRoleLabels,
   ClanWeeklyContractsProgress,
-  CopyTraderProfile,
 } from '../../types/game';
 import type { AdminGrantPayload, AdminPlayerRow } from '../../core/admin';
 import type { AdminTrafficSourcesResponse } from '../../core/attribution';
@@ -50,16 +49,6 @@ export async function fetchLeaderboard(
   const snap = await fetchLeaderboardSnapshot(season, limit, scope);
   return snap ? snap.rows : null;
 }
-
-/** Топ-трейдеры из рейтинга для копитрейдинга (реальные игроки + торговая сводка). */
-export async function fetchCopyTraders(
-  season: number,
-  limit = 12
-): Promise<CopyTraderProfile[] | null> {
-  const res = await request(`/copy-traders?season=${season}&limit=${limit}`);
-  return res && Array.isArray(res.traders) ? (res.traders as CopyTraderProfile[]) : null;
-}
-
 
 export interface RemoteInvitee {
   id: string;

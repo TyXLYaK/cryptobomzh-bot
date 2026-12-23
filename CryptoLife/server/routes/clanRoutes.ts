@@ -1278,28 +1278,42 @@ export async function handleClanRoutes(ctx: ServerRouteContext): Promise<Respons
     const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
     if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
-    const cRes = await db.query<{ founder_user_id: string; role_labels: unknown }>(
-      `select founder_user_id, role_labels from clans where tag = $1`,
-      [clanTag]
-    );
-    const clanRow = cRes.rows[0];
-    if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
-    if (String(clanRow.founder_user_id || '') !== String(uid)) {
-      return sendJson({ ok: false, error: 'leader_only' }, 403);
-    }
+    const txResult = await withTransaction(async (tx) => {
+      const cRes = await tx.query<{ founder_user_id: string; role_labels: unknown }>(
+        `select founder_user_id, role_labels from clans where tag = $1 for update`,
+        [clanTag]
+      );
+      const clanRow = cRes.rows[0];
+      if (!clanRow) return { status: 404 as const, error: 'clan_not_found' };
+      if (String(clanRow.founder_user_id || '') !== String(uid)) {
+        return { status: 403 as const, error: 'leader_only' };
+      }
 
-    const existingLabels = sanitizeRoleLabels(clanRow.role_labels);
-    const cleanLabels = sanitizeRoleLabels(body.roleLabels);
-    if (existingLabels.__announcement && cleanLabels.__announcement === undefined) {
-      cleanLabels.__announcement = existingLabels.__announcement;
-      cleanLabels.__announcementBy = existingLabels.__announcementBy;
-      cleanLabels.__announcementAt = existingLabels.__announcementAt;
+      const existingLabels = sanitizeRoleLabels(clanRow.role_labels);
+      const cleanLabels = sanitizeRoleLabels(body.roleLabels);
+      // Server-managed metadata MUST NEVER be writable via /api/clans/role-names
+      delete cleanLabels.__announcement;
+      delete cleanLabels.__announcementBy;
+      delete cleanLabels.__announcementAt;
+      delete cleanLabels.__research;
+      if (existingLabels.__announcement) {
+        cleanLabels.__announcement = existingLabels.__announcement;
+        cleanLabels.__announcementBy = existingLabels.__announcementBy;
+        cleanLabels.__announcementAt = existingLabels.__announcementAt;
+      }
+      if (existingLabels.__research) {
+        cleanLabels.__research = existingLabels.__research;
+      }
+      await tx.query(`update clans set role_labels = $2::jsonb where tag = $1`, [
+        clanTag,
+        JSON.stringify(cleanLabels),
+      ]);
+      return { status: 200 as const, roleLabels: cleanLabels };
+    });
+    if (txResult.status !== 200) {
+      return sendJson({ ok: false, error: txResult.error }, txResult.status);
     }
-    if (existingLabels.__research && cleanLabels.__research === undefined) {
-      cleanLabels.__research = existingLabels.__research;
-    }
-    await db.query(`update clans set role_labels = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(cleanLabels)]);
-    return sendJson({ ok: true, roleLabels: cleanLabels });
+    return sendJson({ ok: true, roleLabels: txResult.roleLabels });
   }
 
   if (path === '/api/clans/invite' && req.method === 'POST') {

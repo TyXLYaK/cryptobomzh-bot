@@ -44,9 +44,6 @@ const MarketPanel = lazyRetry(() =>
 const ListingPanel = lazyRetry(() =>
   import('./ListingPanel').then((m) => ({ default: m.ListingPanel }))
 );
-const CopyTradePanel = lazyRetry(() =>
-  import('./CopyTradePanel').then((m) => ({ default: m.CopyTradePanel }))
-);
 const P2PPanel = lazyRetry(() =>
   import('./P2PPanel').then((m) => ({ default: m.P2PPanel }))
 );
@@ -264,10 +261,6 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   handleLockedFeature('listing');
                   return;
                 }
-                if (sub === 'copy' && !unlockedFeatures.copy) {
-                  handleLockedFeature('copy');
-                  return;
-                }
                 playSfx('nav');
                 setMoreMenuOpen(false);
                 setOpenNavMenu(null);
@@ -298,12 +291,12 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
 
         {state.activeTab === 'market' && (() => {
           const showMarketServicesSwitcher =
-            unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy;
+            unlockedFeatures.p2p || unlockedFeatures.listing;
           const isTradingTerminalActive =
             state.marketTradeTab === 'spot' ||
             state.marketTradeTab === 'futures' ||
             state.marketTradeTab === 'options' ||
-            !['p2p', 'listing', 'copy'].includes(state.marketTradeTab);
+            !['p2p', 'listing'].includes(state.marketTradeTab);
 
           const allMarketSections = [
             {
@@ -363,25 +356,6 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
               },
             },
-            {
-              key: 'copy',
-              active: state.marketTradeTab === 'copy' && unlockedFeatures.copy,
-              unlocked: unlockedFeatures.copy,
-              icon: '🤖',
-              label: state.lang === 'en' ? 'Copy Trade' : 'Копитрейд',
-              subtitle:
-                state.lang === 'en' ? 'Follow top traders' : 'Автосделки за топами',
-              dot: Boolean(state.activeCopy),
-              activeCls: 'bg-sky-400 text-slate-950',
-              onClick: () => {
-                if (!unlockedFeatures.copy) {
-                  handleLockedFeature('copy');
-                  return;
-                }
-                if (state.marketTradeTab !== 'copy') playSfx('nav');
-                updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
-              },
-            },
           ];
 
           const unlockedSections = allMarketSections.filter((m) => m.unlocked);
@@ -396,8 +370,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
 
           const isSubServiceView =
             (state.marketTradeTab === 'p2p' && unlockedFeatures.p2p) ||
-            (state.marketTradeTab === 'listing' && unlockedFeatures.listing) ||
-            (state.marketTradeTab === 'copy' && unlockedFeatures.copy);
+            (state.marketTradeTab === 'listing' && unlockedFeatures.listing);
 
           return (
             <div className="space-y-1.5 sm:space-y-2">
@@ -441,19 +414,6 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   onEnterListing={actions.handleEnterListing}
                   onSellListing={actions.handleSellListing}
                 />
-              ) : state.marketTradeTab === 'copy' && unlockedFeatures.copy ? (
-                <CopyTradePanel
-                  state={state}
-                  coins={coins}
-                  liveTop={social.liveTop}
-                  liveCopyTraders={social.liveCopyTraders}
-                  onSetStake={actions.handleSetCopyStake}
-                  onSetStopLoss={actions.handleSetCopyStopLoss}
-                  onStartCopy={actions.handleStartCopyTrade}
-                  onStopCopy={actions.handleStopCopyTrade}
-                  onInspectPlayer={social.handleInspectPlayer}
-                  onOpenTop={() => actions.handleSwitchTab('social', undefined, 'top')}
-                />
               ) : (
                 <MarketPanel
                   state={state}
@@ -478,10 +438,6 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                     }
                     if (tab === 'listing' && !unlockedFeatures.listing) {
                       handleLockedFeature('listing');
-                      return;
-                    }
-                    if (tab === 'copy' && !unlockedFeatures.copy) {
-                      handleLockedFeature('copy');
                       return;
                     }
                     if (tab === 'p2p' && !unlockedFeatures.p2p) {

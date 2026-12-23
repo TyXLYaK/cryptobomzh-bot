@@ -105,7 +105,9 @@ export const SocialSeasonView: React.FC<SocialSeasonViewProps> = ({
               <span className="text-slate-400">
                 {league.next
                   ? `${isEn ? 'Next' : 'До'} ${league.next.icon} ${isEn ? league.next.enTitle : league.next.ruTitle}`
-                  : 'MAX'}
+                  : isEn
+                    ? 'MAX'
+                    : 'МАКС'}
               </span>
               <span className="text-slate-300 font-bold">
                 {league.next ? `${seasonPoints.toLocaleString('en-US')} / ${league.next.minSeasonPoints}` : '100%'}

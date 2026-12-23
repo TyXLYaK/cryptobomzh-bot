@@ -56,8 +56,8 @@ export async function handleMafiaRoutes(ctx: ServerRouteContext): Promise<Respon
     updated_at: string;
   }
 
-  const loadMafiaPlayers = async (roomId: number): Promise<MafiaPlayerRow[]> => {
-    const res = await db.query<Record<string, unknown>>(
+  const loadMafiaPlayers = async (roomId: number, executor: Pick<typeof db, 'query'> = db): Promise<MafiaPlayerRow[]> => {
+    const res = await executor.query<Record<string, unknown>>(
       `select user_id, seat, nick, avatar, is_ready, alive, role, voted_for_user_id, last_seen_at
        from mafia_room_players where room_id = $1 order by seat asc`,
       [roomId]
@@ -763,20 +763,27 @@ export async function handleMafiaRoutes(ctx: ServerRouteContext): Promise<Respon
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
     const body = await readJson(req, 2_000);
     const code = sanitizeMafiaRoomCode(body?.code);
-    const rRes = await db.query<DbMafiaRoom>(`select * from mafia_rooms where code = $1`, [code]);
-    const room = rRes.rows[0];
-    if (!room || Number(room.host_user_id) !== uid) return sendJson({ ok: false, error: 'forbidden' }, 403);
-    if (room.status !== 'lobby') return sendJson({ ok: false, error: 'already_started' }, 409);
+    const startTx = await withTransaction(async (tx) => {
+      const rRes = await tx.query<DbMafiaRoom>(
+        `select * from mafia_rooms where code = $1 for update`,
+        [code]
+      );
+      const room = rRes.rows[0];
+      if (!room || Number(room.host_user_id) !== uid) {
+        return { ok: false as const, status: 403, error: 'forbidden' };
+      }
+      if (room.status !== 'lobby') {
+        return { ok: false as const, status: 409, error: 'already_started' };
+      }
 
-    const players = await loadMafiaPlayers(Number(room.id));
-    if (players.length < MAFIA_MIN_PLAYERS) {
-      return sendJson({ ok: false, error: 'need_more_players' }, 400);
-    }
+      const players = await loadMafiaPlayers(Number(room.id), tx);
+      if (players.length < MAFIA_MIN_PLAYERS) {
+        return { ok: false as const, status: 400, error: 'need_more_players' };
+      }
 
-    const cfg = normalizeMafiaConfig(room.config);
-    const startGs = createEmptyMafiaGameState();
-    if (cfg.entryFeeUsd > 0) {
-      const debitRes = await withTransaction(async (tx) => {
+      const cfg = normalizeMafiaConfig(room.config);
+      const startGs = createEmptyMafiaGameState();
+      if (cfg.entryFeeUsd > 0) {
         const charged: number[] = [];
         for (const p of players) {
           const d = await applyRaceCashMutation(p.userId, -cfg.entryFeeUsd, true, tx);
@@ -784,40 +791,47 @@ export async function handleMafiaRoutes(ctx: ServerRouteContext): Promise<Respon
             for (const ru of charged) {
               await applyRaceCashMutation(ru, cfg.entryFeeUsd, false, tx);
             }
-            return { ok: false as const };
+            return { ok: false as const, status: 400, error: 'insufficient_balance' };
           }
           charged.push(p.userId);
         }
-        return { ok: true as const };
-      });
-      if (!debitRes.ok) {
-        return sendJson({ ok: false, error: 'insufficient_balance' }, 400);
+        startGs.potUsd = cfg.entryFeeUsd * players.length;
+        startGs.payoutSettled = false;
       }
-      startGs.potUsd = cfg.entryFeeUsd * players.length;
-      startGs.payoutSettled = false;
+
+      const roles = shuffleMafiaRoles(buildMafiaRolePool(players.length));
+      for (let i = 0; i < players.length; i++) {
+        await tx.query(
+          `update mafia_room_players set role = $3, alive = true, voted_for_user_id = null, is_ready = false
+           where room_id = $1 and user_id = $2`,
+          [Number(room.id), players[i].userId, roles[i]]
+        );
+      }
+      const revealEnds = new Date(Date.now() + MAFIA_ROLE_REVEAL_SEC * 1000).toISOString();
+      await tx.query(
+        `update mafia_rooms
+         set status = 'role_reveal', round_num = 1, phase_ends_at = $2, winner = '',
+             game_state = $3::jsonb, updated_at = now()
+         where id = $1 and status = 'lobby'`,
+        [Number(room.id), revealEnds, JSON.stringify(startGs)]
+      );
+      return {
+        ok: true as const,
+        roomId: Number(room.id),
+        playersCount: players.length,
+        potUsd: startGs.potUsd || 0,
+      };
+    });
+
+    if (!startTx.ok) {
+      return sendJson({ ok: false, error: startTx.error }, startTx.status);
     }
 
-    const roles = shuffleMafiaRoles(buildMafiaRolePool(players.length));
-    for (let i = 0; i < players.length; i++) {
-      await db.query(
-        `update mafia_room_players set role = $3, alive = true, voted_for_user_id = null, is_ready = false
-         where room_id = $1 and user_id = $2`,
-        [Number(room.id), players[i].userId, roles[i]]
-      );
-    }
-    const revealEnds = new Date(Date.now() + MAFIA_ROLE_REVEAL_SEC * 1000).toISOString();
-    await db.query(
-      `update mafia_rooms
-       set status = 'role_reveal', round_num = 1, phase_ends_at = $2, winner = '',
-           game_state = $3::jsonb, updated_at = now()
-       where id = $1`,
-      [Number(room.id), revealEnds, JSON.stringify(startGs)]
-    );
     await pushMafiaSystemMsg(
-      Number(room.id),
-      `🎬 Партия началась (${players.length} игроков${startGs.potUsd ? ` · банк $${startGs.potUsd}` : ''})! Изучите свою секретную роль — через ${MAFIA_ROLE_REVEAL_SEC}с наступит Ночь 1.`
+      startTx.roomId,
+      `🎬 Партия началась (${startTx.playersCount} игроков${startTx.potUsd ? ` · банк $${startTx.potUsd}` : ''})! Изучите свою секретную роль — через ${MAFIA_ROLE_REVEAL_SEC}с наступит Ночь 1.`
     );
-    const view = await buildDevMafiaView(Number(room.id), uid);
+    const view = await buildDevMafiaView(startTx.roomId, uid);
     rtNotifyRoomDirty('mafia', code, true);
     const myEconomy = await loadPlayerCashSnap(uid);
     return sendJson({ ok: true, room: view, myEconomy });
@@ -861,49 +875,65 @@ export async function handleMafiaRoutes(ctx: ServerRouteContext): Promise<Respon
       return sendJson({ ok: false, error: 'invalid_target' }, 400);
     }
 
-    const rRes = await db.query<DbMafiaRoom>(
-      `select r.* from mafia_rooms r
-       join mafia_room_players p on p.room_id = r.id and p.user_id = $2
-       where r.code = $1`,
-      [code, uid]
-    );
-    const room = rRes.rows[0];
-    if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
-    if (room.status !== 'night') return sendJson({ ok: false, error: 'not_night' }, 409);
+    const actionTx = await withTransaction(async (tx) => {
+      const rRes = await tx.query<DbMafiaRoom>(
+        `select r.* from mafia_rooms r
+         join mafia_room_players p on p.room_id = r.id and p.user_id = $2
+         where r.code = $1
+         for update of r`,
+        [code, uid]
+      );
+      const room = rRes.rows[0];
+      if (!room) return { ok: false as const, status: 404, error: 'not_in_room' };
+      if (room.status !== 'night') return { ok: false as const, status: 409, error: 'not_night' };
 
-    const players = await loadMafiaPlayers(Number(room.id));
-    const me = players.find((p) => p.userId === uid);
-    const target = players.find((p) => p.userId === targetUserId);
-    if (!me || !me.alive || !me.role || !MAFIA_ROLES[me.role].hasNightAction) {
-      return sendJson({ ok: false, error: 'no_night_ability' }, 403);
-    }
-    if (!target || !target.alive) return sendJson({ ok: false, error: 'invalid_target' }, 400);
-
-    const gs = normalizeMafiaGameState(room.game_state);
-    if (isMafiaTeamRole(me.role)) {
-      if (isMafiaTeamRole(target.role)) return sendJson({ ok: false, error: 'cannot_target_teammate' }, 400);
-      gs.nightActions.mafiaVotes[String(uid)] = targetUserId;
-    } else if (me.role === 'doctor') {
-      if (gs.lastDoctorTarget === targetUserId) {
-        return sendJson({ ok: false, error: 'consecutive_target_blocked' }, 400);
+      const players = await loadMafiaPlayers(Number(room.id), tx);
+      const me = players.find((p) => p.userId === uid);
+      const target = players.find((p) => p.userId === targetUserId);
+      if (!me || !me.alive || !me.role || !MAFIA_ROLES[me.role].hasNightAction) {
+        return { ok: false as const, status: 403, error: 'no_night_ability' };
       }
-      gs.nightActions.doctorTarget = targetUserId;
-    } else if (me.role === 'sheriff') {
-      if (targetUserId === uid) return sendJson({ ok: false, error: 'cannot_target_self' }, 400);
-      gs.nightActions.sheriffTarget = targetUserId;
-    } else if (me.role === 'blocker') {
-      if (targetUserId === uid) return sendJson({ ok: false, error: 'cannot_target_self' }, 400);
-      if (gs.lastBlockerTarget === targetUserId) {
-        return sendJson({ ok: false, error: 'consecutive_target_blocked' }, 400);
+      if (!target || !target.alive) {
+        return { ok: false as const, status: 400, error: 'invalid_target' };
       }
-      gs.nightActions.blockerTarget = targetUserId;
-    }
 
-    await db.query(
-      `update mafia_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`,
-      [Number(room.id), JSON.stringify(gs)]
-    );
-    const view = await buildDevMafiaView(Number(room.id), uid);
+      const gs = normalizeMafiaGameState(room.game_state);
+      if (isMafiaTeamRole(me.role)) {
+        if (isMafiaTeamRole(target.role)) {
+          return { ok: false as const, status: 400, error: 'cannot_target_teammate' };
+        }
+        gs.nightActions.mafiaVotes[String(uid)] = targetUserId;
+      } else if (me.role === 'doctor') {
+        if (gs.lastDoctorTarget === targetUserId) {
+          return { ok: false as const, status: 400, error: 'consecutive_target_blocked' };
+        }
+        gs.nightActions.doctorTarget = targetUserId;
+      } else if (me.role === 'sheriff') {
+        if (targetUserId === uid) {
+          return { ok: false as const, status: 400, error: 'cannot_target_self' };
+        }
+        gs.nightActions.sheriffTarget = targetUserId;
+      } else if (me.role === 'blocker') {
+        if (targetUserId === uid) {
+          return { ok: false as const, status: 400, error: 'cannot_target_self' };
+        }
+        if (gs.lastBlockerTarget === targetUserId) {
+          return { ok: false as const, status: 400, error: 'consecutive_target_blocked' };
+        }
+        gs.nightActions.blockerTarget = targetUserId;
+      }
+
+      await tx.query(
+        `update mafia_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`,
+        [Number(room.id), JSON.stringify(gs)]
+      );
+      return { ok: true as const, roomId: Number(room.id) };
+    });
+
+    if (!actionTx.ok) {
+      return sendJson({ ok: false, error: actionTx.error }, actionTx.status);
+    }
+    const view = await buildDevMafiaView(actionTx.roomId, uid);
     rtNotifyRoomDirty('mafia', code, false);
     return sendJson({ ok: true, room: view });
   }

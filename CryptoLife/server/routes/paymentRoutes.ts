@@ -372,6 +372,14 @@ export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Res
                 if (pUpd.rows[0]) {
                   syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
                 }
+              } else {
+                const pCur = await tx.query<{ stars_balance: number }>(
+                  `select stars_balance from players where user_id = $1`,
+                  [userId]
+                );
+                if (pCur.rows[0]) {
+                  syncedStarsBalance = Math.max(0, Math.floor(Number(pCur.rows[0].stars_balance) || 0));
+                }
               }
               const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
               const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
@@ -591,6 +599,14 @@ export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Res
             );
             if (pUpd.rows[0]) {
               syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+            }
+          } else {
+            const pCur = await tx.query<{ stars_balance: number }>(
+              `select stars_balance from players where user_id = $1`,
+              [extracted.userId]
+            );
+            if (pCur.rows[0]) {
+              syncedStarsBalance = Math.max(0, Math.floor(Number(pCur.rows[0].stars_balance) || 0));
             }
           }
           const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;

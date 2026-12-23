@@ -322,7 +322,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
                 }`}
               >
-                MAX
+                {state.lang === 'en' ? 'MAX' : 'МАКС'}
               </button>
             </div>
           </div>

@@ -40,7 +40,6 @@ export const TourHubModal: React.FC<TourHubModalProps> = ({
     if (ctx === 'market:options') return !unlockedFeatures.options;
     if (ctx === 'market:futures') return !unlockedFeatures.futures;
     if (ctx === 'market:listing') return !unlockedFeatures.listing;
-    if (ctx === 'market:copy') return !unlockedFeatures.copy;
     if (ctx === 'market:p2p') return !unlockedFeatures.p2p;
     if (ctx === 'city:bank') return !unlockedFeatures.bank;
     if (ctx === 'social:top' || ctx === 'social:season' || ctx === 'social:medals') return !unlockedFeatures.social;
@@ -61,7 +60,6 @@ export const TourHubModal: React.FC<TourHubModalProps> = ({
         { ctx: 'market:options' },
         { ctx: 'market:futures' },
         { ctx: 'market:listing' },
-        { ctx: 'market:copy' },
         { ctx: 'market:p2p' },
       ],
     },

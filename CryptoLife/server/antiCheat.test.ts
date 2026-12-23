@@ -7,6 +7,7 @@ import {
 import { applyCommand } from '../src/core/commands';
 import { buildSyncPayload } from '../src/core/achievements';
 import { SAVE_VERSION, buildBundle, hydrateState, loadGame, parseSave, serializeSave } from '../src/core/save';
+import { getTradingChallengeReward, getTradingChallengeWindow } from '../src/core/tradingChallenge';
 import { SEASON_PASS_TIERS, STORAGE_KEY } from '../src/data/gameData';
 import { createInitialCoins, createInitialState, getSeasonClockState } from '../src/utils/gameEngine';
 
@@ -106,11 +107,66 @@ describe('client save integrity signature & tampering fallback', () => {
     expect(parsed.bundle?.state.seenFeatureTutorials).toContain('options');
     expect(parsed.bundle?.state.seenFeatureTutorials).toContain('social');
     expect(parsed.bundle?.state.seenFeatureTutorials).toContain('listing');
-    expect(parsed.bundle?.state.seenFeatureTutorials).toContain('copy');
+    expect(parsed.bundle?.state.seenFeatureTutorials).toContain('clans');
 
     const hydrated = hydrateState(parsed.bundle);
     expect(hydrated.state.balance).toBe(540);
     expect(hydrated.state.seenFeatureTutorials).not.toContain('casino');
+    expect(hydrated.state.seenFeatureTutorials).not.toContain('copy' as any);
+  });
+
+  test('migrates legacy copy-trading saves by refunding activeCopy stake once and syncing cleanly through anti-cheat', () => {
+    const coins = createInitialCoins();
+    const nowMs = 1_750_000_000_000;
+    const legacyState = {
+      ...createInitialState(),
+      balance: 250,
+      marketTradeTab: 'copy' as any,
+      seenFeatureTutorials: ['bank', 'copy'] as any,
+      activeCopy: {
+        id: 'legacy_cp_1',
+        traderId: '42',
+        investedUsd: 120,
+        netStakeUsd: 119.4,
+      },
+      copyHistory: [{ id: 'old_1', pnlUsd: 15 }],
+      copyStakeAmount: 50,
+      copyStopLossPct: 25,
+    };
+
+    const hydrated = hydrateState({
+      version: 4,
+      savedAt: nowMs - 10_000,
+      state: legacyState as any,
+      coins: [],
+    });
+
+    expect(hydrated.state.balance).toBe(370);
+    expect(hydrated.state.marketTradeTab).toBe('spot');
+    expect(hydrated.state.seenFeatureTutorials).toEqual(['bank']);
+    expect((hydrated.state as any).activeCopy).toBeUndefined();
+    expect((hydrated.state as any).copyHistory).toBeUndefined();
+
+    // Syncing hydrated state against legacy server save with activeCopy produces zero net-worth delta
+    const syncCheck = sanitizeAndVerifySync({
+      existingState: legacyState as unknown as Record<string, unknown>,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...hydrated.state,
+        activeCopy: { id: 'stale', investedUsd: 50 },
+        copyHistory: [{ id: 'stale_h' }],
+      } as unknown as Record<string, unknown>,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(syncCheck.ok).toBe(true);
+    expect(syncCheck.balance).toBe(370);
+    expect('activeCopy' in syncCheck.verifiedState).toBe(false);
+    expect('copyHistory' in syncCheck.verifiedState).toBe(false);
+    expect('copyStakeAmount' in syncCheck.verifiedState).toBe(false);
+    expect('copyStopLossPct' in syncCheck.verifiedState).toBe(false);
   });
 });
 
@@ -1228,7 +1284,106 @@ describe('server authoritative sync verification', () => {
     expect(badOrders.verifiedState.spotLimitOrders).toEqual([]);
     expect(badOrders.verifiedState.userP2pOrders).toEqual([]);
   });
+
+  test('blocks forged boostVault.liquidationShields while allowing legitimate Trading Challenge shield claims', () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const coins = createInitialCoins();
+    const win = getTradingChallengeWindow(nowMs);
+    const existing = {
+      ...createInitialState(),
+      balance: 300,
+      stats: { ...createInitialState().stats, tradesCount: 2 },
+      boostVault: {
+        energyPool: 0,
+        antistressPool: 0,
+        tickets: {},
+        liquidationShields: 0,
+        dailyUsedDate: '2026-12-20',
+        dailyEnergyUsed: 0,
+        dailyStressUsed: 0,
+      },
+    };
+
+    // 1. Direct forgery of liquidationShields without pass/sprint claim -> flagged & clamped to 0
+    const forgedShields = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...existing,
+        boostVault: { ...existing.boostVault, liquidationShields: 5 },
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forgedShields.ok).toBe(false);
+    expect(forgedShields.reason).toBe('invalid_payload_values');
+    expect((forgedShields.verifiedState.boostVault as { liquidationShields: number }).liquidationShields).toBe(0);
+
+    // 2. Forged tradingChallenge claim with zero trade increase -> flagged & clamped
+    const forgedSprint = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...existing,
+        tradingChallenge: {
+          slotId: win.slotId,
+          coinId: win.coinId,
+          startedAtMs: nowMs - 60_000,
+          startNetWorth: 300,
+          targetRoiPct: win.targetRoiPct,
+          tradesOnCoin: 1,
+          bestRoiPct: 5,
+          claimed: true,
+        },
+        boostVault: { ...existing.boostVault, liquidationShields: 1 },
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forgedSprint.ok).toBe(false);
+    expect((forgedSprint.verifiedState.boostVault as { liquidationShields: number }).liquidationShields).toBe(0);
+
+    // 3. Legitimate tradingChallenge claim with trade activity passes cleanly and keeps +1 shield
+    const reward = getTradingChallengeReward(existing.housingId);
+    const legitSprint = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...existing,
+        balance: 300 + reward.cash,
+        seasonBonusPoints: reward.seasonPts,
+        stats: { ...existing.stats, tradesCount: 3 },
+        tradingChallenge: {
+          slotId: win.slotId,
+          coinId: win.coinId,
+          startedAtMs: nowMs - 60_000,
+          startNetWorth: 300,
+          targetRoiPct: win.targetRoiPct,
+          tradesOnCoin: 1,
+          bestRoiPct: win.targetRoiPct + 1,
+          claimed: true,
+        },
+        boostVault: {
+          ...existing.boostVault,
+          energyPool: reward.vaultEnergy,
+          liquidationShields: reward.liquidationShields,
+        },
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(legitSprint.ok).toBe(true);
+    expect((legitSprint.verifiedState.boostVault as { liquidationShields: number }).liquidationShields).toBe(1);
+    expect((legitSprint.verifiedState.boostVault as { energyPool: number }).energyPool).toBe(reward.vaultEnergy);
+  });
 });
+
 
 
 

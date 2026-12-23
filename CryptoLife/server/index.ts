@@ -9,6 +9,7 @@ import {
   normalizeNotifPrefs,
   notifyPlayerViaTelegramBot,
 } from './extraRoutes';
+import { BIG_WIN_TRADE_THRESHOLD_USD, announceBigWinInGlobalChat } from './bigWins';
 import { MAX_SERVER_PRICE_ALERTS, runPriceAlertsSweep } from './priceAlerts';
 import {
   runOfflineLimitOrderSweep,
@@ -78,11 +79,6 @@ import {
   verifyPaddleWebhookSignature,
   verifyWebPassword,
 } from './webAuthAndPaddle';
-import {
-  getCopyStyleParams,
-  getTraderPreviewTrades,
-  normalizeFavCoins,
-} from '../src/core/copytrade';
 import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
 import { parseAdminUserIds } from '../src/core/admin';
@@ -94,7 +90,7 @@ import {
 import { sharedServerMarket } from '../src/core/marketFeed';
 import { PRICE_TICK_MS } from '../src/core/world';
 import { INITIAL_COINS, SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
-import type { CoinId, CopyTraderRecentTrade, CopyTraderStyle, GameState } from '../src/types/game';
+import type { CoinId, GameState } from '../src/types/game';
 
 const PORT = Number(process.env.PORT || 8787);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -765,8 +761,13 @@ const server = Bun.serve<WsSocketData>({
             cheat_reason: string | null;
             syndicate_tag: string | null;
             referral_code: string | null;
+            display_name: string | null;
+            mafia_wins: number | null;
+            battleship_wins: number | null;
+            race_wins: number | null;
           }>(
-            `select is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code
+            `select is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code, display_name,
+                    mafia_wins, battleship_wins, race_wins
              from players where user_id = $1`,
             [uid]
           ),
@@ -1048,10 +1049,16 @@ const server = Bun.serve<WsSocketData>({
               Math.max(0, Math.trunc(Number(prevStatsRec.mafiaWins) || 0)) +
               Math.max(0, Math.trunc(Number(prevStatsRec.battleshipWins) || 0)) +
               Math.max(0, Math.trunc(Number(prevStatsRec.raceWins) || 0));
-            const nextMiniWins =
+            const serverMiniWins =
+              Math.max(0, Math.trunc(Number(playerRow?.mafia_wins) || 0)) +
+              Math.max(0, Math.trunc(Number(playerRow?.battleship_wins) || 0)) +
+              Math.max(0, Math.trunc(Number(playerRow?.race_wins) || 0));
+            const nextMiniWins = Math.min(
+              serverMiniWins,
               Math.max(0, Math.trunc(Number(nextStatsRec.mafiaWins) || 0)) +
-              Math.max(0, Math.trunc(Number(nextStatsRec.battleshipWins) || 0)) +
-              Math.max(0, Math.trunc(Number(nextStatsRec.raceWins) || 0));
+                Math.max(0, Math.trunc(Number(nextStatsRec.battleshipWins) || 0)) +
+                Math.max(0, Math.trunc(Number(nextStatsRec.raceWins) || 0))
+            );
             const miniWinsGain = Math.max(0, Math.min(10, nextMiniWins - prevMiniWins));
 
             const tradeXpDelta =
@@ -1061,7 +1068,7 @@ const server = Bun.serve<WsSocketData>({
 
             if (tradeXpDelta > 0 || tradesGain > 0 || miniWinsGain > 0) {
               const clanWcRes = await tx.query<{ weekly_contracts: unknown }>(
-                `select weekly_contracts from clans where tag = $1`,
+                `select weekly_contracts from clans where tag = $1 for update`,
                 [verified.syndicateTag]
               );
               if (clanWcRes.rows[0]) {
@@ -1080,6 +1087,68 @@ const server = Bun.serve<WsSocketData>({
             }
           }
         });
+
+        // Broadcast ONLY very big verified wins & luxury milestones to global chat (strictly cooldown-gated)
+        if (existingState && typeof existingState === 'object') {
+          const prevRec = existingState as Record<string, unknown>;
+          const nextRec = verified.verifiedState as Record<string, unknown>;
+          const actorName = String(playerRow?.display_name || 'Трейдер').trim().slice(0, 28) || 'Трейдер';
+
+          const prevHousing = String(prevRec.housingId || '');
+          const nextHousing = String(nextRec.housingId || '');
+          if (prevHousing !== 'home_penthouse' && nextHousing === 'home_penthouse') {
+            void announceBigWinInGlobalChat(
+              db,
+              uid,
+              'luxury_home',
+              `${actorName} переехал в Пентхаус!`
+            );
+          }
+
+          const prevCar = String(prevRec.carId || '');
+          const nextCar = String(nextRec.carId || '');
+          if (prevCar !== 'car_hyper' && nextCar === 'car_hyper') {
+            void announceBigWinInGlobalChat(
+              db,
+              uid,
+              'luxury_car',
+              `${actorName} купил Гиперкар!`
+            );
+          }
+
+          const prevTrades = Array.isArray(prevRec.tradeHistory) ? prevRec.tradeHistory : [];
+          const nextTrades = Array.isArray(nextRec.tradeHistory) ? nextRec.tradeHistory : [];
+          const prevTradeIds = new Set(
+            prevTrades
+              .map((t) => (t && typeof t === 'object' ? String((t as Record<string, unknown>).id || '') : ''))
+              .filter(Boolean)
+          );
+          let bestBigTrade: { pnlUsd: number; symbol: string } | null = null;
+          for (const entry of nextTrades) {
+            if (!entry || typeof entry !== 'object') continue;
+            const rec = entry as Record<string, unknown>;
+            const tid = String(rec.id || '');
+            if (!tid || prevTradeIds.has(tid)) continue;
+            const pnl = Number(rec.pnlUsd);
+            if (Number.isFinite(pnl) && pnl >= BIG_WIN_TRADE_THRESHOLD_USD) {
+              if (!bestBigTrade || pnl > bestBigTrade.pnlUsd) {
+                bestBigTrade = {
+                  pnlUsd: Math.round(pnl),
+                  symbol: String(rec.symbol || 'CRYPTO').slice(0, 12),
+                };
+              }
+            }
+          }
+          if (bestBigTrade) {
+            const formattedPnl = bestBigTrade.pnlUsd.toLocaleString('en-US');
+            void announceBigWinInGlobalChat(
+              db,
+              uid,
+              'big_trade',
+              `${actorName} закрыл сделку по ${bestBigTrade.symbol} в +$${formattedPnl}!`
+            );
+          }
+        }
 
         return sendJson({ ok: true, authoritative: true });
       }

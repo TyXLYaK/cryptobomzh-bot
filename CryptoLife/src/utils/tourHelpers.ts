@@ -7,7 +7,6 @@ export function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'm
     if (s.marketTradeTab === 'futures') return 'market:futures';
     if (s.marketTradeTab === 'options') return 'market:options';
     if (s.marketTradeTab === 'listing') return 'market:listing';
-    if (s.marketTradeTab === 'copy') return 'market:copy';
     if (s.marketTradeTab === 'p2p') return 'market:p2p';
     return 'market:spot';
   }

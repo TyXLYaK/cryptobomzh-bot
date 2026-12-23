@@ -11,7 +11,6 @@ import type {
   CitySubtab,
   Coin,
   CoinId,
-  CopyTraderProfile,
   FeatureUnlockId,
   GameState,
   OptionDirection,
@@ -172,32 +171,6 @@ export function useGameActionHandlers({
       return { ok: true, state: stateRef.current };
     }
     return dispatch({ type: 'sellListing', nowMs: Date.now() });
-  };
-  const handleSetCopyStake = (amount: number) =>
-    updateAndSave((s) => ({ ...s, copyStakeAmount: Math.max(0, amount) }));
-  const handleSetCopyStopLoss = (slPct: number) => {
-    playSfx('click');
-    updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
-  };
-  const handleStartCopyTrade = (trader: CopyTraderProfile, stake: number, stopLossPct: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовый запуск копитрейда за ${trader.nick} ($${Math.round(stake)} учебных) — баланс не тронут`,
-        `🎓 Sandbox copy-trade launch on ${trader.nick} ($${Math.round(stake)} test cash) — balance untouched`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'startCopyTrade', trader, stake, stopLossPct, nowMs: Date.now() });
-  };
-  const handleStopCopyTrade = () => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовая остановка копитрейда (реальные средства не затронуты)',
-        '🎓 Sandbox copy-trade stopped (real funds untouched)'
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'stopCopyTrade', nowMs: Date.now() });
   };
   const handleAnalyzeNews = () => {
     if (isTourSandbox) {
@@ -930,10 +903,6 @@ export function useGameActionHandlers({
     handleSetListingStake,
     handleEnterListing,
     handleSellListing,
-    handleSetCopyStake,
-    handleSetCopyStopLoss,
-    handleStartCopyTrade,
-    handleStopCopyTrade,
     handleAnalyzeNews,
     handleSpotTrade,
     handleSetSpotProtection,

@@ -12,7 +12,6 @@ import {
 } from '../utils/gameEngine';
 import { applyOfflinePassiveRecovery } from './balance';
 import { normalizeBoostVault } from './boostVault';
-import { normalizeCopyStyle, normalizeFavCoins } from './copytrade';
 import { sanitizeP2PTrust } from './p2pTrust';
 import { randomSeed } from './rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
@@ -267,7 +266,16 @@ export function hydrateState(
     Number(rawLegacyMines.stake) <= 100
       ? Number(rawLegacyMines.stake)
       : 0;
-  const legacyCasinoRefund = Number((legacyCrashRefund + legacyMinesRefund).toFixed(2));
+  const rawLegacyCopy = legacyRaw.activeCopy as { investedUsd?: unknown } | null | undefined;
+  const legacyCopyRefund =
+    rawLegacyCopy &&
+    typeof rawLegacyCopy === 'object' &&
+    Number.isFinite(Number(rawLegacyCopy.investedUsd)) &&
+    Number(rawLegacyCopy.investedUsd) > 0 &&
+    Number(rawLegacyCopy.investedUsd) <= 10_000
+      ? Number(rawLegacyCopy.investedUsd)
+      : 0;
+  const legacyRemovedRefund = Number((legacyCrashRefund + legacyMinesRefund + legacyCopyRefund).toFixed(2));
 
   const merged: GameState = {
     ...baseState,
@@ -279,7 +287,7 @@ export function hydrateState(
       Number(
         (
           (Number.isFinite(Number(parsed.state.balance)) ? Number(parsed.state.balance) : baseState.balance) +
-          legacyCasinoRefund
+          legacyRemovedRefund
         ).toFixed(2)
       )
     ),
@@ -340,6 +348,10 @@ export function hydrateState(
         tradesOnCoin: Math.max(0, Math.floor(Number(raw.tradesOnCoin) || 0)),
         bestRoiPct: Number.isFinite(Number(raw.bestRoiPct)) ? Number(raw.bestRoiPct) : 0,
         claimed: Boolean(raw.claimed),
+        excludedCashDelta:
+          Number.isFinite(Number(raw.excludedCashDelta)) && Number(raw.excludedCashDelta) > 0
+            ? Number(Number(raw.excludedCashDelta).toFixed(2))
+            : 0,
       };
     })(),
     tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
@@ -462,7 +474,6 @@ export function hydrateState(
         : parsed.state.marketTradeTab === 'futures' ||
             parsed.state.marketTradeTab === 'options' ||
             parsed.state.marketTradeTab === 'listing' ||
-            parsed.state.marketTradeTab === 'copy' ||
             parsed.state.marketTradeTab === 'p2p' ||
             parsed.state.marketTradeTab === 'spot'
           ? parsed.state.marketTradeTab
@@ -534,58 +545,6 @@ export function hydrateState(
         : null,
     optionHistory: Array.isArray(parsed.state.optionHistory)
       ? parsed.state.optionHistory.slice(0, 20)
-      : [],
-    copyStakeAmount: Math.max(
-      25,
-      Number.isFinite(Number(parsed.state.copyStakeAmount))
-        ? Number(parsed.state.copyStakeAmount)
-        : baseState.copyStakeAmount
-    ),
-    copyStopLossPct:
-      parsed.state.copyStopLossPct === 20 ||
-      parsed.state.copyStopLossPct === 35 ||
-      parsed.state.copyStopLossPct === 50
-        ? parsed.state.copyStopLossPct
-        : 35,
-    activeCopy:
-      parsed.state.activeCopy &&
-      typeof parsed.state.activeCopy === 'object' &&
-      typeof parsed.state.activeCopy.traderId === 'string' &&
-      parsed.state.activeCopy.traderId.trim().length > 0 &&
-      Number.isFinite(parsed.state.activeCopy.investedUsd) &&
-      parsed.state.activeCopy.investedUsd > 0 &&
-      Number.isFinite(parsed.state.activeCopy.netStakeUsd) &&
-      parsed.state.activeCopy.netStakeUsd > 0 &&
-      Number.isFinite(parsed.state.activeCopy.startSlotId) &&
-      parsed.state.activeCopy.startSlotId > 0
-        ? {
-            id: String(parsed.state.activeCopy.id || `cpy_${parsed.state.activeCopy.startSlotId}`),
-            traderId: String(parsed.state.activeCopy.traderId).trim().slice(0, 64),
-            traderNick: String(parsed.state.activeCopy.traderNick || parsed.state.activeCopy.traderId).slice(0, 32),
-            traderAvatar: String(parsed.state.activeCopy.traderAvatar || '👤').slice(0, 64),
-            traderTag: String(parsed.state.activeCopy.traderTag || '').trim().toUpperCase().slice(0, 4),
-            traderRank: Math.max(1, Math.floor(Number(parsed.state.activeCopy.traderRank) || 1)),
-            traderStyle: normalizeCopyStyle(parsed.state.activeCopy.traderStyle),
-            favCoins: normalizeFavCoins(
-              parsed.state.activeCopy.favCoins,
-              String(parsed.state.activeCopy.traderId)
-            ),
-            investedUsd: Number(parsed.state.activeCopy.investedUsd),
-            netStakeUsd: Number(parsed.state.activeCopy.netStakeUsd),
-            stopLossPct:
-              parsed.state.activeCopy.stopLossPct === 20 ||
-              parsed.state.activeCopy.stopLossPct === 35 ||
-              parsed.state.activeCopy.stopLossPct === 50
-                ? parsed.state.activeCopy.stopLossPct
-                : 35,
-            profitShareRate: Math.max(0, Math.min(0.3, Number(parsed.state.activeCopy.profitShareRate) || 0.15)),
-            startSlotId: Math.floor(Number(parsed.state.activeCopy.startSlotId)),
-            maxTrades: Math.max(1, Math.min(12, Math.floor(Number(parsed.state.activeCopy.maxTrades) || 6))),
-            startedAtMs: Number(parsed.state.activeCopy.startedAtMs) || Date.now(),
-          }
-        : null,
-    copyHistory: Array.isArray(parsed.state.copyHistory)
-      ? parsed.state.copyHistory.slice(0, 20)
       : [],
     socialSubtab:
       rawSocialSubtab === 'season' || rawSocialSubtab === 'medals'
@@ -887,15 +846,23 @@ export function hydrateState(
     };
   });
 
+  const mergedRec = merged as unknown as Record<string, unknown>;
+  delete mergedRec.activeCopy;
+  delete mergedRec.copyHistory;
+  delete mergedRec.copyStakeAmount;
+  delete mergedRec.copyStopLossPct;
+
+  const validFeatureSet = new Set<string>(FEATURE_UNLOCK_ORDER);
   if (!Array.isArray(parsed.state.seenFeatureTutorials) && merged.tutorialDone) {
     const unlocked = getUnlockedFeatures(merged, mergedCoins);
     merged.seenFeatureTutorials = FEATURE_UNLOCK_ORDER.filter((id) => unlocked[id]);
+  } else if (Array.isArray(merged.seenFeatureTutorials)) {
+    merged.seenFeatureTutorials = merged.seenFeatureTutorials.filter((id) => validFeatureSet.has(id));
   }
   if (
     (merged.marketTradeTab === 'futures' && !isFeatureUnlocked('futures', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'options' && !isFeatureUnlocked('options', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'listing' && !isFeatureUnlocked('listing', merged, mergedCoins)) ||
-    (merged.marketTradeTab === 'copy' && !isFeatureUnlocked('copy', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'p2p' && !isFeatureUnlocked('p2p', merged, mergedCoins))
   ) {
     merged.marketTradeTab = 'spot';
@@ -1001,7 +968,7 @@ const MIGRATIONS: Record<number, (bundle: SavedBundle) => SavedBundle> = {
         'options',
         'social',
         'listing',
-        'copy',
+        'clans',
       ];
       seen = Array.from(new Set([...seen, ...newlyGated]));
     }

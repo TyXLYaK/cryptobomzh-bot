@@ -1,7 +1,6 @@
 import { db, withTransaction } from '../db';
 import { notifyPlayerViaTelegramBot } from '../extraRoutes';
 import { depositRewardToBoostVault } from '../../src/core/boostVault';
-import { computeCopySessionState } from '../../src/core/copytrade';
 import { computeFuturesPnlAtPrice } from '../../src/core/futuresSettlement';
 import { getListingRoundOutcome, getListingRoundState } from '../../src/core/listing';
 import {
@@ -21,7 +20,6 @@ import {
   type TournamentTier,
 } from '../../src/core/tournaments';
 import type {
-  ActiveCopyPos,
   ActiveListingPos,
   ActiveOptionPos,
   FuturesPosition,
@@ -190,39 +188,6 @@ function computePositiveUnrealizedExchangePnl(
         if (Number.isFinite(estPnl) && estPnl > 0) {
           total += estPnl;
         }
-      }
-    }
-  }
-
-  // 5) Open Copy-Trading session (independent of spot priceMap)
-  const ac = state.activeCopy;
-  if (ac && typeof ac === 'object' && !Array.isArray(ac)) {
-    const copyPos = ac as Partial<ActiveCopyPos>;
-    const invested = Number(copyPos.investedUsd);
-    const netStake = Number(copyPos.netStakeUsd);
-    const startSlot = Number(copyPos.startSlotId);
-    const slPct = Number(copyPos.stopLossPct);
-    const profitShare = Number(copyPos.profitShareRate);
-    if (
-      typeof copyPos.traderId === 'string' &&
-      copyPos.traderId.length > 0 &&
-      Number.isFinite(invested) &&
-      invested > 0 &&
-      Number.isFinite(netStake) &&
-      netStake > 0 &&
-      Number.isFinite(startSlot) &&
-      Number.isFinite(slPct) &&
-      Number.isFinite(profitShare) &&
-      profitShare >= 0 &&
-      profitShare <= 1
-    ) {
-      try {
-        const computed = computeCopySessionState(copyPos as ActiveCopyPos, nowMs);
-        if (Number.isFinite(computed.pnlUsd) && computed.pnlUsd > 0) {
-          total += computed.pnlUsd;
-        }
-      } catch {
-        // Ignore malformed legacy copy session snapshots
       }
     }
   }

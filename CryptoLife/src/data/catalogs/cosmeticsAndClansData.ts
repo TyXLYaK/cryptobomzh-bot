@@ -788,8 +788,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'Быстрый стакан II',
     enName: 'Fast Orderbook II',
-    ruDesc: 'Проскальзывание -10% | Прибыль сделок +0.5%',
-    enDesc: 'Spot slippage -10% | Trading edge +0.5%',
+    ruDesc: 'Спред -10% | Комиссия спота -2.5%',
+    enDesc: 'Slippage -10% | Spot fee -2.5%',
   },
   {
     id: 'clan_slip_desk',
@@ -801,8 +801,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Прямой шлюз биржи III',
     enName: 'Direct Exchange Gateway III',
-    ruDesc: 'Проскальзывание -20% | Прибыль сделок +1.0%',
-    enDesc: 'Spot slippage -20% | Trading edge +1.0%',
+    ruDesc: 'Спред -20% | Комиссия спота -5%',
+    enDesc: 'Slippage -20% | Spot fee -5%',
   },
   {
     id: 'clan_trade_4',
@@ -814,8 +814,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Пул ликвидности IV',
     enName: 'Liquidity Pool IV',
-    ruDesc: 'Комиссия спота -6% | Прибыль сделок +0.5%',
-    enDesc: 'Spot fee -6% | Trading edge +0.5%',
+    ruDesc: 'Комиссия спота -8.5%',
+    enDesc: 'Spot fee -8.5%',
   },
   {
     id: 'clan_citadel',
@@ -1065,8 +1065,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Роутер ордеров III',
     enName: 'Order Router III',
-    ruDesc: 'Проскальзывание -12% | Прибыль сделок +0.5%',
-    enDesc: 'Spot slippage -12% | Trading edge +0.5%',
+    ruDesc: 'Спред -12% | Комиссия спота -2.5%',
+    enDesc: 'Slippage -12% | Spot fee -2.5%',
   },
   {
     id: 'clan_job_4',

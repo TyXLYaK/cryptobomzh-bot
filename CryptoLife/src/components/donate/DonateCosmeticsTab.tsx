@@ -251,7 +251,7 @@ export const DonateCosmeticsTab: React.FC<DonateCosmeticsTabProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onBuySku(sku)}
-                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] border border-emerald-300/70 text-slate-950 text-xs font-black font-mono-num transition shadow-[0_2px_10px_rgba(16,185,129,0.24)] disabled:opacity-50 whitespace-nowrap"
                     >
                       {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                     </button>
@@ -383,7 +383,7 @@ export const DonateCosmeticsTab: React.FC<DonateCosmeticsTabProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onBuySku(sku)}
-                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] border border-emerald-300/70 text-slate-950 text-xs font-black font-mono-num transition shadow-[0_2px_10px_rgba(16,185,129,0.24)] disabled:opacity-50 whitespace-nowrap"
                     >
                       {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                     </button>
@@ -482,7 +482,7 @@ export const DonateCosmeticsTab: React.FC<DonateCosmeticsTabProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onBuySku(sku)}
-                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                      className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] border border-emerald-300/70 text-slate-950 text-xs font-black font-mono-num transition shadow-[0_2px_10px_rgba(16,185,129,0.24)] disabled:opacity-50 whitespace-nowrap"
                     >
                       {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                     </button>
@@ -558,7 +558,7 @@ export const DonateCosmeticsTab: React.FC<DonateCosmeticsTabProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onBuySku(sku)}
-                      className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.98] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 shrink-0 whitespace-nowrap"
+                      className="min-h-[36px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] border border-emerald-300/70 text-slate-950 text-xs font-extrabold font-mono-num transition shadow-[0_2px_10px_rgba(16,185,129,0.24)] disabled:opacity-50 shrink-0 whitespace-nowrap"
                     >
                       {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
                     </button>

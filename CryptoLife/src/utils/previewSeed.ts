@@ -19,8 +19,8 @@ export function isAiStudioPreviewHost(): boolean {
 
 /**
  * Seeds an unlocked mid-game character ONLY in AI Studio preview so every tab
- * (Spot, Futures, Options, P2P, Listing, CopyTrade, Clans, Top, Friends, Shop, Bank, Minigames)
- * can be inspected and tested immediately without grinding 18 trades first.
+ * (Spot, Futures, Options, P2P, Listing, Clans, Top, Friends, Shop, Bank, Minigames)
+ * can be inspected and tested immediately without grinding 12 trades first.
  */
 export function applyAiStudioPreviewSeed(
   state: GameState,
@@ -34,13 +34,12 @@ export function applyAiStudioPreviewSeed(
   const allUnlocked =
     unlocked.bank &&
     unlocked.limit_orders &&
-    unlocked.options &&
-    unlocked.p2p &&
     unlocked.social &&
+    unlocked.clans &&
+    unlocked.p2p &&
+    unlocked.options &&
     unlocked.listing &&
-    unlocked.futures &&
-    unlocked.copy &&
-    unlocked.clans;
+    unlocked.futures;
   if (allUnlocked) return state;
 
   const btcPrice = coins.find((c) => c.id === 'BTC')?.price ?? 68000;

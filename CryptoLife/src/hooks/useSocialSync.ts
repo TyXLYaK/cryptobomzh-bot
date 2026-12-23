@@ -10,7 +10,6 @@ import type {
   ChatMessage,
   ClanWeeklyContractsProgress,
   Coin,
-  CopyTraderProfile,
   GameState,
 } from '../types/game';
 import { normalizeBoostVault } from '../core/boostVault';
@@ -45,7 +44,6 @@ import {
   fetchClanInvites,
   fetchClanRosterDetails,
   fetchClans,
-  fetchCopyTraders,
   fetchDmMessages,
   fetchDmThreads,
   fetchFriends,
@@ -162,7 +160,6 @@ export function useSocialSync({
   const [liveTopMeta, setLiveTopMeta] = useState<Omit<LeaderboardSnapshot, 'rows'> | null>(null);
   const [liveAllTimeTop, setLiveAllTimeTop] = useState<LeaderRow[] | null>(null);
   const [liveAllTimeTopMeta, setLiveAllTimeTopMeta] = useState<Omit<LeaderboardSnapshot, 'rows'> | null>(null);
-  const [liveCopyTraders, setLiveCopyTraders] = useState<CopyTraderProfile[] | null>(null);
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
   const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
   const [clanCapacityInfo, setClanCapacityInfo] = useState<ClanCapacityInfo | null>(null);
@@ -1047,31 +1044,23 @@ export function useSocialSync({
       const cur = stateRef.current;
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const viewingTop = cur.activeTab === 'social' && cur.socialSubtab === 'top';
-      const viewingCopy = cur.activeTab === 'market' && cur.marketTradeTab === 'copy';
-      if (viewingTop || viewingCopy) {
+      if (viewingTop) {
         void fetchLeaderboardSnapshot(season, 200).then((snap) => {
           if (!cancelled && snap) {
             setLiveTop(snap.rows);
             setLiveTopMeta({ totalPlayers: snap.totalPlayers, myRank: snap.myRank, myEntry: snap.myEntry });
           }
         });
-        if (viewingTop) {
-          void fetchLeaderboardSnapshot(season, 200, 'all').then((allSnap) => {
-            if (!cancelled && allSnap) {
-              setLiveAllTimeTop(allSnap.rows);
-              setLiveAllTimeTopMeta({
-                totalPlayers: allSnap.totalPlayers,
-                myRank: allSnap.myRank,
-                myEntry: allSnap.myEntry,
-              });
-            }
-          });
-        }
-        if (viewingCopy) {
-          void fetchCopyTraders(season, 12).then((traders) => {
-            if (!cancelled && traders) setLiveCopyTraders(traders);
-          });
-        }
+        void fetchLeaderboardSnapshot(season, 200, 'all').then((allSnap) => {
+          if (!cancelled && allSnap) {
+            setLiveAllTimeTop(allSnap.rows);
+            setLiveAllTimeTopMeta({
+              totalPlayers: allSnap.totalPlayers,
+              myRank: allSnap.myRank,
+              myEntry: allSnap.myEntry,
+            });
+          }
+        });
       }
       if (cur.activeTab === 'clans' || viewingTop) {
         void fetchClans().then((list) => {
@@ -1102,11 +1091,10 @@ export function useSocialSync({
     };
   }, [hydratingAuth, sessionReady, wsLive, stateRef]);
 
-  // Live leaderboard & copy-trading pool
+  // Live leaderboard
   useEffect(() => {
     const viewingTop = state.activeTab === 'social' && state.socialSubtab === 'top';
-    const viewingCopy = state.activeTab === 'market' && state.marketTradeTab === 'copy';
-    if (!sessionReady || (!viewingTop && !viewingCopy)) return;
+    if (!sessionReady || !viewingTop) return;
     let cancelled = false;
     const load = async (initial = false) => {
       if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -1119,10 +1107,9 @@ export function useSocialSync({
         if (cancelled) return;
       }
       const season = getSeasonClockState(Date.now()).seasonNumber;
-      const [snap, allSnap, traders] = await Promise.all([
+      const [snap, allSnap] = await Promise.all([
         fetchLeaderboardSnapshot(season, 200),
-        viewingTop ? fetchLeaderboardSnapshot(season, 200, 'all') : Promise.resolve(null),
-        viewingCopy ? fetchCopyTraders(season, 12) : Promise.resolve(null),
+        fetchLeaderboardSnapshot(season, 200, 'all'),
       ]);
       if (!cancelled && snap) {
         setLiveTop(snap.rows);
@@ -1140,7 +1127,6 @@ export function useSocialSync({
           myEntry: allSnap.myEntry,
         });
       }
-      if (!cancelled && traders) setLiveCopyTraders(traders);
     };
     void load(true);
     const id = window.setInterval(() => void load(false), wsLive ? 50_000 : 20_000);
@@ -1148,7 +1134,7 @@ export function useSocialSync({
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.socialSubtab, state.marketTradeTab, sessionReady, wsLive]);
+  }, [state.activeTab, state.socialSubtab, sessionReady, wsLive]);
 
   // Live clans list
   useEffect(() => {
@@ -1910,7 +1896,6 @@ export function useSocialSync({
     liveTopMeta,
     liveAllTimeTop,
     liveAllTimeTopMeta,
-    liveCopyTraders,
     liveClans,
     liveClanRoster,
     clanCapacityInfo,

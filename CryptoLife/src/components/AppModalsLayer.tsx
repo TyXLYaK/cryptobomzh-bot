@@ -1141,10 +1141,6 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
                   handleLockedFeature('listing');
                   return;
                 }
-                if (sub === 'copy' && !unlockedFeatures.copy) {
-                  handleLockedFeature('copy');
-                  return;
-                }
                 playSfx('nav');
                 setMoreMenuOpen(false);
                 setOpenNavMenu(null);

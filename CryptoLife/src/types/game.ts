@@ -28,11 +28,9 @@ export type ClanResearchBranchId = 'trading' | 'mind' | 'p2p' | 'whale' | 'hustl
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
-export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'copy' | 'p2p';
+export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'p2p';
 export type OptionDirection = 'up' | 'down';
 export type OptionDurationSec = 30 | 60;
-export type CopyTraderId = string;
-export type CopyTraderStyle = 'steady' | 'momentum' | 'degen';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
 export type SpotSide = 'buy' | 'sell';
@@ -44,7 +42,6 @@ export type FeatureUnlockId =
   | 'social'
   | 'listing'
   | 'futures'
-  | 'copy'
   | 'clans';
 
 export interface PremiumAvatarDef {
@@ -396,6 +393,8 @@ export interface TradingChallengeState {
   tradesOnCoin: number;
   bestRoiPct: number;
   claimed: boolean;
+  /** Non-trade cash windfalls (tasks, streaks, side jobs, pass, referrals) excluded from sprint ROI. */
+  excludedCashDelta?: number;
 }
 
 export interface TradeHistoryEntry {
@@ -678,69 +677,6 @@ export interface OptionHistoryEntry {
   time: string;
 }
 
-export interface CopyTraderRecentTrade {
-  coinId: CoinId;
-  side: 'LONG' | 'SHORT' | 'SPOT';
-  leverage: number;
-  returnPct: number;
-}
-
-export interface CopyTraderProfile {
-  id: string;
-  rank: number;
-  nick: string;
-  avatar: string;
-  tag: string;
-  cosmeticId?: string;
-  isOnline: boolean;
-  points: number;
-  netWorth: number;
-  tradesCount: number;
-  dailyPnl: number;
-  winRatePct: number;
-  style: CopyTraderStyle;
-  profitShareRate: number;
-  entryStress: number;
-  favCoins: CoinId[];
-  recentTrades: CopyTraderRecentTrade[];
-}
-
-export interface ActiveCopyPos {
-  id: string;
-  traderId: string;
-  traderNick: string;
-  traderAvatar: string;
-  traderTag: string;
-  traderRank: number;
-  traderStyle: CopyTraderStyle;
-  favCoins: CoinId[];
-  investedUsd: number;
-  netStakeUsd: number;
-  stopLossPct: number;
-  profitShareRate: number;
-  startSlotId: number;
-  maxTrades: number;
-  startedAtMs: number;
-}
-
-export interface CopyHistoryEntry {
-  id: string;
-  traderId: string;
-  traderNick: string;
-  traderAvatar: string;
-  traderRank: number;
-  investedUsd: number;
-  grossEquityUsd: number;
-  profitShareUsd: number;
-  payoutUsd: number;
-  pnlUsd: number;
-  tradesCount: number;
-  slTriggered: boolean;
-  autoSettled: boolean;
-  day: number;
-  time: string;
-}
-
 export interface ChatMessage {
   id: string;
   userId?: string;
@@ -804,10 +740,6 @@ export interface GameState {
   optionDurationSec: OptionDurationSec;
   activeOption: ActiveOptionPos | null;
   optionHistory: OptionHistoryEntry[];
-  copyStakeAmount: number;
-  copyStopLossPct: number;
-  activeCopy: ActiveCopyPos | null;
-  copyHistory: CopyHistoryEntry[];
   selectedCoin: CoinId;
   spotSide: SpotSide;
   spotQty: number;

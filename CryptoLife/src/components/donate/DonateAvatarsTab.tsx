@@ -179,7 +179,7 @@ export const DonateAvatarsTab: React.FC<DonateAvatarsTabProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => onBuySku(sku)}
-                className="w-full min-h-[40px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.97] border border-amber-400/45 text-amber-100 text-xs font-black font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                className="w-full min-h-[40px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] border border-emerald-300/70 text-slate-950 text-xs font-black font-mono-num transition shadow-[0_2px_10px_rgba(16,185,129,0.24)] disabled:opacity-50 whitespace-nowrap"
               >
                 {busy ? (isEn ? 'Processing...' : 'Покупка...') : formatBuyButtonLabel(sku)}
               </button>

@@ -8,7 +8,7 @@ import type {
   Lang,
   SpotLimitOrder,
 } from '../../types/game';
-import { formatUsdUnit } from '../../utils/gameEngine';
+import { formatUsdUnit, getSpotBreakevenPrice } from '../../utils/gameEngine';
 import { getFuturesTriggerPrices, resolveChartYBounds } from '../../utils/marketChartHelpers';
 import type { PriceAlert } from '../../utils/priceAlerts';
 import { computeEma } from '../../utils/technicalIndicators';
@@ -44,6 +44,7 @@ export interface DrawMarketChartParams {
   heldQty: number;
   avgEntry: number | undefined;
   spotFeeRate: number;
+  spotSlipRate?: number;
   inspectNormX: number | null;
   hasCachedServerCandles: boolean;
   prevScale: MarketChartScale | null;
@@ -70,6 +71,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     heldQty,
     avgEntry,
     spotFeeRate,
+    spotSlipRate = 0,
     inspectNormX,
     hasCachedServerCandles,
     prevScale,
@@ -344,14 +346,18 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
   };
 
   if (heldQty > 0 && avgEntry && avgEntry > 0) {
-    const breakeven = (avgEntry * (1 + spotFeeRate)) / Math.max(0.0001, 1 - spotFeeRate);
+    const breakeven = getSpotBreakevenPrice(avgEntry, spotSlipRate, spotFeeRate);
     const entryColor =
       activeCoin.price >= breakeven
         ? '#34d399'
         : activeCoin.price >= avgEntry
           ? '#38bdf8'
           : '#fb7185';
-    const entryTag = `${avgEntryTagPrefix} ${formatUsdUnit(avgEntry)}`;
+    const bePrefix = lang === 'en' ? 'B/E' : 'Б/У';
+    const showBeTag = breakeven > avgEntry * 1.0005;
+    const entryTag = showBeTag
+      ? `${avgEntryTagPrefix} ${formatUsdUnit(avgEntry)} · ${bePrefix} ${formatUsdUnit(breakeven)}`
+      : `${avgEntryTagPrefix} ${formatUsdUnit(avgEntry)}`;
     drawRefLine(avgEntry, entryColor, entryTag, false);
   }
 

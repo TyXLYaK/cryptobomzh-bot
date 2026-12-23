@@ -419,7 +419,14 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
       ? [{ icon: '📉', label: isEn ? 'Slippage Reduction' : 'Снижение спреда', value: `-${researchSummary.slipCutPct}%`, tone: 'sky' as const }]
       : []),
     ...(researchSummary.tradeEdgePct > 0
-      ? [{ icon: '📈', label: isEn ? 'Trade Edge' : 'Преимущество сделки', value: `+${researchSummary.tradeEdgePct}%`, tone: 'indigo' as const }]
+      ? [
+          {
+            icon: '💸',
+            label: isEn ? 'Extra Spot Fee Cut' : 'Доп. скидка на комиссию',
+            value: `-${Number((researchSummary.tradeEdgePct * 5).toFixed(1))}%`,
+            tone: 'indigo' as const,
+          },
+        ]
       : []),
     ...(researchSummary.p2pEdgePct > 0
       ? [{ icon: '💱', label: isEn ? 'P2P Margin Bonus' : 'Бонус к P2P', value: `+${researchSummary.p2pEdgePct}%`, tone: 'amber' as const }]
@@ -428,7 +435,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
       ? [{ icon: '⚡', label: isEn ? 'Max Energy Cap' : 'Макс. энергия', value: `+${researchSummary.maxFocusBonus}`, tone: 'emerald' as const }]
       : []),
     ...(researchSummary.maxStressBonus > 0
-      ? [{ icon: '🧠', label: isEn ? 'Max Composure Cap' : 'Макс. стрессоуст.', value: `+${researchSummary.maxStressBonus}`, tone: 'sky' as const }]
+      ? [{ icon: '🧠', label: isEn ? 'Max Calm Cap' : 'Макс. спокойствие', value: `+${researchSummary.maxStressBonus}`, tone: 'sky' as const }]
       : []),
     ...(researchSummary.focusRegenSecCut > 0
       ? [{ icon: '⏱️', label: isEn ? 'Energy Tick Speed' : 'Ускорение регена ⚡', value: isEn ? `-${researchSummary.focusRegenSecCut}s` : `-${researchSummary.focusRegenSecCut}с`, tone: 'emerald' as const }]
@@ -437,10 +444,10 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
       ? [{ icon: '🔋', label: isEn ? 'Passive Energy Regen' : 'Пассивный реген ⚡', value: `+${researchSummary.focusRegenAmountBonus}⚡`, tone: 'emerald' as const }]
       : []),
     ...(researchSummary.stressReliefSecCut > 0
-      ? [{ icon: '⏱️', label: isEn ? 'Composure Tick Speed' : 'Ускорение отдыха 🧠', value: isEn ? `-${researchSummary.stressReliefSecCut}s` : `-${researchSummary.stressReliefSecCut}с`, tone: 'sky' as const }]
+      ? [{ icon: '⏱️', label: isEn ? 'Calm Tick Speed' : 'Ускорение регена 🧠', value: isEn ? `-${researchSummary.stressReliefSecCut}s` : `-${researchSummary.stressReliefSecCut}с`, tone: 'sky' as const }]
       : []),
     ...(researchSummary.stressReliefAmountBonus > 0
-      ? [{ icon: '🧘', label: isEn ? 'Passive Composure Regen' : 'Пассивный отдых 🧠', value: `+${researchSummary.stressReliefAmountBonus}🧠`, tone: 'sky' as const }]
+      ? [{ icon: '🧘', label: isEn ? 'Passive Calm Regen' : 'Пассивный реген 🧠', value: `+${researchSummary.stressReliefAmountBonus}🧠`, tone: 'sky' as const }]
       : []),
     ...(researchSummary.morningFocusBonus > 0
       ? [{ icon: '☀️', label: isEn ? 'Daily Morning Energy' : 'Бонус утра ⚡', value: `+${researchSummary.morningFocusBonus}⚡`, tone: 'emerald' as const }]
@@ -563,7 +570,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
             <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
               <span>
                 XP <strong className="text-slate-200">{state.clanXp}</strong>
-                {clanLv.next ? ` / ${clanLv.next.minXp}` : ' MAX'}
+                {clanLv.next ? ` / ${clanLv.next.minXp}` : isEn ? ' MAX' : ' МАКС'}
               </span>
               <span>
                 {t.clanTreasuryLabel}:{' '}

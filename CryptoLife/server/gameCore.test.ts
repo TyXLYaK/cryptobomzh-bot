@@ -12,11 +12,9 @@ import {
 } from '../src/core/admin';
 import { DONATE_CATALOG, DONATE_CONFIG, PREMIUM_AVATARS } from '../src/core/donate';
 import { getSkuRubPrice } from '../src/core/promosAndAds';
-import {
-  buildCopyTraderFromLeaderRow,
-  computeCopySessionState,
-} from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
+import { settleFuturesPositionAtPrice } from '../src/core/futuresSettlement';
+import { getTradingChallengeProgress, getTradingChallengeWindow } from '../src/core/tradingChallenge';
 import { getClaimableReferralCount, REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
 import { createCounterRng } from '../src/core/rng';
@@ -65,12 +63,15 @@ import {
   createInitialCoins,
   createInitialState,
   formatUsdUnit,
+  generateSystemScamP2POffers,
   getClanRoleIcon,
   getClanRoleLabel,
   getGrossAssets,
   getNetWorth,
   getShopBonuses,
   getSpotFeeRate,
+  getSpotLiquidDepthUsd,
+  getTournamentBonusMult,
   hasClan,
 } from '../src/utils/gameEngine';
 import { closeDb, db, healthCheckDb, withTransaction } from './db';
@@ -785,124 +786,6 @@ describe('turbo options mechanics & anti-abuse', () => {
   });
 });
 
-describe('copy trading mechanics & anti-abuse', () => {
-  test('copies real Top leaderboard traders, blocks self-copy, enforces 40% cap, and settles cleanly', () => {
-    const coins = createInitialCoins();
-    const state = { ...createInitialState(), balance: 400 };
-    const quietStartMs = 3600_000 * 100 + 60_000;
-
-    const topTrader = buildCopyTraderFromLeaderRow(
-      {
-        id: '987654321',
-        nick: 'SatoshiWolf',
-        avatar: '🐺',
-        tag: 'WOLF',
-        points: 12500,
-        isPlayer: false,
-        isOnline: true,
-      },
-      1,
-      quietStartMs
-    );
-
-    // Blocks copying self/placeholder ID
-    const selfCopy = applyCommand(
-      state,
-      {
-        type: 'startCopyTrade',
-        trader: { ...topTrader, id: 'player' },
-        stake: 50,
-        stopLossPct: 35,
-        nowMs: quietStartMs,
-      },
-      { coins }
-    );
-    expect(selfCopy.ok).toBe(false);
-
-    // Min stake is $25
-    const tooSmall = applyCommand(
-      state,
-      { type: 'startCopyTrade', trader: topTrader, stake: 10, stopLossPct: 35, nowMs: quietStartMs },
-      { coins }
-    );
-    expect(tooSmall.ok).toBe(false);
-
-    // On $400 net worth, 40% cap is $160
-    const overCap = applyCommand(
-      state,
-      { type: 'startCopyTrade', trader: topTrader, stake: 200, stopLossPct: 35, nowMs: quietStartMs },
-      { coins }
-    );
-    expect(overCap.ok).toBe(false);
-    expect(overCap.error).toBe('limit');
-
-    // Valid copy entry ($100, netStake $99.50 after 0.5% fee)
-    const started = applyCommand(
-      state,
-      { type: 'startCopyTrade', trader: topTrader, stake: 100, stopLossPct: 35, nowMs: quietStartMs },
-      { coins }
-    );
-    expect(started.ok).toBe(true);
-    expect(started.state.balance).toBe(300);
-    expect(started.state.activeCopy?.traderNick).toBe('SatoshiWolf');
-    expect(started.state.activeCopy?.traderRank).toBe(1);
-    expect(started.state.activeCopy?.netStakeUsd).toBe(99.5);
-    expect(getGrossAssets(started.state, coins, quietStartMs)).toBe(399.5);
-
-    // Cannot open a second concurrent copy session
-    const second = applyCommand(
-      started.state,
-      { type: 'startCopyTrade', trader: topTrader, stake: 50, stopLossPct: 20, nowMs: quietStartMs + 5000 },
-      { coins }
-    );
-    expect(second.ok).toBe(false);
-    expect(second.error).toBe('already');
-
-    // Cannot auto-settle before 6 trades or SL
-    const prematureAuto = applyCommand(
-      started.state,
-      { type: 'settleFinishedCopyTrade', nowMs: quietStartMs + 35_000 },
-      { coins }
-    );
-    expect(prematureAuto.ok).toBe(false);
-    expect(prematureAuto.error).toBe('locked');
-
-    // Instant manual close at 0 trades refunds netStake and does NOT farm trade counters
-    const instantClose = applyCommand(
-      started.state,
-      { type: 'stopCopyTrade', nowMs: quietStartMs + 1000 },
-      { coins }
-    );
-    expect(instantClose.ok).toBe(true);
-    expect(instantClose.state.balance).toBe(399.5);
-    expect(instantClose.state.dailyStats.tradesToday).toBe(0);
-    expect(instantClose.state.stats.tradesCount).toBe(0);
-
-    // Full 6-trade progression (6 * 30s = 180s) settles cleanly & increments tradesToday
-    const endMs = quietStartMs + BALANCE.copy.maxTradesPerSession * BALANCE.copy.tradeIntervalMs;
-    const computedEnd = computeCopySessionState(started.state.activeCopy!, endMs);
-    expect(computedEnd.isFinished).toBe(true);
-    expect(computedEnd.tradesDone).toBeLessThanOrEqual(BALANCE.copy.maxTradesPerSession);
-    if (computedEnd.currentEquityUsd > 100) {
-      expect(computedEnd.profitShareUsd).toBeGreaterThan(0);
-    } else {
-      expect(computedEnd.profitShareUsd).toBe(0);
-    }
-
-    const finished = applyCommand(
-      started.state,
-      { type: 'settleFinishedCopyTrade', nowMs: endMs },
-      { coins }
-    );
-    expect(finished.ok).toBe(true);
-    expect(finished.state.activeCopy).toBeNull();
-    expect(finished.state.copyHistory.length).toBe(1);
-    expect(finished.state.copyHistory[0].traderNick).toBe('SatoshiWolf');
-    expect(finished.state.balance).toBe(Number((300 + computedEnd.payoutUsd).toFixed(2)));
-    expect(finished.state.dailyStats.tradesToday).toBe(1);
-  });
-});
-
 describe('secret admin grant logic & allowlists', () => {
   test('parseAdminUserIds parses valid positive integers only', () => {
     const ids = parseAdminUserIds('123456789, 0, -5, abc, 987654321');
@@ -1223,20 +1106,19 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
   });
 });
 
-describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => {
-  test('gates all 9 progressive stages strictly sequentially and blocks windfall mass-unlocks', () => {
+describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => {
+  test('gates all 8 progressive stages strictly sequentially, unlocks Clans early at Stage 4, and blocks windfall mass-unlocks', () => {
     const coins = createInitialCoins();
     const fresh = createInitialState();
     expect(FEATURE_UNLOCK_ORDER).toEqual([
       'bank',
       'limit_orders',
-      'options',
-      'p2p',
       'social',
+      'clans',
+      'p2p',
+      'options',
       'listing',
       'futures',
-      'copy',
-      'clans',
     ]);
 
     const atStart = getUnlockedFeatures(fresh, coins);
@@ -1254,16 +1136,16 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     expect(windfallOneTrade.futures).toBe(false);
     expect(windfallOneTrade.clans).toBe(false);
 
-    // Completing 2 spot trades unlocks limit_orders (Stage 2), but options (Stage 3) remains locked
+    // Completing 2 spot trades unlocks limit_orders (Stage 2), while social (Stage 3) remains locked
     const stageTwo = getUnlockedFeatures(
       { ...fresh, balance: 120, stats: { ...fresh.stats, tradesCount: 2 } },
       coins
     );
     expect(stageTwo.bank).toBe(true);
     expect(stageTwo.limit_orders).toBe(true);
-    expect(stageTwo.options).toBe(false);
+    expect(stageTwo.social).toBe(false);
 
-    // Hands-on mastery in limit orders unlocks options (Stage 3)
+    // Hands-on mastery in limit orders unlocks social (Stage 3), and Clans (Stage 4) stays locked until 5 trades or housing upgrade
     const stageThree = getUnlockedFeatures(
       {
         ...fresh,
@@ -1283,12 +1165,21 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
       },
       coins
     );
-    expect(stageThree.options).toBe(true);
-    expect(stageThree.p2p).toBe(false);
+    expect(stageThree.social).toBe(true);
+    expect(stageThree.clans).toBe(false);
 
-    // Full progressive chain via incremental trades opens all 9 stages by 18 trades
+    // Early Clans unlock at Stage 4 via 5 trades (or upgrading housing after Stage 3)
+    const stageFourClans = getUnlockedFeatures(
+      { ...fresh, stats: { ...fresh.stats, tradesCount: 5 } },
+      coins
+    );
+    expect(stageFourClans.social).toBe(true);
+    expect(stageFourClans.clans).toBe(true);
+    expect(stageFourClans.p2p).toBe(false);
+
+    // Full progressive chain via incremental trades opens all 8 stages by 12 trades
     const allUnlocked = getUnlockedFeatures(
-      { ...fresh, stats: { ...fresh.stats, tradesCount: 18 } },
+      { ...fresh, stats: { ...fresh.stats, tradesCount: 12 } },
       coins
     );
     for (const key of FEATURE_UNLOCK_ORDER) {
@@ -1296,7 +1187,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
   });
 
-  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 21 screens including Whale Waves', () => {
+  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 20 screens including Whale Waves', () => {
     expect(TUTORIAL_STEPS).toBe(5);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
@@ -1308,7 +1199,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     expect(TUTORIAL_CONTENT[4].ruTitle).toContain('Склад');
     expect(TUTORIAL_CONTENT[4].enTitle).toContain('Boost Vault');
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(21);
+    expect(contexts.length).toBe(20);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {
@@ -2109,7 +2000,179 @@ describe('live futures TP/SL edit & 1-tap Breakeven lock', () => {
     // hydrateState must preserve negative breakeven slPct instead of clamping to 1
     const hydrated = hydrateState({ version: 4, state: beLocked.state, coins: upCoins });
     expect(hydrated.state.futuresPos?.slPct).toBe(-0.5);
+
+    // Even if ROE temporarily dips below +2%, player can still adjust TP while preserving breakeven SL (-0.5)
+    const dipCoins = coins.map((c) => (c.id === 'BTC' ? { ...c, price: btc.price * 1.001 } : c));
+    const tpAdjusted = applyCommand(
+      beLocked.state,
+      { type: 'updateFuturesTpSl', tpPct: 60, slPct: -0.5 },
+      { coins: dipCoins }
+    );
+    expect(tpAdjusted.ok).toBe(true);
+    expect(tpAdjusted.state.futuresPos?.tpPct).toBe(60);
+    expect(tpAdjusted.state.futuresPos?.slPct).toBe(-0.5);
   });
 });
+
+describe('audit regression guards: exploits, accounting, balance', () => {
+  test('buyRiskyP2P enforces per-offer USD cap and blocks infinite offer spamming', () => {
+    const coins = createInitialCoins();
+    const base = { ...createInitialState(), balance: 50_000, focus: 100 };
+    const offers = generateSystemScamP2POffers(base.day, 0);
+    expect(offers.length).toBeGreaterThan(0);
+    const offer = offers[0];
+    const coin = coins.find((c) => c.id === offer.coinId)!;
+    const maxOfferUsd = Number(Math.max(10, offer.qty * coin.price * offer.priceMult).toFixed(2));
+
+    const first = applyCommand(
+      base,
+      { type: 'buyRiskyP2P', offerId: offer.id, amountUsd: maxOfferUsd + 500 },
+      { coins }
+    );
+    expect(first.ok).toBe(true);
+    expect(first.state.p2pSellerUsedToday[offer.id]).toBe(maxOfferUsd);
+
+    const second = applyCommand(
+      { ...first.state, focus: 100, stress: 100 },
+      { type: 'buyRiskyP2P', offerId: offer.id, amountUsd: 50 },
+      { coins }
+    );
+    expect(second.ok).toBe(false);
+    expect(second.error).toBe('limit');
+  });
+
+  test('spotTrade preserves avgEntryPrices when an open P2P sell order holds the same coin', () => {
+    const coins = createInitialCoins();
+    const sol = coins.find((c) => c.id === 'SOL')!;
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const state = {
+      ...createInitialState(),
+      selectedCoin: 'SOL' as const,
+      holdings: { ...createInitialState().holdings, SOL: 2 },
+      avgEntryPrices: { SOL: sol.price * 0.8 },
+      userP2pOrders: [
+        {
+          id: 'p2p_sell_1',
+          side: 'sell' as const,
+          coinId: 'SOL' as const,
+          qty: 3,
+          rate: sol.price * 1.05,
+          method: 'Card',
+          lockedUsd: 0,
+          lockedCoinQty: 3,
+          createdAtMs: nowMs - 10_000,
+          fillAtMs: nowMs + 60_000,
+        },
+      ],
+    };
+    const sold = applyCommand(state, { type: 'spotTrade', side: 'sell', qty: 2, nowMs }, { coins });
+    expect(sold.ok).toBe(true);
+    expect(sold.state.holdings.SOL).toBe(0);
+    expect(sold.state.avgEntryPrices.SOL).toBe(sol.price * 0.8);
+  });
+
+  test('negative PnL is never amplified by positive tournament multipliers and futures losses award 0 Clan XP', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    // Find a coin with a positive tournament multiplier (mult > 1) on futures
+    const featuredCoin = coins.find(
+      (c) => getTournamentBonusMult(createInitialState(), 'futures', c.id, nowMs).mult > 1
+    );
+    const targetCoin = featuredCoin || coins[0];
+    const tMult = getTournamentBonusMult(createInitialState(), 'futures', targetCoin.id, nowMs).mult;
+
+    const base = {
+      ...createInitialState(),
+      balance: 500,
+      selectedCoin: targetCoin.id,
+      syndicateId: 'syn_custom',
+      customSyndicate: { tag: 'TEST', name: 'Test Clan', icon: '🐺', isFounder: true },
+      clanXp: 50,
+      dailyTournamentPnl: 0,
+      futuresPos: {
+        coinId: targetCoin.id,
+        side: 'long' as const,
+        entryPrice: targetCoin.price,
+        margin: 100,
+        leverage: 10,
+        tpPct: 50,
+        slPct: 20,
+        openedAtMs: nowMs - 5_000,
+      },
+    };
+
+    // -2.5% drop on 10x long => -25% ROE triggers SL
+    const dropPrice = Number((targetCoin.price * 0.975).toFixed(6));
+    const settled = settleFuturesPositionAtPrice(base, dropPrice, nowMs);
+    expect(settled.closed).toBe(true);
+    expect(settled.summary?.pnlUsd).toBeLessThan(0);
+    // Clan XP must NOT increase on a losing futures close
+    expect(settled.state.clanXp).toBe(50);
+    // Tournament PnL must equal raw negative pnl (not multiplied by tMult > 1)
+    expect(settled.state.dailyTournamentPnl).toBe(settled.summary?.pnlUsd);
+    if (tMult > 1) {
+      expect(Math.abs(settled.state.dailyTournamentPnl)).toBeLessThan(
+        Math.abs((settled.summary?.pnlUsd ?? 0) * tMult)
+      );
+    }
+
+    // Same invariant for manual closeFutures
+    const dropCoins = coins.map((c) => (c.id === targetCoin.id ? { ...c, price: dropPrice } : c));
+    const manualClose = applyCommand(base, { type: 'closeFutures', nowMs }, { coins: dropCoins });
+    expect(manualClose.ok).toBe(true);
+    expect(manualClose.state.dailyTournamentPnl).toBe(settled.summary?.pnlUsd);
+  });
+
+  test('getSpotLiquidDepthUsd scales with actual shop upgrades', () => {
+    const base = createInitialState();
+    const baseDepth = getSpotLiquidDepthUsd(base);
+    const upgraded = {
+      ...base,
+      upgrades: {
+        ...base.upgrades,
+        terminal_pro: true,
+        terminal_v3: true,
+        upg_low_latency: true,
+        upg_pro_desk: true,
+      },
+    };
+    const upgradedDepth = getSpotLiquidDepthUsd(upgraded);
+    expect(upgradedDepth).toBeGreaterThanOrEqual(Math.round(baseDepth * 1.9));
+  });
+
+  test('15-min trading sprint excludes non-trade cash windfalls (daily tasks, streaks) from ROI', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const win = getTradingChallengeWindow(nowMs);
+    const base = {
+      ...createInitialState(),
+      balance: 200,
+      selectedCoin: win.coinId,
+      dailyStats: { ...createInitialState().dailyStats, tradesToday: 10 },
+    };
+
+    const started = applyCommand(base, { type: 'startTradingChallenge', nowMs }, { coins });
+    expect(started.ok).toBe(true);
+
+    // Claiming a daily task gives cash windfall -> must be excluded from sprint ROI
+    const afterTask = applyCommand(
+      started.state,
+      { type: 'claimTask', taskId: 'dt_trades', nowMs: nowMs + 1_000 },
+      { coins }
+    );
+    expect(afterTask.ok).toBe(true);
+    expect(afterTask.state.balance).toBeGreaterThan(started.state.balance);
+    expect(afterTask.state.tradingChallenge?.excludedCashDelta).toBeGreaterThan(0);
+
+    const progress = getTradingChallengeProgress(
+      afterTask.state.tradingChallenge,
+      getNetWorth(afterTask.state, coins),
+      nowMs + 2_000
+    );
+    expect(progress.liveRoiPct).toBe(0);
+    expect(progress.canClaim).toBe(false);
+  });
+});
+
 
 

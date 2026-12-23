@@ -52,7 +52,6 @@ import { evaluateAchievements } from '../src/core/achievements';
 import { applyCommand } from '../src/core/commands';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import { hydrateState } from '../src/core/save';
-import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 import {
   calculateSeasonalP2PTrust,
@@ -102,42 +101,6 @@ describe('game economy balance', () => {
     expect(avgHoldReturn).toBeGreaterThan(0.65);
     expect(avgHoldReturn).toBeLessThan(0.98);
     expect(avgPeakReturn).toBeGreaterThan(1.3);
-  });
-
-  test('copy trading blind-session EV stays balanced below 1.03x across all trader styles', () => {
-    const sessionsPerStyle = 300;
-    const baseHourMs = 3600_000 * 1000;
-
-    for (const styleDef of Object.values(COPY_STYLE_PARAMS)) {
-      let totalReturnMult = 0;
-      for (let i = 0; i < sessionsPerStyle; i++) {
-        const startMs = baseHourMs + i * 3600_000;
-        const pos = {
-          id: `bal_${styleDef.style}_${i}`,
-          traderId: `top_player_${i}`,
-          traderNick: `TopPlayer${i}`,
-          traderAvatar: '👤',
-          traderTag: 'TOP',
-          traderRank: 1,
-          traderStyle: styleDef.style,
-          favCoins: ['BTC', 'ETH', 'SOL', 'TON'] as const,
-          investedUsd: 100,
-          netStakeUsd: Number((100 * (1 - BALANCE.copy.entryFeeRate)).toFixed(2)),
-          stopLossPct: 35,
-          profitShareRate: styleDef.profitShareRate,
-          startSlotId: Math.floor(startMs / BALANCE.copy.tradeIntervalMs),
-          maxTrades: BALANCE.copy.maxTradesPerSession,
-          startedAtMs: startMs,
-        };
-        const endMs = startMs + BALANCE.copy.maxTradesPerSession * BALANCE.copy.tradeIntervalMs;
-        const computed = computeCopySessionState(pos as any, endMs);
-        totalReturnMult += computed.payoutUsd / 100;
-      }
-
-      const avgReturn = totalReturnMult / sessionsPerStyle;
-      expect(avgReturn).toBeGreaterThan(0.9);
-      expect(avgReturn).toBeLessThan(1.03);
-    }
   });
 });
 

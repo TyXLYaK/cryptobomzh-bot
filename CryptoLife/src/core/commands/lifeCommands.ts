@@ -721,6 +721,7 @@ export function handleLifeCommand(
             tradesOnCoin: 0,
             startedAtMs: nowMs,
             claimed: false,
+            excludedCashDelta: 0,
           },
         },
       };

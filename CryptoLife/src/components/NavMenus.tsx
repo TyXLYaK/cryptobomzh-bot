@@ -499,7 +499,6 @@ function areNavPropsEqual(prev: NavMenusSharedProps, next: NavMenusSharedProps):
     a.boostVault !== b.boostVault ||
     a.donate !== b.donate ||
     Boolean(a.activeListing) !== Boolean(b.activeListing) ||
-    Boolean(a.activeCopy) !== Boolean(b.activeCopy) ||
     Boolean(a.activeOption) !== Boolean(b.activeOption) ||
     Boolean(a.activeSideJob) !== Boolean(b.activeSideJob) ||
     a.userP2pOrders.length !== b.userP2pOrders.length
@@ -551,13 +550,11 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
           item.id === 'market'
             ? state.activeListing
               ? 'bg-indigo-400'
-              : state.activeCopy
-                ? 'bg-sky-400'
-                : state.activeOption
-                  ? 'bg-amber-400'
-                  : unlockedFeatures.p2p && state.userP2pOrders.length > 0
-                    ? 'bg-indigo-400'
-                    : null
+              : state.activeOption
+                ? 'bg-amber-400'
+                : unlockedFeatures.p2p && state.userP2pOrders.length > 0
+                  ? 'bg-indigo-400'
+                  : null
             : item.id === 'city' && state.activeSideJob
               ? 'bg-sky-400'
               : item.id === 'clans' && hasClanAlert
@@ -742,13 +739,11 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
               item.id === 'market'
                 ? state.activeListing
                   ? 'bg-indigo-400'
-                  : state.activeCopy
-                    ? 'bg-sky-400'
-                    : state.activeOption
-                      ? 'bg-amber-400'
-                      : unlockedFeatures.p2p && state.userP2pOrders.length > 0
-                        ? 'bg-indigo-400'
-                        : null
+                  : state.activeOption
+                    ? 'bg-amber-400'
+                    : unlockedFeatures.p2p && state.userP2pOrders.length > 0
+                      ? 'bg-indigo-400'
+                      : null
                 : item.id === 'city' && state.activeSideJob
                   ? 'bg-sky-400'
                   : item.id === 'clans' && hasClanAlert

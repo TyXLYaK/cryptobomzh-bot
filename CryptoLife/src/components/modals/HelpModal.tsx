@@ -23,9 +23,9 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
         {
           icon: <GraduationCap className="w-3.5 h-3.5 text-emerald-300" />,
           badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
-          title: '9-Stage Progression',
+          title: '8-Stage Progression',
           tone: 'text-emerald-300',
-          body: 'Start with Spot, Shop & Side Jobs. Bank, P2P, Limits, Options, Top, Listings, Futures, Copy Trade & Clans unlock as you trade.',
+          body: 'Start with Spot, Shop & Side Jobs. Bank, Limits, Top, Clans, P2P, Options, Listings & Futures unlock as you trade.',
         },
         {
           icon: <Package className="w-3.5 h-3.5 text-amber-300" />,
@@ -40,7 +40,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
           badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
           title: 'Exchange & P2P',
           tone: 'text-emerald-300',
-          body: 'Spot (0.4% base fee, dashed AVG entry line & touch crosshair), dynamic news hints ($3–$15), Limits, 30s/60s Options, Listings, Futures (x2–x50), Copy Trade & Escrow P2P (±2.2%, 0.25% fee).',
+          body: 'Spot (0.4% base fee, dashed AVG entry line & touch crosshair), dynamic news hints ($3–$15), Limits, 30s/60s Options, Listings, Futures (x2–x50) & Escrow P2P (±2.2%, 0.25% fee).',
         },
         {
           icon: <Briefcase className="w-3.5 h-3.5 text-sky-300" />,
@@ -61,9 +61,9 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
         {
           icon: <GraduationCap className="w-3.5 h-3.5 text-emerald-300" />,
           badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
-          title: 'Пошаговое открытие (9 этапов)',
+          title: 'Пошаговое открытие (8 этапов)',
           tone: 'text-emerald-300',
-          body: 'Старт со Спота, Магазина и Подработок. Дальше по сделкам открываются Банк, P2P, Лимитки, Опционы, Топ, Листинг, Фьючерсы, Копитрейд и Кланы.',
+          body: 'Старт со Спота, Магазина и Подработок. Дальше по сделкам открываются Банк, Лимитки, Топ, Кланы, P2P, Опционы, Листинг и Фьючерсы.',
         },
         {
           icon: <Package className="w-3.5 h-3.5 text-amber-300" />,
@@ -78,7 +78,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
           badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
           title: 'Биржа и P2P',
           tone: 'text-emerald-300',
-          body: 'Спот (от 0.4%, пунктир «ВХОД» и прицел по касанию), анализ новостей ($3–$15 по капиталу), Лимитки, Опционы 30с/60с, Листинг, Фьючерсы до x50, Копитрейд и эскроу P2P (±2.2%, ком. 0.25%).',
+          body: 'Спот (от 0.4%, пунктир «ВХОД» и прицел по касанию), анализ новостей ($3–$15 по капиталу), Лимитки, Опционы 30с/60с, Листинг, Фьючерсы до x50 и эскроу P2P (±2.2%, ком. 0.25%).',
         },
         {
           icon: <Briefcase className="w-3.5 h-3.5 text-sky-300" />,
@@ -102,7 +102,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
     options: '⏱️',
     listing: '🚀',
     futures: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
-    copytrade: '🤝',
     leverage: '⚖️',
     focus: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
     stress: <MentalIcon className="w-3.5 h-3.5 shrink-0" />,

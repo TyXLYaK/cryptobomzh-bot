@@ -27,13 +27,14 @@ export const STAT_CHIP_CLASS: Record<StatChipTone, string> = {
 
 export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatChip[] {
   const en = lang === 'en';
+  const maxUnit = en ? 'max' : 'макс';
   const chips: StatChip[] = [];
 
   if (bonus.maxFocusBonus) {
-    chips.push({ text: `+${bonus.maxFocusBonus}⚡/max`, tone: 'emerald' });
+    chips.push({ text: `+${bonus.maxFocusBonus}⚡/${maxUnit}`, tone: 'emerald' });
   }
   if (bonus.maxStressBonus) {
-    chips.push({ text: `+${bonus.maxStressBonus}🧠/max`, tone: 'sky' });
+    chips.push({ text: `+${bonus.maxStressBonus}🧠/${maxUnit}`, tone: 'sky' });
   }
   if (bonus.focusRegenSecCut) {
     chips.push({
@@ -100,7 +101,8 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
     });
   }
   if (bonus.tradeEdge) {
-    const feePct = Math.round(bonus.tradeEdge * 500);
+    const rawFeePct = Math.round(bonus.tradeEdge * 5000) / 10;
+    const feePct = Number.isInteger(rawFeePct) ? String(rawFeePct) : rawFeePct.toFixed(1);
     chips.push({
       text: en ? `-${feePct}% fee` : `-${feePct}% ком.`,
       tone: 'indigo',
@@ -119,31 +121,31 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
 
 export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatChip[] {
   const en = lang === 'en';
+  const maxUnit = en ? 'max' : 'макс';
   switch (upgradeId) {
     // Branch 1: Trading
     case 'clan_fee_cut':
       return [
-        { text: en ? '-6% fee' : '-6% ком.', tone: 'sky' },
+        { text: en ? '-6% fee' : '-6% ком.', tone: 'indigo' },
         { text: '⚔️ +2% PnL', tone: 'emerald' },
       ];
     case 'clan_trade_2':
       return [
-        { text: en ? '-10% slip' : '-10% спред', tone: 'sky' },
-        { text: en ? '+0.5% edge' : '+0.5% сделка', tone: 'indigo' },
+        { text: en ? '-10% slip' : '-10% спред', tone: 'indigo' },
+        { text: en ? '-2.5% fee' : '-2.5% ком.', tone: 'indigo' },
       ];
     case 'clan_slip_desk':
       return [
-        { text: en ? '-20% slip' : '-20% спред', tone: 'sky' },
-        { text: en ? '+1% edge' : '+1% сделка', tone: 'indigo' },
+        { text: en ? '-20% slip' : '-20% спред', tone: 'indigo' },
+        { text: en ? '-5% fee' : '-5% ком.', tone: 'indigo' },
       ];
     case 'clan_trade_4':
       return [
-        { text: en ? '-6% fee' : '-6% ком.', tone: 'sky' },
-        { text: en ? '+0.5% edge' : '+0.5% сделка', tone: 'indigo' },
+        { text: en ? '-8.5% fee' : '-8.5% ком.', tone: 'indigo' },
       ];
     case 'clan_citadel':
       return [
-        { text: en ? '-10% fee' : '-10% ком.', tone: 'sky' },
+        { text: en ? '-10% fee' : '-10% ком.', tone: 'indigo' },
         { text: '+1% P2P', tone: 'amber' },
         { text: '⚔️ +8% PnL', tone: 'emerald' },
       ];
@@ -151,39 +153,39 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
     // Branch 2: Mind
     case 'clan_stress_lounge':
       return [
-        { text: '+10⚡/max', tone: 'emerald' },
-        { text: '+10🧠/max', tone: 'sky' },
+        { text: `+10⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+10🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '+3⚡/day' : '+3⚡/утро', tone: 'emerald' },
         { text: en ? '⏱️-10s ⚡' : '⏱️-10с ⚡', tone: 'emerald' },
       ];
     case 'clan_mind_2':
       return [
-        { text: '+12⚡/max', tone: 'emerald' },
-        { text: '+12🧠/max', tone: 'sky' },
+        { text: `+12⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+12🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '+3⚡/food' : '+3⚡/еда', tone: 'emerald' },
         { text: en ? '+3🧠/day' : '+3🧠/утро', tone: 'sky' },
         { text: en ? '⏱️-15s 🧠' : '⏱️-15с 🧠', tone: 'sky' },
       ];
     case 'clan_sleep_suite':
       return [
-        { text: '+14⚡/max', tone: 'emerald' },
-        { text: '+14🧠/max', tone: 'sky' },
+        { text: `+14⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+14🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '+6⚡/sleep' : '+6⚡/сон', tone: 'emerald' },
         { text: en ? '+5🧠/sleep' : '+5🧠/сон', tone: 'sky' },
         { text: en ? '+1⚡/regen' : '+1⚡/пассив', tone: 'emerald' },
       ];
     case 'clan_vip_lounge':
       return [
-        { text: '+16⚡/max', tone: 'emerald' },
-        { text: '+16🧠/max', tone: 'sky' },
+        { text: `+16⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+16🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '+5⚡/day' : '+5⚡/утро', tone: 'emerald' },
         { text: en ? '⏱️-15s 🧠' : '⏱️-15с 🧠', tone: 'sky' },
         { text: '⚔️ +4% PnL', tone: 'amber' },
       ];
     case 'clan_mind_5':
       return [
-        { text: '+18⚡/max', tone: 'emerald' },
-        { text: '+18🧠/max', tone: 'sky' },
+        { text: `+18⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+18🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '+6⚡/sleep' : '+6⚡/сон', tone: 'emerald' },
         { text: en ? '+5🧠/sleep' : '+5🧠/сон', tone: 'sky' },
         { text: en ? '⏱️-10s ⚡' : '⏱️-10с ⚡', tone: 'emerald' },
@@ -209,7 +211,7 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
     case 'clan_p2p_5':
       return [
         { text: '+1.5% P2P', tone: 'amber' },
-        { text: en ? '-5% fee' : '-5% ком.', tone: 'sky' },
+        { text: en ? '-5% fee' : '-5% ком.', tone: 'indigo' },
       ];
 
     // Branch 4: Whales
@@ -240,8 +242,8 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
       ];
     case 'clan_job_agency':
       return [
-        { text: en ? '-12% slip' : '-12% спред', tone: 'sky' },
-        { text: en ? '+0.5% edge' : '+0.5% сделка', tone: 'indigo' },
+        { text: en ? '-12% slip' : '-12% спред', tone: 'indigo' },
+        { text: en ? '-2.5% fee' : '-2.5% ком.', tone: 'indigo' },
       ];
     case 'clan_job_4':
       return [
@@ -250,7 +252,7 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
       ];
     case 'clan_job_5':
       return [
-        { text: en ? '-6% fee' : '-6% ком.', tone: 'sky' },
+        { text: en ? '-6% fee' : '-6% ком.', tone: 'indigo' },
         { text: en ? '+5⚡/sleep' : '+5⚡/сон', tone: 'emerald' },
         { text: '⚔️ +4% PnL', tone: 'amber' },
       ];
@@ -262,17 +264,18 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
 
 export function getDonateBoostChips(boostId: DonateBoostId, lang: 'ru' | 'en'): StatChip[] {
   const en = lang === 'en';
+  const maxUnit = en ? 'max' : 'макс';
   switch (boostId) {
     case 'boost_focus_24h':
       return [
-        { text: '+25🧠/max', tone: 'sky' },
+        { text: `+25🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '⏱️-10s 🧠' : '⏱️-10с 🧠', tone: 'sky' },
         { text: en ? '+8⚡/sleep' : '+8⚡/сон', tone: 'emerald' },
         { text: en ? '+4⚡/food' : '+4⚡/еда', tone: 'emerald' },
       ];
     case 'boost_energy_24h':
       return [
-        { text: '+25⚡/max', tone: 'emerald' },
+        { text: `+25⚡/${maxUnit}`, tone: 'emerald' },
         { text: en ? '⏱️-15s ⚡' : '⏱️-15с ⚡', tone: 'emerald' },
         { text: en ? '+6⚡/day' : '+6⚡/утро', tone: 'emerald' },
         { text: en ? '+4🧠/day' : '+4🧠/утро', tone: 'sky' },
@@ -280,28 +283,28 @@ export function getDonateBoostChips(boostId: DonateBoostId, lang: 'ru' | 'en'): 
     case 'boost_job_24h':
       return [
         { text: '+1% P2P', tone: 'amber' },
-        { text: en ? '+0.6% edge' : '+0.6% сделка', tone: 'indigo' },
+        { text: en ? '-3% fee' : '-3% ком.', tone: 'indigo' },
         { text: en ? '+4⚡/food' : '+4⚡/еда', tone: 'emerald' },
         { text: en ? '+4🧠/sleep' : '+4🧠/сон', tone: 'sky' },
       ];
     case 'boost_trader_24h':
       return [
-        { text: '+20⚡/max', tone: 'emerald' },
-        { text: '+20🧠/max', tone: 'sky' },
-        { text: en ? '🛡️ no panic' : '🛡️ антипаника', tone: 'indigo' },
-        { text: en ? '+1% edge' : '+1% сделка', tone: 'indigo' },
+        { text: `+20⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+20🧠/${maxUnit}`, tone: 'sky' },
+        { text: en ? '-15% slip' : '-15% спред', tone: 'indigo' },
+        { text: en ? '-5% fee' : '-5% ком.', tone: 'indigo' },
       ];
     case 'boost_vip_7d':
       return [
-        { text: '+35⚡/max', tone: 'emerald' },
-        { text: '+35🧠/max', tone: 'sky' },
+        { text: `+35⚡/${maxUnit}`, tone: 'emerald' },
+        { text: `+35🧠/${maxUnit}`, tone: 'sky' },
         { text: en ? '+1⚡/regen' : '+1⚡/пассив', tone: 'emerald' },
         { text: en ? '+1🧠/regen' : '+1🧠/пассив', tone: 'sky' },
         { text: en ? '⏱️-15s ⚡' : '⏱️-15с ⚡', tone: 'emerald' },
         { text: en ? '⏱️-5s 🧠' : '⏱️-5с 🧠', tone: 'sky' },
         { text: en ? '+8⚡/day' : '+8⚡/утро', tone: 'emerald' },
         { text: en ? '+5🧠/day' : '+5🧠/утро', tone: 'sky' },
-        { text: en ? '+0.8% edge' : '+0.8% сделка', tone: 'indigo' },
+        { text: en ? '-4% fee' : '-4% ком.', tone: 'indigo' },
       ];
     default:
       return [];

@@ -37,13 +37,12 @@ export interface FeatureUnlockDef {
 export const FEATURE_UNLOCK_ORDER: FeatureUnlockId[] = [
   'bank',
   'limit_orders',
-  'options',
-  'p2p',
   'social',
+  'clans',
+  'p2p',
+  'options',
   'listing',
   'futures',
-  'copy',
-  'clans',
 ];
 
 export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
@@ -109,9 +108,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Once live price crosses the dashed chart line, your order executes automatically!',
     ],
     ruTip:
-      'Чтобы открыть следующий режим (Быстрые опционы), выставь хотя бы 1 лимитный ордер на Споте или сделай 4 сделки.',
+      'Чтобы открыть следующий этап (Рейтинг, Сезон и Медали), выставь 1 лимитный ордер на Споте или сделай 3 сделки.',
     enTip:
-      'To unlock Turbo Options next, place 1 Limit Order on Spot or complete 4 Spot trades.',
+      'To unlock Top, Season & Medals next, place 1 Limit Order on Spot or complete 3 trades.',
     ruCta: 'Попробовать лимитки',
     enCta: 'Try Limit Orders',
     targetTab: 'market',
@@ -126,97 +125,14 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     }),
   },
 
-  options: {
-    id: 'options',
-    icon: '⏱️',
-    accentClass: 'amber',
-    ruName: 'Быстрые опционы (30с / 60с)',
-    enName: 'Turbo Options (30s / 60s)',
-    ruBadge: 'Этап 3 | Прогнозы',
-    enBadge: 'Stage 3 | Predictions',
-    ruSummary:
-      'Короткие прогнозы «ВЫШЕ» или «НИЖЕ» цены входа за 30 или 60 секунд с заранее известной выплатой.',
-    enSummary:
-      'Quick 30s or 60s predictions on whether price ends Higher or Lower than entry for a fixed payout.',
-    ruSteps: [
-      'На «Бирже» перейди во вкладку «Опционы», выбери время (30с или 60с) и сумму (до 25% капитала).',
-      'Нажми «ВЫШЕ» или «НИЖЕ» — текущая цена зафиксируется как линия старта (Страйк).',
-      'Если к концу таймера цена сдвинулась в твою сторону хотя бы на цент — сразу получаешь профит!',
-    ],
-    enSteps: [
-      'On Exchange, open Options, choose 30s or 60s duration, and pick your stake (up to 25% of net worth).',
-      'Tap HIGHER or LOWER — your strike price locks immediately.',
-      'Finish on the right side of the strike when the timer hits zero to claim the fixed payout!',
-    ],
-    ruTip:
-      'Сыграй 1 быстрый опцион на $10 (30 секунд) или доведи число сделок до 6 — откроется живой P2P-обменник!',
-    enTip:
-      'Complete 1 quick $10 Turbo Option (30s) or reach 6 trades to unlock P2P Exchange next!',
-    ruCta: 'К опционам',
-    enCta: 'Try Options',
-    targetTab: 'market',
-    targetMarketTab: 'options',
-    tourContextId: 'market:options',
-    requiresFeature: 'limit_orders',
-    checkOwnCondition: (s) =>
-      s.spotLimitOrders.length > 0 ||
-      s.stats.tradesCount >= 4 ||
-      s.optionHistory.length > 0 ||
-      s.activeOption !== null,
-    progressText: (s) => ({
-      ru: `Выстави 1 лимитный ордер или сделай 4 сделки (${Math.min(4, s.stats.tradesCount)}/4)`,
-      en: `Place 1 Limit Order or reach 4 trades (${Math.min(4, s.stats.tradesCount)}/4)`,
-    }),
-  },
-
-  p2p: {
-    id: 'p2p',
-    icon: '🤝',
-    accentClass: 'indigo',
-    ruName: 'P2P-обменник',
-    enName: 'P2P Exchange',
-    ruBadge: 'Этап 4 | Живой обмен',
-    enBadge: 'Stage 4 | Player Desk',
-    ruSummary:
-      'Торговля напрямую с реальными игроками через эскроу: забирай чужие предложения или выставляй свой курс обмена.',
-    enSummary:
-      'Trade directly with real players via safe escrow: take live offers or post your own custom exchange rate.',
-    ruSteps: [
-      'Открой «Биржа» → «Обмен»: во вкладке «Биржа» видны активные заявки других игроков.',
-      'Хочешь свой курс? Перейди в «Мои ордера» и создай заявку на покупку или продажу — монеты резервируются безопасно.',
-      'За успешные обмены игроки ставят оценки: высокий рейтинг доверия повышает твои лимиты!',
-    ],
-    enSteps: [
-      'Open Exchange → P2P Desk: browse live offers posted by other real players.',
-      'Want your own rate? Post a buy or sell order in My Orders — funds lock safely in escrow.',
-      'Earn positive deal ratings to expand your maximum P2P trade limit!',
-    ],
-    ruTip:
-      'Проведи 1 сделку/ордер в P2P или сделай 8 сделок на бирже, чтобы открыть Рейтинг, Сезон и Медали!',
-    enTip:
-      'Complete 1 P2P order/swap or reach 8 trades to unlock Leaderboard, Season & Medals!',
-    ruCta: 'Открыть P2P',
-    enCta: 'Open P2P',
-    targetTab: 'market',
-    targetMarketTab: 'p2p',
-    tourContextId: 'market:p2p',
-    requiresFeature: 'options',
-    checkOwnCondition: (s) =>
-      s.optionHistory.length >= 1 || s.stats.p2pDealsCount >= 1 || s.stats.tradesCount >= 6,
-    progressText: (s) => ({
-      ru: `Закрой 1 опцион (${Math.min(1, s.optionHistory.length)}/1) или сделай 6 сделок (${Math.min(6, s.stats.tradesCount)}/6)`,
-      en: `Finish 1 Option (${Math.min(1, s.optionHistory.length)}/1) or reach 6 trades (${Math.min(6, s.stats.tradesCount)}/6)`,
-    }),
-  },
-
   social: {
     id: 'social',
     icon: '🏆',
     accentClass: 'emerald',
     ruName: 'Рейтинг, Сезон и Медали',
     enName: 'Top, Season & Medals',
-    ruBadge: 'Этап 5 | Лиги и Топ',
-    enBadge: 'Stage 5 | Rankings',
+    ruBadge: 'Этап 3 | Лиги и Топ',
+    enBadge: 'Stage 3 | Rankings',
     ruSummary:
       'Живой рейтинг всех игроков и кланов, 21-дневная сезонная гонка и эксклюзивные награды для Топ-10.',
     enSummary:
@@ -232,16 +148,144 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'In Medals, equip earned frames and cosmetics permanently.',
     ],
     ruTip:
-      'Улучши жильё в Магазине (выберись из коробки!) или сделай 10 сделок — откроется Листинг новых токенов!',
+      'Улучши жильё в Магазине (выберись из коробки!) или сделай 5 сделок — сразу откроются Кланы и командные баффы!',
     enTip:
-      'Upgrade housing in the Shop (leave the cardboard box!) or reach 10 trades to unlock Token Launchpad!',
+      'Upgrade housing in the Shop (leave the cardboard box!) or reach 5 trades to unlock Clans & team perks next!',
     ruCta: 'Открыть Топ',
     enCta: 'Open Top',
     targetTab: 'social',
     tourContextId: 'social:top',
+    requiresFeature: 'limit_orders',
+    checkOwnCondition: (s) =>
+      s.spotLimitOrders.length > 0 || s.stats.tradesCount >= 3,
+    progressText: (s) => ({
+      ru: `Выстави 1 лимитный ордер или сделай 3 сделки (${Math.min(3, s.stats.tradesCount)}/3)`,
+      en: `Place 1 Limit Order or reach 3 trades (${Math.min(3, s.stats.tradesCount)}/3)`,
+    }),
+  },
+
+  clans: {
+    id: 'clans',
+    icon: '🛡️',
+    accentClass: 'sky',
+    ruName: 'Кланы (20 уровней) и Сезон кланов',
+    enName: 'Clans (20 Levels) & Clan Season',
+    ruBadge: 'Этап 4 | Кланы и команда',
+    enBadge: 'Stage 4 | Clans & Team',
+    ruSummary:
+      'Объединяйся с игроками: качай клан до 20 уровня, открывай баффы казны и борись за Топ-10 кланов сезона.',
+    enSummary:
+      'Team up with real players: level clans to Lv.20, unlock treasury perks, and battle for Season Top-10.',
+    ruSteps: [
+      'Вступи в активный клан или создай свой за $50 с тегом и девизом.',
+      'Пополняй казну и закрывай прибыльные сделки от $10 — уровень клана не откатывается, даже если участники уходят.',
+      'Баффы казны режут комиссии и повышают лимит ⚡/🧠 до 220, а при уходе главы власть переходит старшему заму.',
+    ],
+    enSteps: [
+      'Join an active clan or found your own for $50 with a custom tag and motto.',
+      'Fund the treasury and close profitable $10+ trades — clan level never rolls back when members leave.',
+      'Treasury perks cut fees and raise ⚡/🧠 caps to 220; leadership auto-passes to the senior deputy if the leader leaves.',
+    ],
+    ruTip:
+      'Вступи в клан или сделай 6 сделок, чтобы открыть живой P2P-обменник с игроками!',
+    enTip:
+      'Join a clan or reach 6 trades to unlock the live player-to-player P2P Exchange next!',
+    ruCta: 'Открыть Кланы',
+    enCta: 'Open Clans',
+    targetTab: 'clans',
+    tourContextId: 'clans',
+    requiresFeature: 'social',
+    checkOwnCondition: (s) =>
+      s.housingId !== 'home_box' ||
+      Boolean(s.customSyndicate) ||
+      s.stats.tradesCount >= 5,
+    progressText: (s) => ({
+      ru: `Улучши жильё в Магазине или сделай 5 сделок (${Math.min(5, s.stats.tradesCount)}/5)`,
+      en: `Upgrade housing in Shop or reach 5 trades (${Math.min(5, s.stats.tradesCount)}/5)`,
+    }),
+  },
+
+  p2p: {
+    id: 'p2p',
+    icon: '🤝',
+    accentClass: 'indigo',
+    ruName: 'P2P-обменник',
+    enName: 'P2P Exchange',
+    ruBadge: 'Этап 5 | Живой обмен',
+    enBadge: 'Stage 5 | Player Desk',
+    ruSummary:
+      'Торговля напрямую с реальными игроками через эскроу: забирай чужие предложения или выставляй свой курс обмена.',
+    enSummary:
+      'Trade directly with real players via safe escrow: take live offers or post your own custom exchange rate.',
+    ruSteps: [
+      'Открой «Биржа» → «Обмен»: во вкладке «Биржа» видны активные заявки других игроков.',
+      'Хочешь свой курс? Перейди в «Мои ордера» и создай заявку на покупку или продажу — монеты резервируются безопасно.',
+      'За успешные обмены игроки ставят оценки: высокий рейтинг доверия повышает твои лимиты!',
+    ],
+    enSteps: [
+      'Open Exchange → P2P Desk: browse live offers posted by other real players.',
+      'Want your own rate? Post a buy or sell order in My Orders — funds lock safely in escrow.',
+      'Earn positive deal ratings to expand your maximum P2P trade limit!',
+    ],
+    ruTip:
+      'Проведи 1 сделку/ордер в P2P или сделай 8 сделок на бирже, чтобы открыть Быстрые опционы (30с / 60с)!',
+    enTip:
+      'Complete 1 P2P swap/order or reach 8 trades to unlock Turbo Options (30s / 60s) next!',
+    ruCta: 'Открыть P2P',
+    enCta: 'Open P2P',
+    targetTab: 'market',
+    targetMarketTab: 'p2p',
+    tourContextId: 'market:p2p',
+    requiresFeature: 'clans',
+    checkOwnCondition: (s) =>
+      Boolean(s.customSyndicate) ||
+      s.stats.p2pDealsCount >= 1 ||
+      s.userP2pOrders.length > 0 ||
+      s.stats.tradesCount >= 6,
+    progressText: (s) => ({
+      ru: `Вступи в клан или сделай 6 сделок (${Math.min(6, s.stats.tradesCount)}/6)`,
+      en: `Join a clan or reach 6 trades (${Math.min(6, s.stats.tradesCount)}/6)`,
+    }),
+  },
+
+  options: {
+    id: 'options',
+    icon: '⏱️',
+    accentClass: 'amber',
+    ruName: 'Быстрые опционы (30с / 60с)',
+    enName: 'Turbo Options (30s / 60s)',
+    ruBadge: 'Этап 6 | Прогнозы',
+    enBadge: 'Stage 6 | Predictions',
+    ruSummary:
+      'Короткие прогнозы «ВЫШЕ» или «НИЖЕ» цены входа за 30 или 60 секунд с заранее известной выплатой.',
+    enSummary:
+      'Quick 30s or 60s predictions on whether price ends Higher or Lower than entry for a fixed payout.',
+    ruSteps: [
+      'На «Бирже» перейди во вкладку «Опционы», выбери время (30с или 60с) и сумму (до 25% капитала).',
+      'Нажми «ВЫШЕ» или «НИЖЕ» — текущая цена зафиксируется как линия старта (Страйк).',
+      'Если к концу таймера цена сдвинулась в твою сторону хотя бы на цент — сразу получаешь профит!',
+    ],
+    enSteps: [
+      'On Exchange, open Options, choose 30s or 60s duration, and pick your stake (up to 25% of net worth).',
+      'Tap HIGHER or LOWER — your strike price locks immediately.',
+      'Finish on the right side of the strike when the timer hits zero to claim the fixed payout!',
+    ],
+    ruTip:
+      'Сыграй 1 быстрый опцион на $10 (30с) или доведи число сделок до 10 — откроется Листинг новых токенов!',
+    enTip:
+      'Complete 1 quick $10 Turbo Option (30s) or reach 10 trades to unlock Token Launchpad next!',
+    ruCta: 'К опционам',
+    enCta: 'Try Options',
+    targetTab: 'market',
+    targetMarketTab: 'options',
+    tourContextId: 'market:options',
     requiresFeature: 'p2p',
     checkOwnCondition: (s) =>
-      s.stats.p2pDealsCount >= 1 || s.userP2pOrders.length > 0 || s.stats.tradesCount >= 8,
+      s.stats.p2pDealsCount >= 1 ||
+      s.userP2pOrders.length > 0 ||
+      s.optionHistory.length > 0 ||
+      s.activeOption !== null ||
+      s.stats.tradesCount >= 8,
     progressText: (s) => ({
       ru: `Проведи 1 P2P-обмен/ордер или сделай 8 сделок (${Math.min(8, s.stats.tradesCount)}/8)`,
       en: `Make 1 P2P swap/order or reach 8 trades (${Math.min(8, s.stats.tradesCount)}/8)`,
@@ -254,8 +298,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'Листинг новых токенов',
     enName: 'Token Launchpad Listing',
-    ruBadge: 'Этап 6 | Ранний запуск',
-    enBadge: 'Stage 6 | Launchpad',
+    ruBadge: 'Этап 7 | Ранний запуск',
+    enBadge: 'Stage 7 | Launchpad',
     ruSummary:
       'Покупка новых мемкоинов и токенов до старта публичных торгов: заходи на этапе подписки и продавай на волне иксов.',
     enSummary:
@@ -279,15 +323,15 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     targetTab: 'market',
     targetMarketTab: 'listing',
     tourContextId: 'market:listing',
-    requiresFeature: 'social',
+    requiresFeature: 'options',
     checkOwnCondition: (s) =>
-      s.housingId !== 'home_box' ||
-      s.stats.tradesCount >= 10 ||
+      s.optionHistory.length >= 1 ||
       s.listingHistory.length > 0 ||
-      s.activeListing !== null,
+      s.activeListing !== null ||
+      s.stats.tradesCount >= 10,
     progressText: (s) => ({
-      ru: `Улучши жильё в Магазине или сделай 10 сделок (${Math.min(10, s.stats.tradesCount)}/10)`,
-      en: `Upgrade housing in Shop or reach 10 trades (${Math.min(10, s.stats.tradesCount)}/10)`,
+      ru: `Закрой 1 опцион (${Math.min(1, s.optionHistory.length)}/1) или сделай 10 сделок (${Math.min(10, s.stats.tradesCount)}/10)`,
+      en: `Finish 1 Option (${Math.min(1, s.optionHistory.length)}/1) or reach 10 trades (${Math.min(10, s.stats.tradesCount)}/10)`,
     }),
   },
 
@@ -297,8 +341,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'Фьючерсы и плечи',
     enName: 'Futures & Leverage',
-    ruBadge: 'Этап 7 | Про-режим',
-    enBadge: 'Stage 7 | Pro Trading',
+    ruBadge: 'Этап 8 | Финал прогрессии',
+    enBadge: 'Stage 8 | Pro Endgame',
     ruSummary:
       'Мощный режим для разгона капитала: можно зарабатывать как на росте (LONG), так и на падении (SHORT) с плечом x2–x50.',
     enSummary:
@@ -314,9 +358,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Always expand TP/SL before opening to auto-lock profit and cap downside.',
     ],
     ruTip:
-      'Открой свою первую осторожную фьючерсную сделку (с x2 и Stop-Loss!) или сделай 15 сделок — откроется Копитрейдинг!',
+      'Все режимы биржи открыты! Комбинируй Фьючерсы с TP/SL, Волны китов и клановые баффы для рывка в Топ-10 сезона.',
     enTip:
-      'Open 1 careful Futures position (try x2 with SL!) or reach 15 trades to unlock Copy Trading next!',
+      'All exchange modes unlocked! Combine Futures with TP/SL, Whale Waves, and clan perks to push into Season Top-10.',
     ruCta: 'К фьючерсам',
     enCta: 'Try Futures',
     targetTab: 'market',
@@ -331,90 +375,6 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     progressText: (s) => ({
       ru: `Сыграй 1 раунд Листинга (${Math.min(1, s.listingHistory.length)}/1) или сделай 12 сделок (${Math.min(12, s.stats.tradesCount)}/12)`,
       en: `Finish 1 Listing round (${Math.min(1, s.listingHistory.length)}/1) or reach 12 trades (${Math.min(12, s.stats.tradesCount)}/12)`,
-    }),
-  },
-
-  copy: {
-    id: 'copy',
-    icon: '👥',
-    accentClass: 'sky',
-    ruName: 'Копитрейдинг лидеров',
-    enName: 'Copy Trading',
-    ruBadge: 'Этап 8 | Авто-копирование',
-    enBadge: 'Stage 8 | Mirror Pros',
-    ruSummary:
-      'Доверь часть капитала авто-повторению сделок реальных топ-трейдеров рейтинга со встроенной защитой Стоп-Лосс.',
-    enSummary:
-      'Allocate capital to mirror real Top leaderboard traders across 6 automated trades with Stop-Loss protection.',
-    ruSteps: [
-      'Во вкладке «Биржа» → «Копитрейд» выбери игрока из Топа по винрейту (WR) и стилю риска.',
-      'Укажи Стоп-Лосс (-15%..-50%) и бюджет (от $25): сделка сама остановится, если просадка достигнет лимита.',
-      'Копи-бот делает серию до 6 сделок по 30 секунд. Комиссия лидеру платится только с чистой прибыли!',
-    ],
-    enSteps: [
-      'In Exchange → CopyTrade, pick a top leaderboard trader by Win Rate and risk style.',
-      'Set your Stop-Loss cap (-15%..-50%) and budget ($25+): auto-stops if drawdown hits your cap.',
-      'The bot runs up to 6 trades (30s each) — profit share only applies if you finish in profit!',
-    ],
-    ruTip:
-      'Запусти и заверши 1 серию Копитрейда (или набери 18 сделок), чтобы открыть Кланы и командные войны!',
-    enTip:
-      'Finish 1 Copy Trade session (or reach 18 trades) to unlock Clans & Clan Wars!',
-    ruCta: 'К Копитрейду',
-    enCta: 'Open Copy Trade',
-    targetTab: 'market',
-    targetMarketTab: 'copy',
-    tourContextId: 'market:copy',
-    requiresFeature: 'futures',
-    checkOwnCondition: (s) =>
-      s.stats.futuresOpened >= 1 ||
-      s.copyHistory.length > 0 ||
-      s.activeCopy !== null ||
-      s.stats.tradesCount >= 15,
-    progressText: (s) => ({
-      ru: `Открой 1 фьючерсную сделку (${Math.min(1, s.stats.futuresOpened)}/1) или сделай 15 сделок (${Math.min(15, s.stats.tradesCount)}/15)`,
-      en: `Open 1 Futures trade (${Math.min(1, s.stats.futuresOpened)}/1) or reach 15 trades (${Math.min(15, s.stats.tradesCount)}/15)`,
-    }),
-  },
-
-  clans: {
-    id: 'clans',
-    icon: '🛡️',
-    accentClass: 'sky',
-    ruName: 'Кланы (20 уровней) и Сезон кланов',
-    enName: 'Clans (20 Levels) & Clan Season',
-    ruBadge: 'Этап 9 | Финал прогрессии',
-    enBadge: 'Stage 9 | Endgame Teamplay',
-    ruSummary:
-      'Объединяйся с игроками: качай клан до 20 уровня, открывай баффы казны и борись за Топ-10 кланов сезона.',
-    enSummary:
-      'Team up with real players: level clans to Lv.20, unlock treasury perks, and battle for Season Top-10.',
-    ruSteps: [
-      'Вступи в активный клан или создай свой за $50 с тегом и девизом.',
-      'Пополняй казну и закрывай прибыльные сделки от $10 — уровень клана не откатывается, даже если участники уходят.',
-      'Баффы казны режут комиссии и повышают лимит ⚡/🧠 до 220, а при уходе главы власть переходит старшему заму.',
-    ],
-    enSteps: [
-      'Join an active clan or found your own for $50 with a custom tag and motto.',
-      'Fund the treasury and close profitable $10+ trades — clan level never rolls back when members leave.',
-      'Treasury perks cut fees and raise ⚡/🧠 caps to 220; leadership auto-passes to the senior deputy if the leader leaves.',
-    ],
-    ruTip:
-      'В сильном клане ниже комиссии, выше лимиты и проще выходить в Топ-10 сезона.',
-    enTip:
-      'A leveled clan lowers fees, boosts stat caps, and helps you push into Season Top-10.',
-    ruCta: 'Открыть Кланы',
-    enCta: 'Open Clans',
-    targetTab: 'clans',
-    tourContextId: 'clans',
-    requiresFeature: 'copy',
-    checkOwnCondition: (s) =>
-      s.copyHistory.length >= 1 ||
-      Boolean(s.customSyndicate) ||
-      s.stats.tradesCount >= 18,
-    progressText: (s) => ({
-      ru: `Заверши 1 серию Копитрейда (${Math.min(1, s.copyHistory.length)}/1) или сделай 18 сделок (${Math.min(18, s.stats.tradesCount)}/18)`,
-      en: `Finish 1 Copy Trade (${Math.min(1, s.copyHistory.length)}/1) or reach 18 trades (${Math.min(18, s.stats.tradesCount)}/18)`,
     }),
   },
 };

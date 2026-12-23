@@ -5,8 +5,10 @@ import {
   appendDailyPnl,
   formatShortTime,
   formatUsd,
+  getActiveDailyEvent,
   getMaxStress,
   getTournamentBonusMult,
+  getWeekendSprintInfo,
   hasClan,
 } from '../utils/gameEngine';
 
@@ -167,11 +169,24 @@ export function settleFuturesPositionAtPrice(
     boostVault: nextBoostVault,
     stress: Math.max(0, Math.min(curMaxStress, Math.round(state.stress + calmDelta))),
     unlockedCosmetics: nextUnlocked,
-    dailyTournamentPnl: Number((state.dailyTournamentPnl + effectivePnl * tInfo.mult).toFixed(2)),
-    seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(effectivePnl * 0.25)),
+    dailyTournamentPnl: Number(
+      (state.dailyTournamentPnl + (effectivePnl > 0 ? effectivePnl * tInfo.mult : effectivePnl)).toFixed(2)
+    ),
+    seasonBonusPoints: Math.max(
+      0,
+      state.seasonBonusPoints +
+        Math.round(
+          effectivePnl *
+            0.25 *
+            (effectivePnl > 0
+              ? (getActiveDailyEvent(state.day, nowMs).seasonPtsMult ?? 1) *
+                getWeekendSprintInfo(nowMs).seasonPtsMult
+              : 1)
+        )
+    ),
     clanXp:
-      hasClan(state) && meaningfulMove
-        ? state.clanXp + (effectivePnl > 0 ? Math.max(5, Math.min(35, Math.round(effectivePnl * 0.45))) : 3)
+      hasClan(state) && meaningfulMove && effectivePnl > 0
+        ? state.clanXp + Math.max(5, Math.min(35, Math.round(effectivePnl * 0.45)))
         : state.clanXp,
     dailyStats: {
       ...state.dailyStats,
@@ -199,7 +214,7 @@ export function settleFuturesPositionAtPrice(
         leverage: closedPos.leverage,
         pnlUsd: effectivePnl,
         day: state.day,
-        time: formatShortTime(),
+        time: formatShortTime(new Date(nowMs)),
       },
       ...state.tradeHistory,
     ].slice(0, 100),

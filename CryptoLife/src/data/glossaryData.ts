@@ -45,13 +45,6 @@ export const GLOSSARY: GlossaryEntry[] = [
     enBody: 'Bet on rising (LONG) or falling (SHORT) prices with leverage. Multiplies both profit and liquidation risk.',
   },
   {
-    id: 'copytrade',
-    ruTerm: 'Копитрейдинг',
-    enTerm: 'Copy Trading',
-    ruBody: 'Выделение бюджета под серию из 6 авто-сделок лидера рейтинга со Стоп-Лоссом и комиссией только с чистой прибыли.',
-    enBody: 'Allocate budget to mirror 6 trades of a top player with Stop-Loss protection and profit-only fees.',
-  },
-  {
     id: 'leverage',
     ruTerm: 'Плечо',
     enTerm: 'Leverage',

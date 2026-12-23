@@ -2,7 +2,14 @@ import React from 'react';
 import { Clock, X } from 'lucide-react';
 import { I18N } from '../../data/gameData';
 import type { Coin, CoinId, GameState, SpotOrderMode, SpotSide } from '../../types/game';
-import { formatCoinQty, formatUsd, formatUsdUnit } from '../../utils/gameEngine';
+import { getLegacySellLimitQty } from '../../core/limitOrders';
+import {
+  formatCoinQty,
+  formatUsd,
+  formatUsdUnit,
+  getSpotBreakevenPrice,
+  getUpdatedAvgEntry,
+} from '../../utils/gameEngine';
 import type { SoundKind } from '../../utils/soundFx';
 import { EnergyIcon } from '../HudIcons';
 import { InfoNotePopover } from '../InfoNotePopover';
@@ -28,6 +35,7 @@ export interface MarketSpotPanelProps {
   spotBuyFocusCost: number;
   spotSellFocusCost: number;
   totalMarketSlip: number;
+  heldSellSlipRate?: number;
   fatigueSlipRate: number;
   spotCooldownLeftSec: number;
   spotBuyEstUsd: number;
@@ -74,6 +82,7 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
   spotBuyFocusCost,
   spotSellFocusCost,
   totalMarketSlip,
+  heldSellSlipRate,
   fatigueSlipRate,
   spotCooldownLeftSec,
   spotBuyEstUsd,
@@ -419,8 +428,11 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
             </div>
           )}
           {heldQty > 0 && typeof avgEntry === 'number' && avgEntry > 0 && activeCoin.price > 0 && (() => {
-            const beDenom = Math.max(0.5, 1 - totalMarketSlip) * Math.max(0.5, 1 - spotFeeRate);
-            const breakevenPrice = avgEntry / beDenom;
+            const breakevenPrice = getSpotBreakevenPrice(
+              avgEntry,
+              heldSellSlipRate ?? totalMarketSlip,
+              spotFeeRate
+            );
             const inProfit = activeCoin.price >= breakevenPrice;
             const gapPct = ((breakevenPrice - activeCoin.price) / activeCoin.price) * 100;
             return (
@@ -449,6 +461,48 @@ export const MarketSpotPanel: React.FC<MarketSpotPanelProps> = ({
               </div>
             );
           })()}
+          {heldQty > 0 &&
+            typeof avgEntry === 'number' &&
+            avgEntry > 0 &&
+            buySpotQty > 0 &&
+            effectiveBuyPrice > 0 &&
+            (() => {
+              const lockedSellQty = getLegacySellLimitQty(state.spotLimitOrders, activeCoin.id);
+              const nextAvg = getUpdatedAvgEntry(
+                heldQty + lockedSellQty,
+                avgEntry,
+                buySpotQty,
+                effectiveBuyPrice
+              );
+              const diffPct = ((nextAvg - avgEntry) / avgEntry) * 100;
+              if (!Number.isFinite(nextAvg) || nextAvg <= 0 || Math.abs(diffPct) < 0.05) {
+                return null;
+              }
+              const lowered = nextAvg < avgEntry;
+              return (
+                <div className="flex items-center justify-between gap-2 pt-1 mt-1 border-t border-slate-800/70">
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap min-w-0 truncate">
+                    <span className="text-slate-400 font-semibold">
+                      {en ? 'New avg' : 'Новая ср.'}
+                    </span>
+                    <span className="text-slate-400 font-semibold">
+                      {formatUsdUnit(avgEntry)} →
+                    </span>
+                    <strong className={lowered ? 'text-emerald-300 font-extrabold' : 'text-amber-200 font-extrabold'}>
+                      {formatUsdUnit(nextAvg)}
+                    </strong>
+                  </span>
+                  <span
+                    className={`whitespace-nowrap font-extrabold shrink-0 ${
+                      lowered ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  >
+                    {diffPct > 0 ? '+' : ''}
+                    {diffPct.toFixed(Math.abs(diffPct) >= 10 ? 1 : 2)}%
+                  </span>
+                </div>
+              );
+            })()}
         </div>
         {effectiveSpotMode === 'market' && state.stats.tradesCount < 5 && (
           <div className="px-0.5 text-[11px] text-slate-400/95 leading-snug">

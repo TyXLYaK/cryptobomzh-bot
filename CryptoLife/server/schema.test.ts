@@ -1793,7 +1793,8 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(appSrc.includes('subscribeNativePaymentReturn')).toBe(true);
 
     // 4. Cleaner beginner Market screen & modular component extraction
-    expect(appSrc.includes('unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy')).toBe(true);
+    expect(appSrc.includes('unlockedFeatures.p2p || unlockedFeatures.listing')).toBe(true);
+    expect(appSrc.includes('unlockedFeatures.copy')).toBe(false);
     expect(marketRawSrc.includes('!isRookieMarket')).toBe(true);
     expect(marketRawSrc.includes('futuresUnlocked || optionsUnlocked')).toBe(true);
     expect(marketRawSrc.includes('MarketTradeJournal')).toBe(true);

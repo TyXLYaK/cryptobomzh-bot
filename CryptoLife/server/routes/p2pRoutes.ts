@@ -919,51 +919,63 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
     }
 
     const todayKey = getP2PUtcDateKey();
-    const [meRes, myOpenRes] = await Promise.all([
-      db.query<Record<string, any>>(
-        `select is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes,
-                p2p_deals_today, p2p_deals_date, p2p_prev_season_rating
-         from players where user_id = $1`,
-        [userId]
-      ),
-      db.query<{ id: number }>(
-        `select id from p2p_orders where maker_user_id = $1 and status = 'open'`,
-        [userId]
-      ),
-    ]);
-    const mePlayer = meRes.rows[0];
-    if (mePlayer?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
-
-    const profile = getServerP2PTrustProfile({
-      ratingPct:
-        mePlayer?.p2p_trust_score === null || mePlayer?.p2p_trust_score === undefined
-          ? null
-          : Number(mePlayer.p2p_trust_score),
-      ratedDeals: Math.max(0, Math.floor(Number(mePlayer?.p2p_rated_deals) || 0)),
-      scamStrikes: Math.max(0, Math.floor(Number(mePlayer?.p2p_scam_strikes) || 0)),
-      prevSeasonRatingPct:
-        mePlayer?.p2p_prev_season_rating === null || mePlayer?.p2p_prev_season_rating === undefined
-          ? null
-          : Number(mePlayer.p2p_prev_season_rating),
-    });
-    const dealsToday = getPlayerDealsToday(mePlayer, todayKey);
-
-    if (myOpenRes.rows.length >= P2P_MAX_OPEN_ORDERS) {
-      return sendJson({ ok: false, error: 'max_open_orders_reached', limit: P2P_MAX_OPEN_ORDERS }, 400);
-    }
-    if (dealsToday >= profile.maxDealsPerDay) {
-      return sendJson({ ok: false, error: 'daily_p2p_limit_reached', limit: profile.maxDealsPerDay }, 400);
-    }
-    if (usdTotal > profile.maxDealUsd) {
-      return sendJson({ ok: false, error: 'deal_limit_exceeded', maxDealUsd: profile.maxDealUsd }, 400);
-    }
-
     const safeQty = Number(qty.toFixed(6));
     const safeRate = Number(rate.toFixed(rate < 0.01 ? 6 : 4));
     const lockedUsd = side === 'buy' ? usdTotal : 0;
     const lockedCoinQty = side === 'sell' ? safeQty : 0;
 
     const txRes = await withTransaction(async (tx) => {
+      const meRes = await tx.query<Record<string, any>>(
+        `select is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes,
+                p2p_deals_today, p2p_deals_date, p2p_prev_season_rating
+         from players where user_id = $1 for update`,
+        [userId]
+      );
+      const mePlayer = meRes.rows[0];
+      if (mePlayer?.is_banned) {
+        return { ok: false as const, status: 403, body: { ok: false, error: 'account_banned' } };
+      }
+
+      const myOpenRes = await tx.query<{ id: number }>(
+        `select id from p2p_orders where maker_user_id = $1 and status = 'open'`,
+        [userId]
+      );
+      const profile = getServerP2PTrustProfile({
+        ratingPct:
+          mePlayer?.p2p_trust_score === null || mePlayer?.p2p_trust_score === undefined
+            ? null
+            : Number(mePlayer.p2p_trust_score),
+        ratedDeals: Math.max(0, Math.floor(Number(mePlayer?.p2p_rated_deals) || 0)),
+        scamStrikes: Math.max(0, Math.floor(Number(mePlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          mePlayer?.p2p_prev_season_rating === null || mePlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(mePlayer.p2p_prev_season_rating),
+      });
+      const dealsToday = getPlayerDealsToday(mePlayer, todayKey);
+
+      if (myOpenRes.rows.length >= P2P_MAX_OPEN_ORDERS) {
+        return {
+          ok: false as const,
+          status: 400,
+          body: { ok: false, error: 'max_open_orders_reached', limit: P2P_MAX_OPEN_ORDERS },
+        };
+      }
+      if (dealsToday >= profile.maxDealsPerDay) {
+        return {
+          ok: false as const,
+          status: 400,
+          body: { ok: false, error: 'daily_p2p_limit_reached', limit: profile.maxDealsPerDay },
+        };
+      }
+      if (usdTotal > profile.maxDealUsd) {
+        return {
+          ok: false as const,
+          status: 400,
+          body: { ok: false, error: 'deal_limit_exceeded', maxDealUsd: profile.maxDealUsd },
+        };
+      }
+
       const debit = await applyP2PSaveMutation(
         userId,
         {
@@ -973,7 +985,7 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
         },
         tx
       );
-      if (!debit.ok) return { ok: false as const, error: debit.error };
+      if (!debit.ok) return { ok: false as const, status: 400, body: { ok: false, error: debit.error } };
 
       const ins = await tx.query<Record<string, any>>(
         `insert into p2p_orders
@@ -989,7 +1001,7 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
       };
     });
 
-    if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, 400);
+    if (!txRes.ok) return sendJson(txRes.body, txRes.status);
     return sendJson({
       ok: true,
       order: txRes.order,
@@ -1128,6 +1140,36 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
 
     const takerNick = String(takerPlayer?.display_name || takerPlayer?.username || `Trader#${userId}`);
     const takeTx = await withTransaction(async (tx) => {
+      const lockedTakerRes = await tx.query<Record<string, any>>(
+        `select is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes,
+                p2p_deals_today, p2p_deals_date, p2p_prev_season_rating
+         from players where user_id = $1 for update`,
+        [userId]
+      );
+      const lockedTaker = lockedTakerRes.rows[0];
+      if (lockedTaker?.is_banned) {
+        return { ok: false as const, status: 403, body: { ok: false, error: 'account_banned' } };
+      }
+      const lockedTakerProfile = getServerP2PTrustProfile({
+        ratingPct:
+          lockedTaker?.p2p_trust_score === null || lockedTaker?.p2p_trust_score === undefined
+            ? null
+            : Number(lockedTaker.p2p_trust_score),
+        ratedDeals: Math.max(0, Math.floor(Number(lockedTaker?.p2p_rated_deals) || 0)),
+        scamStrikes: Math.max(0, Math.floor(Number(lockedTaker?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          lockedTaker?.p2p_prev_season_rating === null || lockedTaker?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(lockedTaker.p2p_prev_season_rating),
+      });
+      if (getPlayerDealsToday(lockedTaker, todayKey) >= lockedTakerProfile.maxDealsPerDay) {
+        return {
+          ok: false as const,
+          status: 400,
+          body: { ok: false, error: 'daily_p2p_limit_reached', limit: lockedTakerProfile.maxDealsPerDay },
+        };
+      }
+
       const lockedRes = await tx.query<Record<string, any>>(
         `update p2p_orders
          set status = 'matched', updated_at = now()
@@ -1136,7 +1178,9 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
         [orderId, userId]
       );
       const lockedOrder = lockedRes.rows[0];
-      if (!lockedOrder) return null;
+      if (!lockedOrder) {
+        return { ok: false as const, status: 409, body: { ok: false, error: 'order_already_taken' } };
+      }
 
       const makerUserId = Number(lockedOrder.maker_user_id);
       const makerRes = await tx.query<Record<string, any>>(
@@ -1199,10 +1243,10 @@ export async function handleP2PRoutes(ctx: P2PRoutesContext): Promise<Response |
         ]
       );
 
-      return { lockedOrder, makerUserId, deal, dealId };
+      return { ok: true as const, lockedOrder, makerUserId, deal, dealId };
     });
 
-    if (!takeTx) return sendJson({ ok: false, error: 'order_already_taken' }, 409);
+    if (!takeTx.ok) return sendJson(takeTx.body, takeTx.status);
     const { lockedOrder, makerUserId, deal, dealId } = takeTx;
 
     const sideText = lockedOrder.side === 'sell' ? 'продажу' : 'покупку';

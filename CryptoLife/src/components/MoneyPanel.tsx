@@ -174,7 +174,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
               onClick={() => setBorrowAmt(Math.floor(availLoan))}
               className="min-h-[38px] rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-bold text-amber-200 disabled:opacity-45"
             >
-              MAX
+              {state.lang === 'en' ? 'MAX' : 'МАКС'}
             </button>
           </div>
         </div>
@@ -252,7 +252,9 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
               >
                 {state.debt > 0 && state.balance >= state.debt
                   ? tr(state.lang, 'Погасить всё', 'Pay All')
-                  : 'MAX'}
+                  : state.lang === 'en'
+                    ? 'MAX'
+                    : 'МАКС'}
               </button>
             </div>
           </div>
@@ -315,7 +317,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
                       <>
                         <span className="text-slate-600 select-none" aria-hidden="true">|</span>
                         <span className={`${STAT_TEXT_CLASS.emerald} whitespace-nowrap`}>
-                          +{perks.maxFocusBonus}⚡/max
+                          +{perks.maxFocusBonus}⚡/{en ? 'max' : 'макс'}
                         </span>
                       </>
                     )}
@@ -323,7 +325,7 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
                       <>
                         <span className="text-slate-600 select-none" aria-hidden="true">|</span>
                         <span className={`${STAT_TEXT_CLASS.sky} whitespace-nowrap`}>
-                          +{perks.maxStressBonus}🧠/max
+                          +{perks.maxStressBonus}🧠/{en ? 'max' : 'макс'}
                         </span>
                       </>
                     )}
@@ -354,13 +356,13 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
                   ];
                   if (tier.maxFocusBonus > 0) {
                     bonusParts.push({
-                      text: `+${tier.maxFocusBonus}⚡/max`,
+                      text: `+${tier.maxFocusBonus}⚡/${en ? 'max' : 'макс'}`,
                       tone: 'emerald',
                     });
                   }
                   if (tier.maxStressBonus > 0) {
                     bonusParts.push({
-                      text: `+${tier.maxStressBonus}🧠/max`,
+                      text: `+${tier.maxStressBonus}🧠/${en ? 'max' : 'макс'}`,
                       tone: 'sky',
                     });
                   }

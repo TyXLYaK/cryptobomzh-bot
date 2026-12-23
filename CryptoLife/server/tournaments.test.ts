@@ -160,7 +160,6 @@ describe('Tournaments domain rules and security invariants', () => {
     expect(routeSrc.includes('computePositiveUnrealizedExchangePnl')).toBe(true);
     expect(routeSrc.includes('activeOption')).toBe(true);
     expect(routeSrc.includes('activeListing')).toBe(true);
-    expect(routeSrc.includes('activeCopy')).toBe(true);
     expect(routeSrc.includes('no_exchange_profit')).toBe(true);
     expect(routeSrc.includes('clan_min_members')).toBe(true);
     expect(routeSrc.includes('MIN_CLAN_TOURNAMENT_MEMBERS')).toBe(true);
