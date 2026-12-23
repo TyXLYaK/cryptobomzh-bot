@@ -43,6 +43,7 @@ import type {
   ShopBonus,
   WhaleWaveState,
 } from '../types/game';
+import { DEFAULT_UI_THEME_ID, FREE_UI_THEME_IDS } from '../core/uiThemes';
 import { getPrestigeGameplayBonuses } from '../core/prestige';
 
 import { BALANCE } from '../core/balance';
@@ -218,6 +219,8 @@ export function createInitialState(): GameState {
     equippedMessageFrameId: 'msg_default',
     unlockedNameStyles: ['name_default'],
     equippedNameStyleId: 'name_default',
+    unlockedUiThemes: [...FREE_UI_THEME_IDS],
+    equippedUiThemeId: DEFAULT_UI_THEME_ID,
     unlockedAvatars: [],
     unlockedStickerPacks: ['pack_crypto_starter', 'pack_funny_emotions'],
     syndicateId: '',

@@ -32,11 +32,12 @@ export interface DonateSkuDef {
   rarity?: AvatarRarity;
   /** Exclusive Avatars */
   avatarId?: string;
-  /** Cosmetics / Frames / Name Styles / Sticker Packs */
+  /** Cosmetics / Frames / Name Styles / Sticker Packs / UI Themes */
   cosmeticId?: string;
   messageFrameId?: string;
   nameStyleId?: string;
   stickerPackId?: string;
+  uiThemeId?: string;
   previewRingClass?: string;
   previewAccentClass?: string;
   previewBubbleClass?: string;
@@ -1012,6 +1013,67 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     enTag: 'Mythic',
     rarity: 'mythic',
     nameStyleId: 'name_satoshi_royal',
+    previewAccentClass: 'text-amber-200',
+  },
+  // --- Exclusive UI Themes (Premium App Styles) ---
+  {
+    id: 'sku_theme_cyber_neon',
+    category: 'cosmetics',
+    stars: 95,
+    icon: '⚡',
+    ruTitle: 'Тема «Кибер-Токио»',
+    enTitle: 'Cyber Tokyo Theme',
+    ruDesc: 'Неоновый индиго с мягким циано-фуксиевым свечением и кибер-гранями.',
+    enDesc: 'Neon indigo terminal with subtle cyan-fuchsia glow and cyber edges.',
+    ruTag: 'Эпик',
+    enTag: 'Epic',
+    rarity: 'epic',
+    uiThemeId: 'theme_cyber_neon',
+    previewAccentClass: 'text-cyan-300',
+  },
+  {
+    id: 'sku_theme_matrix',
+    category: 'cosmetics',
+    stars: 135,
+    icon: '📟',
+    ruTitle: 'Тема «Код Матрицы»',
+    enTitle: 'Matrix Terminal Theme',
+    ruDesc: 'Хакерский тёмно-зелёный дисплей с фосфорным свечением.',
+    enDesc: 'Pitch-black hacker display with phosphor-green terminal glow.',
+    ruTag: 'Эпик',
+    enTag: 'Epic',
+    rarity: 'epic',
+    uiThemeId: 'theme_matrix',
+    previewAccentClass: 'text-emerald-300',
+  },
+  {
+    id: 'sku_theme_royal_gold',
+    category: 'cosmetics',
+    stars: 195,
+    icon: '👑',
+    ruTitle: 'Тема «Золото Уолл-стрит»',
+    enTitle: 'Wall St. Gold Theme',
+    ruDesc: 'Люксовый чёрный обсидиан с матовой золотой отделкой карточек.',
+    enDesc: 'Luxury noir obsidian trimmed with brushed gold card hairlines.',
+    ruTag: 'Легенда',
+    enTag: 'Legend',
+    rarity: 'legend',
+    uiThemeId: 'theme_royal_gold',
+    previewAccentClass: 'text-amber-300',
+  },
+  {
+    id: 'sku_theme_satoshi_obsidian',
+    category: 'cosmetics',
+    stars: 290,
+    icon: '💎',
+    ruTitle: 'Тема «Трон Сатоши»',
+    enTitle: 'Satoshi Sovereign Theme',
+    ruDesc: 'Мифический обсидиан с двойной изумрудно-золотой аурой и платиновыми гранями.',
+    enDesc: 'Mythic obsidian canvas with dual emerald-gold aurora and platinum edges.',
+    ruTag: 'Мифик',
+    enTag: 'Mythic',
+    rarity: 'mythic',
+    uiThemeId: 'theme_satoshi_obsidian',
     previewAccentClass: 'text-amber-200',
   },
 

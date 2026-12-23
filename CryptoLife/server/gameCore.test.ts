@@ -2174,5 +2174,96 @@ describe('audit regression guards: exploits, accounting, balance', () => {
   });
 });
 
+describe('multi-theme system (free, cash, and Premium Stars themes)', () => {
+  test('starts with 3 free base themes unlocked and allows equipping anytime', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), sleepSecLeft: 30 };
+    expect(state.unlockedUiThemes).toEqual(['theme_midnight', 'theme_graphite', 'theme_amoled']);
+    expect(state.equippedUiThemeId).toBe('theme_midnight');
+
+    const res = applyCommand(state, { type: 'equipUiTheme', themeId: 'theme_amoled' }, { coins });
+    expect(res.ok).toBe(true);
+    expect(res.state.equippedUiThemeId).toBe('theme_amoled');
+
+    // Locked cash or premium theme cannot be equipped before unlock
+    const lockedRes = applyCommand(res.state, { type: 'equipUiTheme', themeId: 'theme_forest' }, { coins });
+    expect(lockedRes.ok).toBe(false);
+    expect(lockedRes.error).toBe('locked');
+  });
+
+  test('buyUiTheme unlocks cash themes for $, blocks insufficient funds, duplicates, and Stars themes', () => {
+    const coins = createInitialCoins();
+    const poor = { ...createInitialState(), balance: 100 };
+
+    const failFunds = applyCommand(poor, { type: 'buyUiTheme', themeId: 'theme_forest' }, { coins });
+    expect(failFunds.ok).toBe(false);
+    expect(failFunds.error).toBe('noMoney');
+
+    const failStars = applyCommand(
+      { ...poor, balance: 100_000 },
+      { type: 'buyUiTheme', themeId: 'theme_cyber_neon' },
+      { coins }
+    );
+    expect(failStars.ok).toBe(false);
+    expect(failStars.error).toBe('locked');
+
+    const rich = { ...createInitialState(), balance: 1_000 };
+    const bought = applyCommand(rich, { type: 'buyUiTheme', themeId: 'theme_forest' }, { coins });
+    expect(bought.ok).toBe(true);
+    expect(bought.state.balance).toBe(650);
+    expect(bought.state.unlockedUiThemes).toContain('theme_forest');
+    expect(bought.state.equippedUiThemeId).toBe('theme_forest');
+
+    const dup = applyCommand(bought.state, { type: 'buyUiTheme', themeId: 'theme_forest' }, { coins });
+    expect(dup.ok).toBe(false);
+    expect(dup.error).toBe('already');
+  });
+
+  test('applyVerifiedStarPurchase unlocks & equips exclusive Premium UI themes and hydrates cleanly', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const base = createInitialState();
+
+    const purchased = applyCommand(
+      base,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_theme_royal_gold',
+        chargeId: 'chg_theme_gold_1',
+        nowMs,
+      },
+      { coins }
+    );
+    expect(purchased.ok).toBe(true);
+    expect(purchased.state.unlockedUiThemes).toContain('theme_royal_gold');
+    expect(purchased.state.equippedUiThemeId).toBe('theme_royal_gold');
+    expect(purchased.state.donate.totalStarsSpent).toBe(195);
+
+    const dup = applyCommand(
+      purchased.state,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_theme_royal_gold',
+        chargeId: 'chg_theme_gold_2',
+        nowMs: nowMs + 5_000,
+      },
+      { coins }
+    );
+    expect(dup.ok).toBe(false);
+    expect(dup.error).toBe('already');
+
+    const hydrated = hydrateState({ state: purchased.state, coins }, nowMs + 10_000);
+    expect(hydrated.state.unlockedUiThemes).toContain('theme_royal_gold');
+    expect(hydrated.state.equippedUiThemeId).toBe('theme_royal_gold');
+
+    // Unknown or unowned equipped theme resets safely to default
+    const sanitized = hydrateState(
+      { state: { ...base, equippedUiThemeId: 'theme_satoshi_obsidian' }, coins },
+      nowMs + 10_000
+    );
+    expect(sanitized.state.equippedUiThemeId).toBe('theme_midnight');
+  });
+});
+
 
 

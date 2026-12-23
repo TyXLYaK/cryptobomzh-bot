@@ -54,6 +54,12 @@ import {
   NAME_STYLES,
 } from '../nameStyles';
 import {
+  DEFAULT_UI_THEME_ID,
+  FREE_UI_THEME_IDS,
+  normalizeUnlockedUiThemes,
+  UI_THEME_MAP,
+} from '../uiThemes';
+import {
   type CommandContext,
   type CommandResult,
   type GameCommand,
@@ -603,6 +609,72 @@ export function handleProgressionCommand(
       };
     }
 
+    case 'buyUiTheme': {
+      const targetId = String(cmd.themeId || '').trim();
+      const def = UI_THEME_MAP[targetId];
+      if (!def) return fail(state, 'invalid');
+      const currentThemes = normalizeUnlockedUiThemes(state.unlockedUiThemes);
+      if (currentThemes.includes(targetId)) {
+        return fail(state, 'already', {
+          ru: 'Эта тема уже открыта',
+          en: 'Theme already owned',
+        });
+      }
+      if (def.tier !== 'cash' || !def.priceUsd || def.priceUsd <= 0) {
+        return fail(state, 'locked', {
+          ru: 'Эта тема открывается в Премиум-магазине',
+          en: 'This theme is unlocked in the Premium Shop',
+        });
+      }
+      if (state.balance < def.priceUsd) {
+        return fail(state, 'noMoney', {
+          ru: `Недостаточно средств (нужно $${def.priceUsd.toLocaleString()})`,
+          en: `Not enough cash ($${def.priceUsd.toLocaleString()} required)`,
+        });
+      }
+      const nextThemes = Array.from(new Set([...FREE_UI_THEME_IDS, ...currentThemes, targetId]));
+      return {
+        ok: true,
+        sfx: 'equip',
+        msg: {
+          ru: `${def.icon} Тема «${def.ruTitle}» куплена и применена!`,
+          en: `${def.icon} "${def.enTitle}" theme unlocked & applied!`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance - def.priceUsd),
+          unlockedUiThemes: nextThemes,
+          equippedUiThemeId: targetId,
+        },
+      };
+    }
+
+    case 'equipUiTheme': {
+      const targetId = String(cmd.themeId || '').trim();
+      const def = UI_THEME_MAP[targetId];
+      if (!def) return fail(state, 'invalid');
+      const currentThemes = normalizeUnlockedUiThemes(state.unlockedUiThemes);
+      if (!currentThemes.includes(targetId)) {
+        return fail(state, 'locked', {
+          ru: 'Сначала разблокируй эту тему',
+          en: 'Unlock this theme first',
+        });
+      }
+      return {
+        ok: true,
+        sfx: 'equip',
+        msg: {
+          ru: `${def.icon} Тема: ${def.ruTitle}`,
+          en: `${def.icon} Theme: ${def.enTitle}`,
+        },
+        state: {
+          ...state,
+          unlockedUiThemes: currentThemes,
+          equippedUiThemeId: targetId || DEFAULT_UI_THEME_ID,
+        },
+      };
+    }
+
     case 'equipAvatar': {
       const target = String(cmd.avatar || '').trim();
       if (!target) return fail(state, 'invalid');
@@ -959,6 +1031,35 @@ export function handleProgressionCommand(
           state: {
             ...state,
             unlockedStickerPacks: nextPacks,
+            donate: {
+              ...state.donate,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'cosmetics' && sku.uiThemeId) {
+        const currentThemes = normalizeUnlockedUiThemes(state.unlockedUiThemes);
+        if (currentThemes.includes(sku.uiThemeId)) {
+          return fail(state, 'already', {
+            ru: 'Эта тема оформления уже открыта',
+            en: 'UI theme already owned',
+          });
+        }
+        const nextThemes = Array.from(new Set([...currentThemes, sku.uiThemeId]));
+        return {
+          ok: true,
+          sfx: 'equip',
+          msg: {
+            ru: `${sku.icon} Открыта и применена ${sku.ruTitle}!`,
+            en: `${sku.icon} Unlocked & applied ${sku.enTitle}!`,
+          },
+          state: {
+            ...state,
+            unlockedUiThemes: nextThemes,
+            equippedUiThemeId: sku.uiThemeId,
             donate: {
               ...state.donate,
               totalStarsSpent: state.donate.totalStarsSpent + sku.stars,

@@ -62,6 +62,7 @@ import {
   rollWhaleDirection,
 } from '../utils/gameEngine';
 import { fetchAuthoritativeMarket, getMarketStreamUrl } from '../utils/api/billingMarketApi';
+import { isOfflinePreviewDetected } from '../utils/api/transport';
 import { syncClockMs } from '../utils/clockStore';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
@@ -733,46 +734,9 @@ export function useSimulationLoop({
     let pollTimer: number | null = null;
     let sseReconnectTimer: number | null = null;
     let sseActive = false;
+    let sseAttempted = false;
     let pollInFlight = false;
     let consecutiveMisses = 0;
-
-    const scheduleNextPoll = () => {
-      if (disposed || sseActive) return;
-      if (pollTimer !== null) {
-        window.clearTimeout(pollTimer);
-        pollTimer = null;
-      }
-      // 1.6s when server is healthy; back off to 15s when offline / preview without backend
-      const delayMs = consecutiveMisses >= 3 ? 15_000 : PRICE_TICK_MS * 2;
-      pollTimer = window.setTimeout(() => {
-        pollTimer = null;
-        if (!disposed && !sseActive) {
-          void doPoll();
-        }
-      }, delayMs);
-    };
-
-    const doPoll = async () => {
-      if (disposed || pausedRef.current || pollInFlight) {
-        scheduleNextPoll();
-        return;
-      }
-      pollInFlight = true;
-      try {
-        const sm = serverMarketRef.current;
-        const since = sm.connected && sm.lastTickSeq > 0 ? sm.lastTickSeq : null;
-        const snap = await fetchAuthoritativeMarket(since);
-        if (!disposed && snap) {
-          consecutiveMisses = 0;
-          ingestServerMarketPayload(snap);
-        } else {
-          consecutiveMisses = Math.min(10, consecutiveMisses + 1);
-        }
-      } finally {
-        pollInFlight = false;
-        scheduleNextPoll();
-      }
-    };
 
     const stopPolling = () => {
       if (pollTimer !== null) {
@@ -781,18 +745,27 @@ export function useSimulationLoop({
       }
     };
 
-    const startPolling = () => {
-      if (disposed || pollTimer !== null || pollInFlight) return;
-      void doPoll();
+    const scheduleNextPoll = () => {
+      if (disposed || sseActive || isOfflinePreviewDetected()) return;
+      stopPolling();
+      // 1.6s when server is healthy; back off to 15s when offline / preview without backend
+      const delayMs = consecutiveMisses >= 3 ? 15_000 : PRICE_TICK_MS * 2;
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null;
+        if (!disposed && !sseActive && !isOfflinePreviewDetected()) {
+          void doPoll();
+        }
+      }, delayMs);
     };
 
     const connectSse = () => {
-      if (disposed) return;
+      if (disposed || sseActive || isOfflinePreviewDetected()) return;
       const streamUrl = getMarketStreamUrl();
       if (!streamUrl || typeof EventSource === 'undefined') {
-        startPolling();
+        scheduleNextPoll();
         return;
       }
+      sseAttempted = true;
       try {
         es = new EventSource(streamUrl);
         es.addEventListener('market', (ev) => {
@@ -814,22 +787,57 @@ export function useSimulationLoop({
             es.close();
             es = null;
           }
-          startPolling();
+          if (isOfflinePreviewDetected()) {
+            stopPolling();
+            return;
+          }
+          scheduleNextPoll();
           if (!disposed && sseReconnectTimer === null) {
             sseReconnectTimer = window.setTimeout(() => {
               sseReconnectTimer = null;
-              if (!disposed) connectSse();
+              if (!disposed && !isOfflinePreviewDetected()) connectSse();
             }, 30_000);
           }
         };
-        // Kick off an immediate snapshot fetch so prices sync instantly while SSE handshakes
-        void doPoll();
       } catch {
-        startPolling();
+        scheduleNextPoll();
       }
     };
 
-    connectSse();
+    const doPoll = async () => {
+      if (disposed || isOfflinePreviewDetected()) {
+        stopPolling();
+        return;
+      }
+      if (pausedRef.current || pollInFlight) {
+        scheduleNextPoll();
+        return;
+      }
+      pollInFlight = true;
+      try {
+        const sm = serverMarketRef.current;
+        const since = sm.connected && sm.lastTickSeq > 0 ? sm.lastTickSeq : null;
+        const snap = await fetchAuthoritativeMarket(since);
+        if (!disposed && snap) {
+          consecutiveMisses = 0;
+          ingestServerMarketPayload(snap);
+          // Connect SSE only after confirming a live backend actually answered.
+          if (!sseAttempted && !sseActive) {
+            connectSse();
+          }
+        } else {
+          consecutiveMisses = Math.min(10, consecutiveMisses + 1);
+        }
+      } finally {
+        pollInFlight = false;
+        if (!isOfflinePreviewDetected()) {
+          scheduleNextPoll();
+        }
+      }
+    };
+
+    // Always probe once via HTTP before opening EventSource so offline previews never spam SSE errors.
+    void doPoll();
 
     return () => {
       disposed = true;

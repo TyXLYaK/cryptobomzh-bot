@@ -8,6 +8,7 @@ import {
   GraduationCap,
   HelpCircle,
   Music,
+  Palette,
   Settings,
   Shield,
   Sliders,
@@ -40,7 +41,9 @@ import { getStoreDisplayName, isStoreReviewConfigured } from '../../utils/storeR
 import { telegram } from '../../utils/telegram';
 import { getReduceMotionPref, setReduceMotionPref } from '../../utils/uiPrefs';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { getUiThemeDef, normalizeUnlockedUiThemes, UI_THEMES } from '../../core/uiThemes';
 import { SwipeSheet } from '../SwipeSheet';
+import { UiThemePicker } from '../UiThemePicker';
 import {
   SettingsRegionAccountPanel,
   type CrossServerTransferInfo,
@@ -81,9 +84,12 @@ export interface SettingsModalProps {
   onRateApp?: () => void;
   onOpenAdmin?: () => void;
   onResetLocalTest?: () => void;
+  onEquipUiTheme?: (themeId: string) => void;
+  onBuyUiTheme?: (themeId: string) => void;
+  onOpenPremiumThemes?: () => void;
 }
 
-type SettingsMiniPanel = 'audio' | 'region' | 'account' | 'app' | null;
+type SettingsMiniPanel = 'themes' | 'audio' | 'region' | 'account' | 'app' | null;
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -117,6 +123,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onReplayTutorial,
   onRateApp,
   onOpenAdmin,
+  onEquipUiTheme,
+  onBuyUiTheme,
+  onOpenPremiumThemes,
 }) => {
   const [activePanel, setActivePanel] = useState<SettingsMiniPanel>(null);
   const [confirmTransfer, setConfirmTransfer] = useState(false);
@@ -594,10 +603,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ? 'Guide & Legal'
       : 'Гайд и инфо';
 
+  const activeThemeDef = getUiThemeDef(state.equippedUiThemeId);
+  const ownedThemesCount = normalizeUnlockedUiThemes(state.unlockedUiThemes).length;
+  const themesSummary = `${en ? activeThemeDef.enTitle : activeThemeDef.ruTitle} | ${ownedThemesCount}/${UI_THEMES.length}`;
+
   const panelMeta: Record<
     Exclude<SettingsMiniPanel, null>,
     { title: string; icon: React.ReactNode }
   > = {
+    themes: {
+      title: en ? 'App Themes' : 'Темы оформления',
+      icon: <Palette className="w-4 h-4 text-fuchsia-300 shrink-0" />,
+    },
     audio: {
       title: en ? 'Audio & Visuals' : 'Звук и эффекты',
       icon: <Sliders className="w-4 h-4 text-emerald-400 shrink-0" />,
@@ -680,8 +697,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
-          {/* 4 Category Triggers that open pop-out mini-panels */}
+          {/* Category Triggers that open pop-out mini-panels */}
           <div className="space-y-1.5">
+            {onEquipUiTheme && onBuyUiTheme && (
+              <button
+                type="button"
+                onClick={() => openPanel('themes')}
+                className="w-full px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 hover:border-fuchsia-500/45 flex items-center justify-between gap-2.5 transition active:scale-[0.99] text-left"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-fuchsia-500/12 border border-fuchsia-500/30 flex items-center justify-center shrink-0">
+                    <Palette className="w-4 h-4 text-fuchsia-300" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-extrabold text-white truncate">
+                      {en ? 'App Themes' : 'Темы оформления'}
+                    </span>
+                    <span className="block text-[10.5px] text-slate-400 truncate">
+                      {themesSummary}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex items-center -space-x-1">
+                    {activeThemeDef.swatches.slice(0, 3).map((hex, idx) => (
+                      <span
+                        key={idx}
+                        className="w-3 h-3 rounded-full border border-white/25"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => openPanel('audio')}
@@ -793,7 +844,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           onClick={(e) => e.target === e.currentTarget && closePanel()}
           className="fixed inset-0 z-[130] bg-black/65 flex items-center justify-center p-3"
         >
-          <div className="w-full max-w-[356px] max-h-[82dvh] rounded-2xl bg-[#0c101b] border border-slate-800/90 shadow-[0_24px_70px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden animate-in">
+          <div
+            className={`w-full ${
+              activePanel === 'themes' ? 'max-w-[440px]' : 'max-w-[356px]'
+            } max-h-[84dvh] rounded-2xl bg-[#0c101b] border border-slate-800/90 shadow-[0_24px_70px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden animate-in`}
+          >
             {/* Mini-panel Header */}
             <div className="px-3 py-2.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -821,6 +876,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="p-3 space-y-2.5 overflow-y-auto custom-scroll">
+              {/* 0. APP THEMES MINI-PANEL */}
+              {activePanel === 'themes' && onEquipUiTheme && onBuyUiTheme && (
+                <UiThemePicker
+                  state={state}
+                  onEquipTheme={onEquipUiTheme}
+                  onBuyCashTheme={onBuyUiTheme}
+                  onOpenPremiumThemes={
+                    onOpenPremiumThemes
+                      ? () => {
+                          setActivePanel(null);
+                          onClose();
+                          onOpenPremiumThemes();
+                        }
+                      : undefined
+                  }
+                />
+              )}
+
               {/* 1. AUDIO & VISUALS MINI-PANEL */}
               {activePanel === 'audio' && (
                 <>

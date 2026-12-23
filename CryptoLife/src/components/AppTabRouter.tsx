@@ -109,7 +109,8 @@ export interface AppTabRouterProps {
   setShopJumpRequest: React.Dispatch<
     React.SetStateAction<{ category: ShopCategory; seq: number } | null>
   >;
-  donateSectionReq?: { tab: DonateTab; framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers'; seq: number } | null;
+  donateSectionReq?: { tab: DonateTab; framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers' | 'themes'; seq: number } | null;
+  onOpenDonateThemes?: () => void;
   requestedSpotMode: { mode: SpotOrderMode; seq: number } | null;
   requestedTpSl: { open: boolean; seq: number } | null;
   requestedMarketGuide: { open: boolean; seq: number } | null;
@@ -171,6 +172,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
   shopJumpRequest,
   setShopJumpRequest,
   donateSectionReq = null,
+  onOpenDonateThemes,
   requestedSpotMode,
   requestedTpSl,
   requestedMarketGuide,
@@ -600,6 +602,9 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 onBuyCar={actions.handleBuyCar}
                 onBuyClothing={actions.handleBuyClothing}
                 onEquipClothing={actions.handleEquipClothing}
+                onBuyUiTheme={actions.handleBuyUiTheme}
+                onEquipUiTheme={actions.handleEquipUiTheme}
+                onOpenPremiumThemes={onOpenDonateThemes}
                 playSfx={playSfx}
               />
             ) : state.citySubtab === 'jobs' ? (
@@ -661,6 +666,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
             onEquipCosmetic={actions.handleEquipCosmetic}
             onEquipMessageFrame={actions.handleEquipMessageFrame}
             onEquipNameStyle={actions.handleEquipNameStyle}
+            onEquipUiTheme={actions.handleEquipUiTheme}
             onEquipAvatar={actions.handleSelectAvatar}
             openSectionReq={donateSectionReq}
           />

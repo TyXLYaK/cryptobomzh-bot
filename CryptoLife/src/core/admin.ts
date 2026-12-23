@@ -3,12 +3,14 @@ import type { CoinId } from '../types/game';
 import { PREMIUM_AVATARS } from './donate';
 import { ALL_STICKER_PACK_IDS } from './stickers';
 import { ALL_NAME_STYLE_IDS, DEFAULT_NAME_STYLE_ID } from './nameStyles';
+import { ALL_UI_THEME_IDS, DEFAULT_UI_THEME_ID, FREE_UI_THEME_IDS } from './uiThemes';
 
 export const ADMIN_PREMIUM_AVATAR_IDS = PREMIUM_AVATARS.map((a) => a.id);
 export const ADMIN_ALL_AVATAR_IDS = [...AVATARS, ...ADMIN_PREMIUM_AVATAR_IDS];
 export const ADMIN_ALL_COSMETIC_IDS = COSMETICS.map((c) => c.id);
 export const ADMIN_ALL_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.map((m) => m.id);
 export const ADMIN_ALL_NAME_STYLE_IDS = [...ALL_NAME_STYLE_IDS];
+export const ADMIN_ALL_UI_THEME_IDS = [...ALL_UI_THEME_IDS];
 export const ADMIN_ALL_STICKER_PACK_IDS = [...ALL_STICKER_PACK_IDS];
 export const ADMIN_ALL_UPGRADE_IDS = UPGRADES.map((u) => u.id);
 export const ADMIN_ALL_HOUSING_IDS = HOUSING.map((h) => h.id);
@@ -29,6 +31,7 @@ export interface AdminGrantPayload {
   grantAllCosmetics?: boolean;
   grantAllMessageFrames?: boolean;
   grantAllNameStyles?: boolean;
+  grantAllUiThemes?: boolean;
   grantAllStickerPacks?: boolean;
   grantAllUpgrades?: boolean;
   grantAllBoostsDays?: number;
@@ -36,6 +39,7 @@ export interface AdminGrantPayload {
   cosmeticId?: string;
   messageFrameId?: string;
   nameStyleId?: string;
+  uiThemeId?: string;
   stickerPackId?: string;
   addBalance?: number;
   setBalance?: number;
@@ -157,6 +161,8 @@ export function applyAdminGrantToSnapshot(
         equippedMessageFrameId: 'msg_default',
         unlockedNameStyles: [DEFAULT_NAME_STYLE_ID],
         equippedNameStyleId: DEFAULT_NAME_STYLE_ID,
+        unlockedUiThemes: [...FREE_UI_THEME_IDS],
+        equippedUiThemeId: DEFAULT_UI_THEME_ID,
         unlockedAvatars: [],
         unlockedStickerPacks: ['pack_crypto_starter', 'pack_funny_emotions'],
         syndicateId: '',
@@ -312,10 +318,33 @@ export function applyAdminGrantToSnapshot(
     changed = true;
   }
 
+  const unlockedUiThemes = new Set<string>(
+    Array.isArray(base.unlockedUiThemes)
+      ? base.unlockedUiThemes.filter((x): x is string => typeof x === 'string')
+      : [...FREE_UI_THEME_IDS]
+  );
+  for (const id of FREE_UI_THEME_IDS) unlockedUiThemes.add(id);
+
+  if (payload.grantAllUiThemes) {
+    for (const id of ADMIN_ALL_UI_THEME_IDS) unlockedUiThemes.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.uiThemeId === 'string' && payload.uiThemeId.trim()) {
+    const cleanTheme = payload.uiThemeId.trim();
+    if (!ADMIN_ALL_UI_THEME_IDS.includes(cleanTheme)) {
+      return { ok: false, error: 'invalid_ui_theme' };
+    }
+    unlockedUiThemes.add(cleanTheme);
+    base.equippedUiThemeId = cleanTheme;
+    changed = true;
+  }
+
   base.unlockedAvatars = Array.from(unlockedAvatars);
   base.unlockedCosmetics = Array.from(unlockedCosmetics);
   base.unlockedMessageFrames = Array.from(unlockedMessageFrames);
   base.unlockedNameStyles = Array.from(unlockedNameStyles);
+  base.unlockedUiThemes = Array.from(unlockedUiThemes);
   base.unlockedStickerPacks = Array.from(unlockedStickerPacks);
 
   if (payload.grantAllUpgrades) {

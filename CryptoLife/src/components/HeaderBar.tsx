@@ -553,7 +553,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
       {!hiddenOnMobile && (
         <div
           aria-hidden={!isCompactHud}
-          className={`lg:hidden fixed top-0 inset-x-0 z-30 bg-[#090d18] border-b border-sky-400/50 shadow-[0_8px_24px_rgba(0,0,0,0.86),_0_2px_12px_rgba(56,189,248,0.2)] safe-pt transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+          className={`lg:hidden fixed top-0 inset-x-0 z-30 theme-header-bar bg-[#090d18] border-b border-sky-400/50 shadow-[0_8px_24px_rgba(0,0,0,0.86),_0_2px_12px_rgba(56,189,248,0.2)] safe-pt transition-[transform,opacity] duration-200 ease-out will-change-transform ${
             isCompactHud
               ? 'translate-y-0 opacity-100 pointer-events-auto'
               : '-translate-y-full opacity-0 pointer-events-none'
@@ -715,7 +715,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
         ref={headerRef}
         className={`${
           hiddenOnMobile ? 'hidden lg:block ' : ''
-        }relative lg:sticky lg:top-0 inset-x-0 z-20 lg:z-30 w-full bg-[#090d18]/98 border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
+        }relative lg:sticky lg:top-0 inset-x-0 z-20 lg:z-30 w-full theme-header-bar bg-[#090d18]/98 border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
       >
         <div className="max-w-6xl mx-auto px-2 sm:px-3 pt-1 pb-1.5 space-y-1">
           {/* Row 1: Character + day/time + quick actions + expand toggle */}

@@ -1,6 +1,7 @@
 import type { Coin, GameState } from '../types/game';
 import { normalizeBoostVault } from '../core/boostVault';
 import { getUnlockedFeatures } from '../core/unlocks';
+import { ALL_UI_THEME_IDS } from '../core/uiThemes';
 
 /**
  * True ONLY inside AI Studio dev/shared preview hosts (*.run.app / localhost)
@@ -40,7 +41,15 @@ export function applyAiStudioPreviewSeed(
     unlocked.options &&
     unlocked.listing &&
     unlocked.futures;
-  if (allUnlocked) return state;
+  const existingThemeSet = new Set(Array.isArray(state.unlockedUiThemes) ? state.unlockedUiThemes : []);
+  const allThemesUnlocked = ALL_UI_THEME_IDS.every((id) => existingThemeSet.has(id));
+  if (allUnlocked && allThemesUnlocked) return state;
+  if (allUnlocked && !allThemesUnlocked) {
+    return {
+      ...state,
+      unlockedUiThemes: [...ALL_UI_THEME_IDS],
+    };
+  }
 
   const btcPrice = coins.find((c) => c.id === 'BTC')?.price ?? 68000;
   const ethPrice = coins.find((c) => c.id === 'ETH')?.price ?? 3400;
@@ -48,6 +57,7 @@ export function applyAiStudioPreviewSeed(
 
   return {
     ...state,
+    unlockedUiThemes: [...ALL_UI_THEME_IDS],
     balance: Math.max(state.balance, 4850),
     peakNetWorth: Math.max(state.peakNetWorth, 7600),
     day: Math.max(state.day, 14),

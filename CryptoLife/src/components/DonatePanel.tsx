@@ -13,6 +13,12 @@ import {
 import { getSkuRubPrice, getSkuTgStarsPrice } from '../core/promosAndAds';
 import { hasUnlockedStickerPack, STICKER_PACKS } from '../core/stickers';
 import { DEFAULT_NAME_STYLE_ID, getNameStyleDef } from '../core/nameStyles';
+import { DEFAULT_UI_THEME_ID, normalizeUnlockedUiThemes } from '../core/uiThemes';
+import {
+  getPreviewUiThemeId,
+  setPreviewUiThemeId,
+  subscribePreviewUiTheme,
+} from '../utils/uiPrefs';
 import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import { openExternalUrl } from '../utils/appUpdate';
 import type { PendingRubPayment } from '../hooks/useBillingActions';
@@ -58,8 +64,9 @@ interface DonatePanelProps {
   onEquipCosmetic: (cosmeticId: string) => void;
   onEquipMessageFrame: (frameId: string) => void;
   onEquipNameStyle?: (styleId: string) => void;
+  onEquipUiTheme?: (themeId: string) => void;
   onEquipAvatar: (avatarId: string) => void;
-  openSectionReq?: { tab: DonateTab; framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers'; seq: number } | null;
+  openSectionReq?: { tab: DonateTab; framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers' | 'themes'; seq: number } | null;
 }
 
 const DonatePanelInner: React.FC<DonatePanelProps> = ({
@@ -91,6 +98,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   onEquipCosmetic,
   onEquipMessageFrame,
   onEquipNameStyle,
+  onEquipUiTheme,
   onEquipAvatar,
   openSectionReq = null,
 }) => {
@@ -98,12 +106,23 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   const clockNowMs = useClockMs(hasLiveTimer ? 1000 : 30_000, propNowMs === undefined);
   const nowMs = propNowMs ?? clockNowMs;
   const [tab, setTab] = useState<DonateTab>('boosts');
-  const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages' | 'names' | 'stickers'>('profile');
+  const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages' | 'names' | 'stickers' | 'themes'>('profile');
   const [avatarFilter, setAvatarFilter] = useState<AvatarFilter>('all');
   const [previewAvatarId, setPreviewAvatarId] = useState<string | null>(null);
   const [previewCosmeticId, setPreviewCosmeticId] = useState<string | null>(null);
   const [previewMessageFrameId, setPreviewMessageFrameId] = useState<string | null>(null);
   const [previewNameStyleId, setPreviewNameStyleId] = useState<string | null>(null);
+  const [previewUiThemeId, setPreviewUiThemeIdState] = useState<string | null>(() =>
+    getPreviewUiThemeId()
+  );
+
+  useEffect(() => {
+    return subscribePreviewUiTheme((nextId) => setPreviewUiThemeIdState(nextId));
+  }, []);
+
+  const setPreviewUiThemeIdLocal = (nextId: string | null) => {
+    setPreviewUiThemeId(nextId);
+  };
 
   useEffect(() => {
     if (!openSectionReq) return;
@@ -146,6 +165,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   );
   const stickerPackSkus = useMemo(
     () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.stickerPackId)),
+    []
+  );
+  const uiThemeSkus = useMemo(
+    () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.uiThemeId)),
     []
   );
   const freeStickerPacks = useMemo(() => STICKER_PACKS.filter((p) => !p.donateOnly), []);
@@ -194,6 +217,10 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   ).length;
   const ownedStickerPacksCount = stickerPackSkus.filter(
     (sku) => sku.stickerPackId && hasUnlockedStickerPack(state.unlockedStickerPacks, sku.stickerPackId)
+  ).length;
+  const unlockedUiThemeList = normalizeUnlockedUiThemes(state.unlockedUiThemes);
+  const ownedUiThemesCount = uiThemeSkus.filter(
+    (sku) => sku.uiThemeId && unlockedUiThemeList.includes(sku.uiThemeId)
   ).length;
   const shownMessageFrame = getMessageFrameDef(previewMessageFrameId ?? state.equippedMessageFrameId);
 
@@ -363,15 +390,18 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
           messageFrameSkus={messageFrameSkus}
           nameStyleSkus={nameStyleSkus}
           stickerPackSkus={stickerPackSkus}
+          uiThemeSkus={uiThemeSkus}
           freeStickerPacks={freeStickerPacks}
           unlockedNameStyleList={unlockedNameStyleList}
           ownedStarFramesCount={ownedStarFramesCount}
           ownedMessageFramesCount={ownedMessageFramesCount}
           ownedNameStylesCount={ownedNameStylesCount}
           ownedStickerPacksCount={ownedStickerPacksCount}
+          ownedUiThemesCount={ownedUiThemesCount}
           previewCosmeticId={previewCosmeticId}
           previewMessageFrameId={previewMessageFrameId}
           previewNameStyleId={previewNameStyleId}
+          previewUiThemeId={previewUiThemeId}
           busySkuId={busySkuId}
           tryOnPanel={tryOnPanel}
           formatBuyButtonLabel={formatBuyButtonLabel}
@@ -381,6 +411,9 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
             setPreviewMessageFrameId((cur) => (cur === id ? null : id))
           }
           onTogglePreviewNameStyle={(id) => setPreviewNameStyleId((cur) => (cur === id ? null : id))}
+          onTogglePreviewUiTheme={(id) =>
+            setPreviewUiThemeIdLocal(previewUiThemeId === id ? null : id)
+          }
           onEquipCosmetic={(id) => {
             setPreviewCosmeticId(null);
             onEquipCosmetic(id);
@@ -394,6 +427,14 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
               ? (id) => {
                   setPreviewNameStyleId(null);
                   onEquipNameStyle(id);
+                }
+              : undefined
+          }
+          onEquipUiTheme={
+            onEquipUiTheme
+              ? (id) => {
+                  setPreviewUiThemeIdLocal(null);
+                  onEquipUiTheme(id);
                 }
               : undefined
           }
@@ -482,10 +523,12 @@ export const DonatePanel = React.memo(DonatePanelInner, (prev, next) => {
     a.equippedCosmeticId !== b.equippedCosmeticId ||
     a.equippedMessageFrameId !== b.equippedMessageFrameId ||
     a.equippedNameStyleId !== b.equippedNameStyleId ||
+    a.equippedUiThemeId !== b.equippedUiThemeId ||
     a.unlockedAvatars !== b.unlockedAvatars ||
     a.unlockedCosmetics !== b.unlockedCosmetics ||
     a.unlockedMessageFrames !== b.unlockedMessageFrames ||
     a.unlockedNameStyles !== b.unlockedNameStyles ||
+    a.unlockedUiThemes !== b.unlockedUiThemes ||
     a.unlockedStickerPacks !== b.unlockedStickerPacks ||
     a.customSyndicate !== b.customSyndicate ||
     a.syndicateId !== b.syndicateId

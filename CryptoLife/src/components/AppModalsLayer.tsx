@@ -247,6 +247,7 @@ export interface AppModalsLayerProps {
     preferDmPeer?: { id: string; nick: string; avatar: string; tag?: string } | null
   ) => void;
   onOpenDonateStickers?: () => void;
+  onOpenDonateThemes?: () => void;
   handleRestartGame: () => void;
   persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => GameState;
   persistLocalOnly: (nextState: GameState, nextCoins: Coin[]) => void;
@@ -358,6 +359,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
   dismissWelcomePlaque,
   openChatRouting,
   onOpenDonateStickers,
+  onOpenDonateThemes,
   handleRestartGame,
   persist,
   persistLocalOnly,
@@ -778,6 +780,9 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
               setSettingsOpen(false);
               void openExternalUrl(url);
             }}
+            onEquipUiTheme={actions.handleEquipUiTheme}
+            onBuyUiTheme={actions.handleBuyUiTheme}
+            onOpenPremiumThemes={onOpenDonateThemes}
             onOpenAdmin={() => {
               playSfx('nav');
               setSettingsOpen(false);

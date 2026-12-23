@@ -1,5 +1,9 @@
 import { getStoreChannel } from './ads';
-import { getActiveBackendUrl, getSessionToken } from './api/transport';
+import {
+  getActiveBackendUrl,
+  getSessionToken,
+  isOfflinePreviewDetected,
+} from './api/transport';
 
 const MAX_REPORTS_PER_SESSION = 3;
 const reportedSignatures = new Set<string>();
@@ -43,6 +47,7 @@ export function reportClientError(err: unknown, context?: { source?: string }): 
         ? normalizeText(err.stack, 180)
         : '';
     const baseUrl = getActiveBackendUrl();
+    if (!baseUrl && isOfflinePreviewDetected()) return;
     const targetUrl = baseUrl ? `${baseUrl}/api/client-error` : '/api/client-error';
     const token = getSessionToken();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };

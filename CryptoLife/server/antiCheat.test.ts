@@ -1382,8 +1382,55 @@ describe('server authoritative sync verification', () => {
     expect((legitSprint.verifiedState.boostVault as { liquidationShields: number }).liquidationShields).toBe(1);
     expect((legitSprint.verifiedState.boostVault as { energyPool: number }).energyPool).toBe(reward.vaultEnergy);
   });
+
+  test('blocks forged unpaid Premium Stars UI themes while allowing legitimate free, cash, and owned Stars themes', () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const coins = createInitialCoins();
+    const existing = {
+      ...createInitialState(),
+      balance: 2000,
+      unlockedUiThemes: ['theme_midnight', 'theme_amoled', 'theme_graphite', 'theme_matrix'],
+      equippedUiThemeId: 'theme_midnight',
+    };
+
+    // Forged unpaid Stars theme must be stripped and flagged
+    const forged = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...existing,
+        unlockedUiThemes: ['theme_midnight', 'theme_amoled', 'theme_graphite', 'theme_matrix', 'theme_satoshi_obsidian'],
+        equippedUiThemeId: 'theme_satoshi_obsidian',
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forged.ok).toBe(false);
+    expect(forged.reason).toBe('unauthorized_stars_tamper');
+    expect(forged.verifiedState.unlockedUiThemes).not.toContain('theme_satoshi_obsidian');
+    expect(forged.verifiedState.unlockedUiThemes).toContain('theme_matrix');
+    expect(forged.verifiedState.equippedUiThemeId).toBe('theme_midnight');
+
+    // Legitimate cash theme + already-owned Stars theme pass cleanly
+    const legit = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...existing,
+        balance: 1650,
+        unlockedUiThemes: ['theme_midnight', 'theme_amoled', 'theme_graphite', 'theme_forest', 'theme_matrix'],
+        equippedUiThemeId: 'theme_forest',
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(legit.ok).toBe(true);
+    expect(legit.verifiedState.unlockedUiThemes).toContain('theme_forest');
+    expect(legit.verifiedState.unlockedUiThemes).toContain('theme_matrix');
+    expect(legit.verifiedState.equippedUiThemeId).toBe('theme_forest');
+  });
 });
-
-
-
-

@@ -214,8 +214,30 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
   const plotH = Math.max(10, h - padY * 2);
   const toY = (val: number) => padY + (1 - (val - viewMin) / span) * plotH;
 
+  const cs = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
+  const tv = (name: string, fallback: string) => {
+    const val = cs?.getPropertyValue(name)?.trim();
+    return val || fallback;
+  };
+  const chartGrid = tv('--ui-chart-grid', 'rgba(148, 163, 184, 0.09)');
+  const chartUp = tv('--ui-chart-up', '#34d399');
+  const chartDown = tv('--ui-chart-down', '#fb7185');
+  const chartUpSoft = tv('--ui-chart-up-soft', 'rgba(52, 211, 153, 0.14)');
+  const chartDownSoft = tv('--ui-chart-down-soft', 'rgba(251, 113, 133, 0.14)');
+  const chartEma = tv('--ui-chart-ema', 'rgba(245, 158, 11, 0.9)');
+  const chartLabel = tv('--ui-chart-label', 'rgba(148, 163, 184, 0.78)');
+  const chartLabelMuted = tv('--ui-chart-label-muted', 'rgba(148, 163, 184, 0.62)');
+  const chartCurLine = tv('--ui-chart-cur-line', 'rgba(148, 163, 184, 0.34)');
+  const chartCrosshair = tv('--ui-chart-crosshair', 'rgba(56, 189, 248, 0.72)');
+  const chartAccent = tv('--ui-chart-accent', '#38bdf8');
+  const chartTooltipBg = tv('--ui-chart-tooltip-bg', 'rgba(7, 10, 18, 0.94)');
+  const chartTooltipFg = tv('--ui-chart-tooltip-fg', '#f8fafc');
+  const chartTooltipSub = tv('--ui-chart-tooltip-sub', '#94a3b8');
+  const chartBadgeStroke = tv('--ui-chart-badge-stroke', '#070a12');
+  const chartAreaZero = tv('--ui-chart-area-zero', 'rgba(7, 10, 18, 0)');
+
   // Subtle grid
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+  ctx.strokeStyle = chartGrid;
   ctx.lineWidth = 1;
   for (let i = 1; i <= 3; i++) {
     const y = (h / 4) * i;
@@ -234,7 +256,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     candles.forEach((cd, idx) => {
       const cx = Math.round(padX + startOffset + idx * stepW + stepW / 2) + 0.5;
       const up = cd.close >= cd.open;
-      const color = up ? '#34d399' : '#fb7185';
+      const color = up ? chartUp : chartDown;
       const yHigh = toY(cd.high);
       const yLow = toY(cd.low);
       const yOpen = toY(cd.open);
@@ -243,7 +265,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
       const bodyH = Math.max(2.5, Math.abs(yClose - yOpen));
 
       if (cd.isLive) {
-        ctx.fillStyle = up ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 113, 133, 0.12)';
+        ctx.fillStyle = up ? chartUpSoft : chartDownSoft;
         ctx.fillRect(cx - stepW * 0.45, padY - 4, stepW * 0.9, plotH + 8);
       }
 
@@ -260,7 +282,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
 
     if (showEma && emaPlot.length > 1) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
+      ctx.strokeStyle = chartEma;
       ctx.lineWidth = 1.6;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -276,15 +298,15 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     }
   } else {
     const isUp = series[series.length - 1] >= series[0];
-    const strokeColor = isUp ? '#34d399' : '#fb7185';
+    const strokeColor = isUp ? chartUp : chartDown;
     const pts = series.map((val, idx) => ({
       x: padX + (idx / (series.length - 1)) * plotW,
       y: toY(val),
     }));
 
     const grad = ctx.createLinearGradient(0, padY, 0, h);
-    grad.addColorStop(0, isUp ? 'rgba(52, 211, 153, 0.26)' : 'rgba(251, 113, 133, 0.26)');
-    grad.addColorStop(1, 'rgba(7, 10, 18, 0)');
+    grad.addColorStop(0, isUp ? chartUpSoft : chartDownSoft);
+    grad.addColorStop(1, chartAreaZero);
 
     ctx.beginPath();
     ctx.moveTo(pts[0].x, h);
@@ -302,7 +324,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
 
     if (showEma && emaPlot.length > 1) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.88)';
+      ctx.strokeStyle = chartEma;
       ctx.lineWidth = 1.6;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -425,7 +447,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
   const curY = toY(activeCoin.price);
   ctx.save();
   ctx.setLineDash([2, 4]);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
+  ctx.strokeStyle = chartCurLine;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(padX, curY);
@@ -443,8 +465,8 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
       const mx = Math.max(padX + 9, Math.min(w - padX - 9, padX + mk.normX * plotW));
       const my = Math.max(padY + 9, Math.min(h - padY - 9, toY(mk.price)));
       const isBuy = mk.side === 'buy';
-      const fillHex = isBuy ? '#10b981' : '#f43f5e';
-      const glowHex = isBuy ? 'rgba(16, 185, 129, 0.32)' : 'rgba(244, 63, 94, 0.32)';
+      const fillHex = isBuy ? chartUp : chartDown;
+      const glowHex = isBuy ? chartUpSoft : chartDownSoft;
 
       // Soft outer halo
       ctx.beginPath();
@@ -452,12 +474,12 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
       ctx.fillStyle = glowHex;
       ctx.fill();
 
-      // Solid circular badge with crisp dark border
+      // Solid circular badge with crisp theme-matched border
       ctx.beginPath();
       ctx.arc(mx, my, 7.2, 0, Math.PI * 2);
       ctx.fillStyle = fillHex;
       ctx.fill();
-      ctx.strokeStyle = '#070a12';
+      ctx.strokeStyle = chartBadgeStroke;
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
@@ -474,18 +496,18 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
 
   // True visible High / Low bounds text + optional EMA7 tag + accurate timeframe span label
   ctx.font = '600 11px "JetBrains Mono", monospace';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+  ctx.fillStyle = chartLabel;
   ctx.fillText(`H ${formatUsdUnit(priceMax)}`, padX, 13);
   ctx.fillText(`L ${formatUsdUnit(priceMin)}`, padX, h - 6);
   if (showEma && emaPlot.length > 0) {
     ctx.font = '600 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.9)';
+    ctx.fillStyle = chartEma;
     const emaTag = `EMA7 ${formatUsdUnit(emaPlot[emaPlot.length - 1])}`;
     const tw = ctx.measureText(emaTag).width;
     ctx.fillText(emaTag, Math.max(padX + 95, w - padX - tw), 13);
   }
   ctx.font = '600 10px "JetBrains Mono", monospace';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.62)';
+  ctx.fillStyle = chartLabelMuted;
   const tfTw = ctx.measureText(tfSpanTag).width;
   ctx.fillText(tfSpanTag, Math.max(padX + 95, w - padX - tfTw), h - 6);
 
@@ -525,7 +547,7 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     const snapY = Math.max(padY, Math.min(h - padY, toY(snapPrice)));
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+    ctx.strokeStyle = chartCrosshair;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(snapX, padY - 4);
@@ -537,9 +559,9 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
 
     ctx.beginPath();
     ctx.arc(snapX, snapY, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = chartAccent;
     ctx.fill();
-    ctx.strokeStyle = '#070a12';
+    ctx.strokeStyle = chartBadgeStroke;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -552,8 +574,8 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     const boxX = snapX + 10 + boxW <= w - 4 ? snapX + 10 : Math.max(4, snapX - 10 - boxW);
     const boxY = Math.max(4, Math.min(h - boxH - 4, snapY - boxH / 2));
 
-    ctx.fillStyle = 'rgba(7, 10, 18, 0.94)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+    ctx.fillStyle = chartTooltipBg;
+    ctx.strokeStyle = chartCrosshair;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 6);
@@ -561,11 +583,11 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     ctx.stroke();
 
     ctx.font = '700 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = chartTooltipFg;
     ctx.fillText(badgeLine1, boxX + 7, boxY + 12);
     if (badgeLine2) {
       ctx.font = '600 9.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = chartTooltipSub;
       ctx.fillText(badgeLine2, boxX + 7, boxY + 24);
     }
     ctx.restore();

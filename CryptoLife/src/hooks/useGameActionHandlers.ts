@@ -886,6 +886,10 @@ export function useGameActionHandlers({
     dispatch({ type: 'equipMessageFrame', frameId });
   const handleEquipNameStyle = (styleId: string) =>
     dispatch({ type: 'equipNameStyle', styleId });
+  const handleBuyUiTheme = (themeId: string) =>
+    dispatch({ type: 'buyUiTheme', themeId });
+  const handleEquipUiTheme = (themeId: string) =>
+    dispatch({ type: 'equipUiTheme', themeId });
   const handleSelectAvatar = (avatar: string) => dispatch({ type: 'equipAvatar', avatar });
 
   const handleJumpToWhale = (coinId: CoinId) => {
@@ -952,6 +956,8 @@ export function useGameActionHandlers({
     handleEquipCosmetic,
     handleEquipMessageFrame,
     handleEquipNameStyle,
+    handleBuyUiTheme,
+    handleEquipUiTheme,
     handleSelectAvatar,
     handleJumpToWhale,
   };

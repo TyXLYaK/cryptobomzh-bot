@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Coffee, Wrench, Home, Car, Shirt, Check, Lock, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Coffee, Wrench, Home, Car, Shirt, Palette, Check, Lock, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
+import { getUiThemeDef, normalizeUnlockedUiThemes, UI_THEMES } from '../core/uiThemes';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
 import type { SoundKind } from '../utils/soundFx';
@@ -19,8 +20,9 @@ import {
   formatShopBonusDeltaChips,
   type PendingShopConfirm,
 } from './shop/shopUxHelpers';
+import { UiThemePicker } from './UiThemePicker';
 
-export type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars' | 'clothes';
+export type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars' | 'clothes' | 'themes';
 
 interface ShopPanelProps {
   state: GameState;
@@ -31,6 +33,9 @@ interface ShopPanelProps {
   onBuyCar: (id: string) => void;
   onBuyClothing: (id: string) => void;
   onEquipClothing: (id: string) => void;
+  onBuyUiTheme?: (themeId: string) => void;
+  onEquipUiTheme?: (themeId: string) => void;
+  onOpenPremiumThemes?: () => void;
   playSfx?: (kind: SoundKind) => void;
 }
 
@@ -43,6 +48,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
   onBuyCar,
   onBuyClothing,
   onEquipClothing,
+  onBuyUiTheme,
+  onEquipUiTheme,
+  onOpenPremiumThemes,
   playSfx,
 }) => {
   const t = I18N[state.lang];
@@ -182,11 +190,17 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
     (a, b) => a.price - b.price
   );
 
+  const unlockedThemeSet = new Set(normalizeUnlockedUiThemes(state.unlockedUiThemes));
+  const affordableCashTheme = UI_THEMES.find(
+    (th) => th.tier === 'cash' && !unlockedThemeSet.has(th.id) && typeof th.priceUsd === 'number' && state.balance >= th.priceUsd
+  );
+
   const canBuyByCategory: Partial<Record<ShopCategory, boolean>> = {
     upgrades: affordableUpgrades.length > 0,
     housing: Boolean(affordableHome),
     cars: Boolean(affordableCar),
     clothes: Boolean(affordableCloth),
+    themes: Boolean(affordableCashTheme),
   };
 
   const quickBuyItems: Array<{
@@ -274,6 +288,16 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
       icon: <Shirt className="w-3.5 h-3.5 shrink-0" />,
       activeCls: 'bg-sky-500/20 text-sky-50 ring-1 ring-sky-400/60',
     },
+    ...(onBuyUiTheme && onEquipUiTheme
+      ? [
+          {
+            id: 'themes' as ShopCategory,
+            label: en ? 'Themes' : 'Темы',
+            icon: <Palette className="w-3.5 h-3.5 shrink-0" />,
+            activeCls: 'bg-fuchsia-500/20 text-fuchsia-50 ring-1 ring-fuchsia-400/60',
+          },
+        ]
+      : []),
   ];
 
   const wkLabel = en ? 'wk' : 'нед';
@@ -1388,6 +1412,27 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
         </div>
       )}
 
+      {category === 'themes' && onBuyUiTheme && onEquipUiTheme && (
+        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3">
+          <UiThemePicker
+            state={state}
+            onEquipTheme={onEquipUiTheme}
+            onBuyCashTheme={(themeId) => {
+              const def = getUiThemeDef(themeId);
+              if (!def.priceUsd) return;
+              requestPurchase({
+                title: en ? def.enTitle : def.ruTitle,
+                price: def.priceUsd,
+                icon: def.icon,
+                chips: [],
+                onConfirm: () => onBuyUiTheme(themeId),
+              });
+            }}
+            onOpenPremiumThemes={onOpenPremiumThemes}
+          />
+        </div>
+      )}
+
       {/* Compact confirmation modal for expensive purchases (>= $250) */}
       <ShopConfirmModal
         pending={pendingConfirm}
@@ -1415,6 +1460,8 @@ export const ShopPanel = React.memo(ShopPanelInner, (prev, next) => {
     a.clothingId === b.clothingId &&
     a.upgrades === b.upgrades &&
     a.ownedClothingIds === b.ownedClothingIds &&
+    a.unlockedUiThemes === b.unlockedUiThemes &&
+    a.equippedUiThemeId === b.equippedUiThemeId &&
     a.storySeenIds === b.storySeenIds &&
     a.donate === b.donate &&
     a.customSyndicate === b.customSyndicate &&

@@ -90,6 +90,8 @@ export type GameCommand =
   | { type: 'equipCosmetic'; cosmeticId: string }
   | { type: 'equipMessageFrame'; frameId: string }
   | { type: 'equipNameStyle'; styleId: string }
+  | { type: 'buyUiTheme'; themeId: string }
+  | { type: 'equipUiTheme'; themeId: string }
   | { type: 'equipAvatar'; avatar: string }
   | { type: 'claimStreak'; nowMs: number }
   | { type: 'bindReferralCode'; code: string; nowMs: number }

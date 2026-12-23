@@ -15,6 +15,7 @@ import { normalizeBoostVault } from './boostVault';
 import { sanitizeP2PTrust } from './p2pTrust';
 import { randomSeed } from './rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
+import { DEFAULT_UI_THEME_ID, FREE_UI_THEME_IDS, isValidUiThemeId, normalizeUnlockedUiThemes } from './uiThemes';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
 /**
@@ -125,6 +126,7 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
     `cos=${sortStrList(s.unlockedCosmetics)}`,
     `mf=${sortStrList(s.unlockedMessageFrames)}`,
     `ns=${sortStrList(s.unlockedNameStyles || ['name_default'])}`,
+    `ut=${sortStrList(s.unlockedUiThemes || FREE_UI_THEME_IDS)}`,
     `sp=${sortStrList(s.unlockedStickerPacks || ['pack_crypto_starter'])}`,
     `ar=${Math.floor(Number(s.adminRevision) || 0)}`,
     `sb=${Math.floor(Number(s.seasonBonusPoints) || 0)}`,
@@ -576,6 +578,13 @@ export function hydrateState(
       typeof parsed.state.equippedNameStyleId === 'string' && parsed.state.equippedNameStyleId.trim()
         ? parsed.state.equippedNameStyleId.trim()
         : 'name_default',
+    unlockedUiThemes: normalizeUnlockedUiThemes(parsed.state.unlockedUiThemes),
+    equippedUiThemeId: (() => {
+      const unlocked = normalizeUnlockedUiThemes(parsed.state.unlockedUiThemes);
+      const raw =
+        typeof parsed.state.equippedUiThemeId === 'string' ? parsed.state.equippedUiThemeId.trim() : '';
+      return isValidUiThemeId(raw) && unlocked.includes(raw) ? raw : DEFAULT_UI_THEME_ID;
+    })(),
     unlockedAvatars: Array.isArray(parsed.state.unlockedAvatars)
       ? parsed.state.unlockedAvatars.filter((x): x is string => typeof x === 'string')
       : [],

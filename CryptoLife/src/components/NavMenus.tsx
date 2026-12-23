@@ -177,27 +177,31 @@ function useNavMenuElements(props: NavMenusSharedProps) {
 
   const moreMenuGrid = (
     <div className="space-y-2.5">
-      {/* Season Pass Card (matches dark menu aesthetic with subtle gold accent) */}
+      {/* Season Pass Card (distinct elevated neutral card when idle; highlights violet only when active) */}
       <button
         type="button"
         data-tour="nav-pass"
         onClick={() => onSwitchTab('pass')}
-        className={`w-full relative px-3 py-2.5 rounded-xl border flex flex-col gap-1.5 transition active:scale-[0.98] ${
+        className={`w-full relative overflow-hidden px-3 py-2.5 rounded-xl border flex flex-col gap-2 transition active:scale-[0.98] ${
           state.activeTab === 'pass'
-            ? 'bg-amber-500/18 border-amber-400/60 text-amber-100'
-            : 'bg-gradient-to-r from-[#14120c] to-[#0a0f18] hover:bg-slate-800/80 border-amber-500/45 text-slate-100'
+            ? 'bg-violet-500/20 border-violet-400/60 text-violet-100'
+            : 'bg-[#111626] hover:bg-[#171e33] border-slate-700/85 text-slate-100'
         }`}
       >
-        <div className="w-full flex items-center justify-between gap-2">
+        <span
+          className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-gradient-to-b from-violet-400 to-fuchsia-400"
+          aria-hidden="true"
+        />
+        <div className="w-full flex items-center justify-between gap-2 pl-1">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
-              <Award className="w-4 h-4 text-amber-300" />
+            <div className="w-8 h-8 rounded-lg bg-violet-500/18 border border-violet-400/40 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 text-violet-300" />
             </div>
             <div className="text-left min-w-0">
-              <div className="text-xs font-extrabold text-amber-100 leading-tight">
+              <div className="text-xs font-extrabold text-white leading-tight">
                 {state.lang === 'en' ? 'Season Pass' : 'Сезонный пропуск'}
               </div>
-              <div className="text-[11px] font-mono-num text-amber-200/80 leading-tight flex items-center gap-1 mt-0.5">
+              <div className="text-[11px] font-mono-num text-slate-300 leading-tight flex items-center gap-1 mt-0.5">
                 <span>
                   {state.lang === 'en'
                     ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO' : 'Standard'}`
@@ -209,44 +213,46 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {claimablePassCount > 0 ? (
-              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shrink-0">
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-violet-400 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shrink-0">
                 {claimablePassCount}
               </span>
             ) : (
-              <span className="text-xs font-bold text-amber-300 shrink-0">→</span>
+              <span className="text-xs font-bold text-slate-400 shrink-0">→</span>
             )}
           </div>
         </div>
 
-        <div className="w-full h-1 rounded-full bg-slate-900/90 border border-slate-800/80 overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-amber-500 via-amber-300 to-yellow-200 transition-[width]"
-            style={{ width: `${levelStepPct}%` }}
-          />
+        <div className="w-full pl-1">
+          <div className="w-full h-1.5 rounded-full bg-slate-950/90 border border-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400 transition-[width]"
+              style={{ width: `${levelStepPct}%` }}
+            />
+          </div>
         </div>
       </button>
 
-      {/* Tournaments Card (clean native dark card matching the rest of the menu) */}
+      {/* Tournaments Card (distinct crimson/rose arena accent) */}
       <button
         type="button"
         data-tour="nav-tournaments"
         onClick={() => onSwitchTab('tournaments')}
         className={`w-full relative px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition active:scale-[0.98] ${
           state.activeTab === 'tournaments'
-            ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+            ? 'bg-rose-500/20 border-rose-400/55 text-rose-100'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
-            <Swords className="w-4 h-4 text-emerald-300" />
+          <div className="w-7 h-7 rounded-lg bg-rose-500/12 border border-rose-500/30 flex items-center justify-center shrink-0">
+            <Swords className="w-4 h-4 text-rose-400" />
           </div>
           <span className="text-xs font-extrabold leading-tight truncate">
             {state.lang === 'en' ? 'Tournaments' : 'Турниры'}
           </span>
         </div>
         {claimableTournamentCount > 0 ? (
-          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shrink-0">
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-rose-400 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shrink-0">
             {claimableTournamentCount}
           </span>
         ) : (
@@ -254,7 +260,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         )}
       </button>
 
-      {/* Compact 3x2 Grid (icon top + full unwrapped/2-line text below, zero truncation) */}
+      {/* Compact 3x2 Grid (unique accent color per tile, zero repeats) */}
       <div className="grid grid-cols-3 gap-1.5">
         <button
           type="button"
@@ -269,14 +275,14 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           }}
           className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
             state.activeTab === 'social'
-              ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+              ? 'bg-orange-500/20 border-orange-400/55 text-orange-100'
               : unlockedFeatures.social
                 ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
                 : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
           }`}
         >
           {unlockedFeatures.social ? (
-            <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+            <Trophy className="w-4 h-4 text-orange-400 shrink-0" />
           ) : (
             <Lock className="w-4 h-4 text-slate-500 shrink-0" />
           )}
@@ -291,16 +297,16 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           onClick={() => onSwitchTab('friends')}
           className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
             state.activeTab === 'friends'
-              ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+              ? 'bg-sky-500/20 border-sky-400/55 text-sky-100'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
           }`}
         >
-          <Users className="w-4 h-4 text-sky-300 shrink-0" />
+          <Users className="w-4 h-4 text-sky-400 shrink-0" />
           <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
             {t.navFriends}
           </span>
           {incomingFriendsCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {incomingFriendsCount > 9 ? '9+' : incomingFriendsCount}
             </span>
           )}
@@ -312,16 +318,16 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           onClick={() => onSwitchTab('minigames')}
           className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0 ${
             state.activeTab === 'minigames'
-              ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-100'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/35 text-slate-200'
+              ? 'bg-fuchsia-500/20 border-fuchsia-400/55 text-fuchsia-100'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
           }`}
         >
-          <Gamepad2 className="w-4 h-4 text-indigo-300 shrink-0" />
+          <Gamepad2 className="w-4 h-4 text-fuchsia-400 shrink-0" />
           <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
             {t.navMinigames}
           </span>
           {waitingMinigamesCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-fuchsia-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {waitingMinigamesCount}
             </span>
           )}
@@ -336,12 +342,12 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           }}
           className="relative min-h-[58px] px-1.5 py-2 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95 min-w-0"
         >
-          <Target className="w-4 h-4 text-amber-300 shrink-0" />
+          <Target className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
             {t.tasksTab}
           </span>
           {readyTotalCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {readyTotalCount}
             </span>
           )}
@@ -357,12 +363,12 @@ function useNavMenuElements(props: NavMenusSharedProps) {
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
           }`}
         >
-          <Link2 className="w-4 h-4 text-indigo-300 shrink-0" />
+          <Link2 className="w-4 h-4 text-indigo-400 shrink-0" />
           <span className="text-[11px] font-bold leading-[1.15] text-center break-words">
             {t.navReferral}
           </span>
           {claimableReferralCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
+            <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-400 text-slate-950 text-[10.5px] font-black font-mono-num flex items-center justify-center leading-none">
               {claimableReferralCount}
             </span>
           )}
@@ -374,8 +380,8 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           onClick={() => onSwitchTab('donate')}
           className={`relative min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-95 min-w-0 ${
             state.activeTab === 'donate'
-              ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/35 text-amber-100'
+              ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/40 text-amber-100'
           }`}
         >
           <Star className="w-4 h-4 text-amber-300 fill-amber-300/25 shrink-0" />
@@ -729,7 +735,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
         </>
       )}
 
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/99 border-t border-slate-800/90 safe-bottom-nav shadow-[0_-4px_24px_rgba(0,0,0,0.7)]">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 theme-bottom-nav bg-[#070910]/99 border-t border-slate-800/90 safe-bottom-nav shadow-[0_-4px_24px_rgba(0,0,0,0.7)]">
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1 px-1.5 pt-1 pb-0.5">
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
@@ -767,7 +773,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                   aria-current={active ? 'page' : undefined}
                   className={`w-full relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
                     active
-                      ? 'text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.3)]'
+                      ? 'theme-nav-active text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.3)]'
                       : locked
                         ? 'text-slate-600 active:text-slate-400'
                         : primary
@@ -776,7 +782,7 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
                   }`}
                 >
                   {active && (
-                    <span className="absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
+                    <span className="theme-nav-pill absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
                   )}
                   {item.icon}
                   <span className="text-[11px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
@@ -796,12 +802,12 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
             aria-expanded={moreMenuOpen}
             className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
               isMoreActive
-                ? 'text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.28)]'
+                ? 'theme-nav-active text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.28)]'
                 : 'text-slate-400 active:text-slate-200'
             }`}
           >
             {isMoreActive && (
-              <span className="absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
+              <span className="theme-nav-pill absolute top-0 h-0.5 w-7 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)]" />
             )}
             <LayoutGrid className="w-4 h-4" />
             <span className="text-[11px] font-bold leading-none truncate max-w-full px-0.5">

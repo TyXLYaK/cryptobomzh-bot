@@ -9,6 +9,7 @@ import {
   buildApiEndpoint,
   flushPendingSync,
   getActiveServerBaseUrl,
+  isOfflinePreviewDetected,
   sessionState,
 } from './transport';
 
@@ -378,6 +379,7 @@ export async function createPaddleCheckout(skuId: string): Promise<PaddleCheckou
 export async function fetchAuthoritativeMarket(
   sinceTick?: number | null
 ): Promise<AuthoritativeMarketResponse | null> {
+  if (isOfflinePreviewDetected()) return null;
   const qs =
     typeof sinceTick === 'number' && Number.isSafeInteger(sinceTick) && sinceTick > 0
       ? `?since=${sinceTick}`
@@ -401,6 +403,7 @@ export async function fetchMarketCandles(
   coinId: CoinId,
   tf: Exclude<ChartTimeframe, '2m'>
 ): Promise<AuthoritativeMarketCandlesResponse | null> {
+  if (isOfflinePreviewDetected()) return null;
   try {
     const res = await apiFetch(
       `/market/candles?coin=${encodeURIComponent(coinId)}&tf=${encodeURIComponent(tf)}`,
@@ -422,5 +425,6 @@ export async function fetchMarketCandles(
 
 /** Returns the live Server-Sent Events URL for the active VPS (EU or Moscow) or local dev API. */
 export function getMarketStreamUrl(): string | null {
+  if (isOfflinePreviewDetected()) return null;
   return buildApiEndpoint(getActiveServerBaseUrl(), '/market/stream');
 }

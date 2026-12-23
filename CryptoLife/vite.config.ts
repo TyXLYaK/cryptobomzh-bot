@@ -54,6 +54,7 @@ export default defineConfig(() => {
           server.middlewares.use('/api', (_req, res) => {
             res.statusCode = 503;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('X-Offline-Preview', '1');
             res.end(JSON.stringify({ok: false, error: 'offline_preview'}));
           });
         },

@@ -227,6 +227,13 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
   const [alertTargetInput, setAlertTargetInput] = useState('');
   const [analyticsExpanded, setAnalyticsExpanded] = useState(false);
+  const [themeRev, setThemeRev] = useState(0);
+  useEffect(() => {
+    if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
+    const obs = new MutationObserver(() => setThemeRev((r) => r + 1));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ui-theme'] });
+    return () => obs.disconnect();
+  }, []);
   const [chartCompact, setChartCompact] = useState(() => {
     try {
       return localStorage.getItem('cryptobomzh_chart_compact_v2') === '1';
@@ -751,6 +758,7 @@ const MarketPanelInner: React.FC<MarketPanelProps> = ({
     cachedTfEntry,
     priceAlerts,
     recentTradeMarkers,
+    themeRev,
   ]);
 
   const activePos = state.futuresPos;

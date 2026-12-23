@@ -73,6 +73,8 @@ import {
   shouldShowStoreReviewPrompt,
 } from './utils/storeReview';
 import { soundFx, type SoundKind } from './utils/soundFx';
+import { persistAndApplyUiTheme } from './utils/uiPrefs';
+import { ThemePreviewBar } from './components/ThemePreviewBar';
 import { telegram } from './utils/telegram';
 import { applyAiStudioPreviewSeed, isAiStudioPreviewHost } from './utils/previewSeed';
 import {
@@ -223,9 +225,13 @@ export default function App() {
   } | null>(null);
   const [donateSectionReq, setDonateSectionReq] = useState<{
     tab: DonateTab;
-    framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers';
+    framesSubtab?: 'profile' | 'messages' | 'names' | 'stickers' | 'themes';
     seq: number;
   } | null>(null);
+
+  useEffect(() => {
+    persistAndApplyUiTheme(state.equippedUiThemeId);
+  }, [state.equippedUiThemeId]);
   const [requestedSpotMode, setRequestedSpotMode] = useState<{
     mode: SpotOrderMode;
     seq: number;
@@ -1923,6 +1929,8 @@ export default function App() {
       equippedMessageFrameId: state.equippedMessageFrameId,
       unlockedNameStyles: state.unlockedNameStyles,
       equippedNameStyleId: state.equippedNameStyleId,
+      unlockedUiThemes: state.unlockedUiThemes,
+      equippedUiThemeId: state.equippedUiThemeId,
       unlockedStickerPacks: state.unlockedStickerPacks,
       syndicateId: state.syndicateId,
       customSyndicate: state.customSyndicate,
@@ -2525,6 +2533,14 @@ export default function App() {
               shopJumpRequest={shopJumpRequest}
               setShopJumpRequest={setShopJumpRequest}
               donateSectionReq={donateSectionReq}
+              onOpenDonateThemes={() => {
+                setDonateSectionReq((prev) => ({
+                  tab: 'cosmetics',
+                  framesSubtab: 'themes',
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+                actions.handleSwitchTab('donate');
+              }}
               requestedSpotMode={requestedSpotMode}
               requestedTpSl={requestedTpSl}
               requestedMarketGuide={requestedMarketGuide}
@@ -2741,6 +2757,14 @@ export default function App() {
                 }));
                 actions.handleSwitchTab('donate');
               }}
+              onOpenDonateThemes={() => {
+                setDonateSectionReq((prev) => ({
+                  tab: 'cosmetics',
+                  framesSubtab: 'themes',
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+                actions.handleSwitchTab('donate');
+              }}
               handleRestartGame={handleRestartGame}
               persist={persist}
               persistLocalOnly={persistLocalOnly}
@@ -2763,6 +2787,11 @@ export default function App() {
           </Suspense>
         </LazyErrorBoundary>
       )}
+      <ThemePreviewBar
+        lang={state.lang}
+        equippedThemeId={state.equippedUiThemeId}
+        showLauncher={isAiStudioPreviewHost()}
+      />
     </div>
   );
 }

@@ -86,6 +86,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     cmd.type === 'equipCosmetic' ||
     cmd.type === 'equipMessageFrame' ||
     cmd.type === 'equipNameStyle' ||
+    cmd.type === 'buyUiTheme' ||
+    cmd.type === 'equipUiTheme' ||
     cmd.type === 'equipAvatar' ||
     cmd.type === 'equipClothing' ||
     cmd.type === 'markStorySeen' ||

@@ -32,6 +32,12 @@ import { PRESTIGE_TIERS } from './prestige';
 import { REFERRAL_CONFIG, REFERRAL_MILESTONES } from './referral';
 import { FREE_STICKER_PACK_IDS, STARS_STICKER_PACK_IDS } from './stickers';
 import { DEFAULT_NAME_STYLE_ID, FREE_NAME_STYLE_IDS, STARS_NAME_STYLE_IDS } from './nameStyles';
+import {
+  CASH_UI_THEME_IDS,
+  DEFAULT_UI_THEME_ID,
+  FREE_UI_THEME_IDS,
+  STARS_UI_THEME_IDS,
+} from './uiThemes';
 import { getTradingChallengeReward, getTradingChallengeWindow } from './tradingChallenge';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
@@ -73,6 +79,8 @@ const FREE_STICKER_PACK_SET = new Set<string>(FREE_STICKER_PACK_IDS);
 const STARS_STICKER_PACK_SET = new Set<string>(STARS_STICKER_PACK_IDS);
 const FREE_NAME_STYLE_SET = new Set<string>(FREE_NAME_STYLE_IDS);
 const STARS_NAME_STYLE_SET = new Set<string>(STARS_NAME_STYLE_IDS);
+const FREE_OR_CASH_UI_THEME_SET = new Set<string>([...FREE_UI_THEME_IDS, ...CASH_UI_THEME_IDS]);
+const STARS_UI_THEME_SET = new Set<string>(STARS_UI_THEME_IDS);
 
 export const VALID_BOOST_IDS = [
   'boost_focus_24h',
@@ -1204,6 +1212,28 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   }
   nextState.unlockedNameStyles = Array.from(cleanNameStyles);
 
+  const existingStarUiThemes = new Set<string>(
+    (Array.isArray(existing?.unlockedUiThemes) ? existing.unlockedUiThemes : []).filter(
+      (x): x is string => typeof x === 'string' && STARS_UI_THEME_SET.has(x)
+    )
+  );
+  const incomingUiThemes = (
+    Array.isArray(nextState.unlockedUiThemes) ? nextState.unlockedUiThemes : []
+  ).filter((x): x is string => typeof x === 'string');
+  const cleanUiThemes = new Set<string>([...FREE_UI_THEME_IDS, ...existingStarUiThemes]);
+  for (const ut of incomingUiThemes) {
+    if (STARS_UI_THEME_SET.has(ut)) {
+      if (isAdmin) {
+        cleanUiThemes.add(ut);
+      } else if (!existingStarUiThemes.has(ut)) {
+        flag('unauthorized_stars_tamper');
+      }
+    } else if (FREE_OR_CASH_UI_THEME_SET.has(ut)) {
+      cleanUiThemes.add(ut);
+    }
+  }
+  nextState.unlockedUiThemes = Array.from(cleanUiThemes);
+
   // Lock server-authoritative donate & referral state (preserving ticket-backed activeBoosts)
   nextState.donate = existing
     ? {
@@ -1263,6 +1293,12 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   nextState.equippedNameStyleId = cleanNameStyles.has(rawEquippedNameStyle)
     ? rawEquippedNameStyle
     : DEFAULT_NAME_STYLE_ID;
+
+  const rawEquippedUiTheme =
+    typeof nextState.equippedUiThemeId === 'string' ? nextState.equippedUiThemeId.trim() : '';
+  nextState.equippedUiThemeId = cleanUiThemes.has(rawEquippedUiTheme)
+    ? rawEquippedUiTheme
+    : DEFAULT_UI_THEME_ID;
 
   // Enforce clan membership & strip invalid syndicate structures
   const rawSynId = typeof nextState.syndicateId === 'string' ? nextState.syndicateId : '';

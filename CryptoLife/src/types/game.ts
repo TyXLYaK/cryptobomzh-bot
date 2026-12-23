@@ -834,6 +834,8 @@ export interface GameState {
   equippedMessageFrameId: string;
   unlockedNameStyles?: string[];
   equippedNameStyleId?: string;
+  unlockedUiThemes?: string[];
+  equippedUiThemeId?: string;
   unlockedAvatars: string[];
   unlockedStickerPacks?: string[];
   syndicateId: string;

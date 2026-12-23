@@ -26,7 +26,12 @@ export function withDefaultSignal(init?: RequestInit, timeoutMs = REQUEST_TIMEOU
 }
 
 let lastApiReachableAt = 0;
+let offlinePreviewDetected = false;
 const apiReachableListeners = new Set<() => void>();
+
+export function isOfflinePreviewDetected(): boolean {
+  return offlinePreviewDetected;
+}
 
 export function subscribeApiReachable(listener: () => void): () => void {
   apiReachableListeners.add(listener);
@@ -40,6 +45,10 @@ export function getLastApiReachableAt(): number {
 }
 
 export function noteApiResponseReachable(res: Response): Response {
+  if (res && res.headers?.get('x-offline-preview') === '1') {
+    offlinePreviewDetected = true;
+    return res;
+  }
   if (res && res.status < 500) {
     lastApiReachableAt = Date.now();
     for (const listener of apiReachableListeners) {
@@ -535,6 +544,15 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
     );
   }
   if (EU_SERVER_URLS.length === 0) {
+    if (offlinePreviewDetected) {
+      return new Response(JSON.stringify({ ok: false, error: 'offline_preview' }), {
+        status: 503,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Offline-Preview': '1',
+        },
+      });
+    }
     return noteApiResponseReachable(
       await fetch(buildApiEndpoint('', path), withDefaultSignal(init))
     );
