@@ -1,0 +1,174 @@
+/* ============================================================
+   Global Multi-Theme Engine (Unlayered -> Beats Tailwind Utilities Cleanly)
+   3 Free Base Themes (Midnight Dark, Daylight Pro Light, Stealth OLED)
+   + 5 Cash Themes + 4 Exclusive Premium Stars Themes
+   ============================================================ */
+
+/* Base canvas */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-\[\#070910\], .bg-\[\#070910\]\/99) {
+  background-color: var(--ui-canvas);
+  background-image: var(--ui-canvas-image, none);
+  background-size: var(--ui-canvas-size, auto);
+  background-attachment: fixed;
+}
+
+/* Primary cards & sheets */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-\[\#0c101b\], .bg-\[\#0c111e\], .bg-\[\#0c1220\], .bg-\[\#0e1320\], .bg-\[\#0c1120\], .bg-\[\#0e1424\], .bg-\[\#0d1220\], .bg-\[\#0d121f\], .bg-\[\#0d1322\], .bg-\[\#0c111f\], .bg-\[\#0b0f1a\], .bg-\[\#0b101c\], .bg-\[\#0b101d\], .bg-\[\#0b1020\], .bg-\[\#0e1923\], .bg-\[\#101829\], .bg-slate-900, .bg-slate-900\/95, .bg-slate-900\/90, .bg-slate-900\/85, .bg-slate-900\/80) {
+  background-color: var(--ui-surface);
+}
+
+/* Glassy cards / modals / drawers */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-\[\#0c101b\]\/99, .bg-\[\#0c101b\]\/98, .bg-\[\#0c101b\]\/95, .bg-\[\#0c101b\]\/90, .bg-\[\#0d1322\]\/95, .bg-\[\#0e1424\]\/98, .bg-\[\#0b101d\]\/96, .bg-\[\#0b101d\]\/80, .bg-\[\#0b131f\]\/95, .bg-\[\#0b1915\]\/95, .bg-\[\#090d18\]\/98, .bg-\[\#090d18\]\/95) {
+  background-color: var(--ui-surface-glass);
+}
+
+/* Elevated nested rows */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-\[\#111626\], .bg-\[\#0e263c\], .bg-slate-900\/75, .bg-slate-900\/70, .bg-slate-900\/65, .bg-slate-900\/60, .bg-slate-900\/50, .bg-slate-900\/40, .bg-slate-900\/30) {
+  background-color: var(--ui-surface-elevated);
+}
+
+/* Recessed panels, inputs, headers, wells */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-\[\#070a12\], .bg-\[\#070b14\], .bg-\[\#070b16\], .bg-\[\#080b14\], .bg-\[\#090d17\], .bg-\[\#0a0e18\], .bg-\[\#0a0f1c\], .bg-\[\#090e1a\], .bg-\[\#090d18\], .bg-\[\#080c15\], .bg-\[\#080c16\], .bg-\[\#060911\], .bg-\[\#060912\], .bg-\[\#050811\], .bg-\[\#05070e\], .bg-\[\#081224\], .bg-\[\#0a1830\], .bg-\[\#062252\], .bg-slate-950, .bg-slate-950\/95, .bg-slate-950\/90, .bg-slate-950\/85, .bg-slate-950\/80, .bg-slate-950\/75, .bg-slate-950\/70, .bg-slate-950\/60, .bg-slate-950\/50, .bg-slate-950\/40) {
+  background-color: var(--ui-surface-deep);
+}
+
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-\[\#070a12\]\/90, .bg-\[\#070a12\]\/88, .bg-\[\#070a12\]\/85, .bg-\[\#070a12\]\/80, .bg-\[\#070a12\]\/75, .bg-\[\#070a12\]\/72, .bg-\[\#070a12\]\/70, .bg-\[\#070a12\]\/65, .bg-\[\#070a12\]\/60, .bg-\[\#070a12\]\/55, .bg-\[\#070a12\]\/50, .bg-\[\#090d17\]\/75, .bg-\[\#060912\]\/90, .bg-\[\#0a0f1c\]\/70) {
+  background-color: var(--ui-surface-deep-soft);
+}
+
+/* Interactive controls, secondary buttons, chips */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-slate-800, .bg-slate-800\/95, .bg-slate-800\/90, .bg-slate-800\/85, .bg-slate-800\/80, .bg-slate-800\/75, .bg-slate-800\/70) {
+  background-color: var(--ui-control);
+}
+
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-slate-800\/60, .bg-slate-800\/55, .bg-slate-800\/50, .bg-slate-800\/40) {
+  background-color: var(--ui-control-soft);
+}
+
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.bg-slate-700, .bg-slate-700\/90, .bg-slate-700\/80, .bg-slate-700\/70, .bg-slate-700\/60, .bg-slate-700\/50),
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.hover\:bg-\[\#111828\], .hover\:bg-\[\#133250\], .hover\:bg-\[\#171e33\], .hover\:bg-slate-700, .hover\:bg-slate-800, .hover\:bg-slate-800\/90, .hover\:bg-slate-800\/80, .hover\:bg-slate-800\/60, .hover\:bg-slate-800\/55, .hover\:bg-slate-800\/50, .hover\:bg-slate-900, .hover\:bg-slate-900\/60, .hover\:bg-slate-900\/80):hover {
+  background-color: var(--ui-control-hover);
+}
+
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.active\:bg-slate-900\/80, .active\:bg-slate-800, .active\:bg-slate-700):active {
+  background-color: var(--ui-control-active);
+}
+
+/* Disabled neutral buttons */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.disabled\:bg-slate-900, .disabled\:bg-slate-800, .disabled\:from-slate-800):disabled {
+  background-color: var(--ui-surface-deep);
+  background-image: none;
+  color: var(--ui-ink-muted);
+  border-color: var(--ui-border-70);
+}
+
+/* Borders, dividers, rings */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.border-slate-800, .border-\[\#070a12\], .border-\[\#090d18\], .border-\[\#0c101b\], .border-\[\#0b101d\], .border-\[\#0a0e18\]) {
+  border-color: var(--ui-border);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .border-slate-800\/90 {
+  border-color: var(--ui-border-90);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .border-slate-800\/80,
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]),
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .divide-slate-800\/75 > :not([hidden]) ~ :not([hidden]),
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]),
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--ui-border-80);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.border-slate-800\/70, .border-slate-800\/60, .border-slate-800\/50) {
+  border-color: var(--ui-border-70);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .border-slate-700,
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.hover\:border-slate-700, .hover\:border-slate-700\/90):hover {
+  border-color: var(--ui-border-strong);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .border-slate-700\/90 {
+  border-color: var(--ui-border-strong-90);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.border-slate-700\/80, .border-slate-700\/70, .border-slate-700\/60) {
+  border-color: var(--ui-border-strong-80);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is(.ring-slate-800\/80, .ring-slate-800) {
+  --tw-ring-color: var(--ui-border-80);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .ring-slate-700 {
+  --tw-ring-color: var(--ui-border-strong);
+}
+
+/* Theme-owned sticky header bar, bottom nav bar & active tab pills */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .theme-header-bar {
+  background-color: var(--ui-header-bg);
+  border-bottom-color: var(--ui-header-border);
+  box-shadow: var(--ui-header-shadow);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .theme-header-bar::after {
+  background-image: var(--ui-header-line);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .theme-bottom-nav {
+  background-color: var(--ui-nav-bg);
+  border-top-color: var(--ui-border-90);
+  box-shadow: var(--ui-nav-shadow);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .theme-nav-active {
+  color: var(--ui-accent);
+  background-color: var(--ui-accent-soft);
+  box-shadow: inset 0 1px 0 var(--ui-accent-border);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .theme-nav-pill {
+  background-color: var(--ui-accent);
+  box-shadow: 0 0 10px var(--ui-accent-border);
+}
+
+/* Theme-matched selected segmented buttons (MarketSpotPanel / Futures / Options toggles) */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) [class*="from-slate-200/20"] {
+  background-image: var(--ui-seg-active-bg);
+  border-color: var(--ui-seg-active-border);
+  --tw-ring-color: var(--ui-seg-active-border);
+  color: var(--ui-seg-active-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 10px -4px var(--ui-seg-active-border);
+}
+
+/* Focus rings aligned with theme accent */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) button:focus-visible,
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) [role="button"]:focus-visible,
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) a:focus-visible {
+  outline-color: var(--ui-accent);
+}
+
+/* Remap solid dark surface gradient stops globally without touching photo scrims (/35, /78) */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is([class~="from-[#070910]"], [class~="from-[#070a12]"], [class~="from-[#0a131f]"], [class~="from-[#13120a]"], [class~="from-[#141524]"], [class*="from-slate-900"]) {
+  --tw-gradient-from: var(--ui-surface);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is([class~="via-[#070910]"], [class~="via-[#070a12]"], [class~="via-[#0a101d]"], [class~="via-[#0a1618]"], [class~="via-[#0b101d]"], [class~="via-[#0b1020]"], [class~="via-[#0c101b]"], [class*="via-slate-900"]) {
+  --tw-gradient-via: var(--ui-surface);
+}
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) :is([class~="to-[#070a12]"], [class~="to-[#05070e]"], [class~="to-[#050811]"], [class~="to-[#060911]"], [class~="to-[#0b1315]"], [class~="to-[#0c101b]"], [class~="to-[#17120a]"], [class*="to-slate-950"]) {
+  --tw-gradient-to: var(--ui-surface-deep);
+}
+
+/* Crisp elevated card shadow */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .rounded-2xl.border:is([class*="bg-[#0c101b]"], [class*="bg-slate-900"]),
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .rounded-3xl.border[class*="bg-[#0c101b]"] {
+  box-shadow: var(--ui-card-shadow);
+}
+
+/* Legible scrollbar track on all themes */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']) .custom-scroll::-webkit-scrollbar-track {
+  background: var(--ui-surface-deep-soft);
+}
+
+/* Ensure muted dark text never disappears on colored dark themes */
+html[data-ui-theme]:not([data-ui-theme='theme_midnight']):not([data-ui-theme='theme_graphite']) .text-slate-600 {
+  color: var(--ui-ink-muted);
+}
+
+/* Global architectural corner reshaping for sharp/brutalist/cyber/hacker/luxury themes */
+html:is([data-ui-theme='theme_amoled'], [data-ui-theme='theme_crimson'], [data-ui-theme='theme_cyber_neon'], [data-ui-theme='theme_matrix'], [data-ui-theme='theme_royal_gold'], [data-ui-theme='theme_satoshi_obsidian']) .rounded-2xl {
+  border-radius: var(--ui-radius-card);
+}
+
+html:is([data-ui-theme='theme_amoled'], [data-ui-theme='theme_crimson'], [data-ui-theme='theme_cyber_neon'], [data-ui-theme='theme_matrix'], [data-ui-theme='theme_royal_gold'], [data-ui-theme='theme_satoshi_obsidian']) .rounded-xl {
+  border-radius: var(--ui-radius-panel);
+}
+

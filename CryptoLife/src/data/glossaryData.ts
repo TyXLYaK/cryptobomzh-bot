@@ -125,15 +125,15 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'staking',
     ruTerm: 'Стейкинг',
     enTerm: 'Staking',
-    ruBody: 'Вклад в купленной монете под 0.8–2.4%+/день (буфер 24ч/36ч). Курс монеты не защищён от падения; срочные пулы 24ч/72ч имеют разморозку 1ч/3ч (0% дохода) или штраф 2%/4% за досрочный выход.',
-    enBody: 'Lock held coins for 0.8–2.4%+/day yield (24h/36h buffer). Coin price still moves; 24h/72h pools require 1h/3h unbonding (0% yield) or a 2%/4% instant-exit penalty.',
+    ruBody: 'Вклад в купленных монетах под 0.8–2.4%+/день (копится до 24ч/36ч). Проценты идут в монете, а курс может падать. Вклады 24ч/72ч выводятся 1ч/3ч без процентов или сразу со штрафом 2%/4%.',
+    enBody: 'Deposit held coins for 0.8–2.4%+/day (pauses after 24h/36h). Interest pays in coin while price still moves. 24h/72h locks take 1h/3h to withdraw, or 2%/4% instant exit fee.',
   },
   {
     id: 'grid_bot',
-    ruTerm: 'Спот Грид-бот',
-    enTerm: 'Spot Grid Bot',
-    ruBody: 'Авто-бот 50/50 для боковика и волн (до 12ч в офлайне, мейкер 0.04%, +10% к спреду в Волну китов). Ниже коридора держит 100% монеты (если выкл. Стоп-лосс -8%), выше — встаёт в паузу в $.',
-    enBody: '50/50 range bot for swings (up to 12h offline, 0.04% maker fee, +10% Whale Wave spread). Holds 100% coin below range (unless -8% Stop-Loss fires) and pauses in USD above range.',
+    ruTerm: 'Грид-бот',
+    enTerm: 'Grid Bot',
+    ruBody: 'Бот делит бюджет 50/50 и сам покупает на просадках и продаёт на отскоках (комиссия 0.04%, офлайн до 12ч, +10% в Волну китов). Ниже коридора держит монету (или сработает Стоп-лосс -8%), выше — ждёт в $.',
+    enBody: 'Splits your budget 50/50 and auto-buys dips & sells bounces (0.04% fee, up to 12h offline, +10% in Whale Waves). Holds coin below range (unless -8% Stop-Loss fires) and pauses in USD above.',
   },
 ];
 

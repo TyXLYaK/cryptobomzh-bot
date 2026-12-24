@@ -1,0 +1,617 @@
+/* ============================================================
+   PREMIUM 1: Cyber Tokyo (95 Stars — Carbon Blueprint HUD, Cyan & Hot Pink)
+   ============================================================ */
+html[data-ui-theme='theme_cyber_neon'] {
+  color-scheme: dark;
+  --ui-canvas: #0d1321;
+  --ui-canvas-image:
+    radial-gradient(ellipse 65% 42% at 6% -6%, rgba(0, 229, 255, 0.24), transparent 60%),
+    radial-gradient(ellipse 60% 42% at 96% 2%, rgba(255, 46, 151, 0.22), transparent 60%),
+    linear-gradient(rgba(0, 229, 255, 0.065) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 229, 255, 0.065) 1px, transparent 1px);
+  --ui-canvas-size: auto, auto, 26px 26px, 26px 26px;
+  --ui-surface: #141d31;
+  --ui-surface-glass: rgba(20, 29, 49, 0.95);
+  --ui-surface-elevated: #1b2740;
+  --ui-surface-deep: #0f1626;
+  --ui-surface-deep-soft: rgba(15, 22, 38, 0.9);
+  --ui-control: #243454;
+  --ui-control-soft: rgba(36, 52, 84, 0.86);
+  --ui-control-hover: #2f436b;
+  --ui-control-active: #395182;
+  --ui-border: rgba(0, 229, 255, 0.28);
+  --ui-border-90: rgba(0, 229, 255, 0.24);
+  --ui-border-80: rgba(0, 229, 255, 0.2);
+  --ui-border-70: rgba(0, 229, 255, 0.16);
+  --ui-border-strong: rgba(0, 229, 255, 0.56);
+  --ui-border-strong-90: rgba(255, 46, 151, 0.54);
+  --ui-border-strong-80: rgba(0, 229, 255, 0.44);
+  --ui-card-shadow: inset 0 1px 0 rgba(0, 229, 255, 0.28), 0 4px 18px -8px rgba(0, 0, 0, 0.58);
+  --ui-scroll-thumb: rgba(0, 229, 255, 0.56);
+  --ui-ink: #edf6ff;
+  --ui-ink-muted: #9ab2cc;
+  --ui-accent: #00e5ff;
+  --ui-accent-soft: rgba(0, 229, 255, 0.16);
+  --ui-accent-border: rgba(0, 229, 255, 0.62);
+  --ui-seg-active-bg: linear-gradient(135deg, rgba(0, 229, 255, 0.26), rgba(255, 46, 151, 0.22));
+  --ui-seg-active-border: rgba(0, 229, 255, 0.78);
+  --ui-seg-active-ink: #ffffff;
+  --ui-header-bg: rgba(13, 19, 33, 0.96);
+  --ui-header-border: rgba(0, 229, 255, 0.36);
+  --ui-header-line: linear-gradient(90deg, #00e5ff, #38bdf8, #ff2e97);
+  --ui-header-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  --ui-nav-bg: rgba(10, 15, 27, 0.98);
+  --ui-nav-shadow: 0 -4px 22px rgba(0, 0, 0, 0.6);
+  --ui-chart-grid: rgba(0, 229, 255, 0.09);
+  --ui-chart-up: #00e5ff;
+  --ui-chart-down: #ff2e97;
+  --ui-chart-up-soft: rgba(0, 229, 255, 0.2);
+  --ui-chart-down-soft: rgba(255, 46, 151, 0.2);
+  --ui-chart-label: rgba(182, 214, 240, 0.84);
+  --ui-chart-label-muted: rgba(146, 178, 206, 0.64);
+  --ui-chart-crosshair: rgba(255, 46, 151, 0.82);
+  --ui-chart-accent: #00e5ff;
+  --ui-chart-tooltip-bg: rgba(15, 22, 38, 0.96);
+  --ui-chart-badge-stroke: #0f1626;
+  --ui-radius-card: 4px;
+  --ui-radius-panel: 3px;
+}
+
+/* ============================================================
+   PREMIUM 2: Matrix Terminal (135 Stars — Pure Black CRT Phosphor + Monospace)
+   ============================================================ */
+html[data-ui-theme='theme_matrix'] {
+  color-scheme: dark;
+  --ui-font-body: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --ui-canvas: #030804;
+  --ui-canvas-image:
+    radial-gradient(ellipse 72% 38% at 50% -10%, rgba(34, 255, 102, 0.16), transparent 62%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(34, 255, 102, 0.055) 0px,
+      rgba(34, 255, 102, 0.055) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  --ui-canvas-size: auto, 100% 3px;
+  --ui-surface: #071409;
+  --ui-surface-glass: rgba(7, 20, 9, 0.96);
+  --ui-surface-elevated: #0c2110;
+  --ui-surface-deep: #040d06;
+  --ui-surface-deep-soft: rgba(4, 13, 6, 0.92);
+  --ui-control: #133118;
+  --ui-control-soft: rgba(19, 49, 24, 0.88);
+  --ui-control-hover: #1b4422;
+  --ui-control-active: #23572c;
+  --ui-border: rgba(34, 255, 102, 0.28);
+  --ui-border-90: rgba(34, 255, 102, 0.24);
+  --ui-border-80: rgba(34, 255, 102, 0.2);
+  --ui-border-70: rgba(34, 255, 102, 0.16);
+  --ui-border-strong: rgba(34, 255, 102, 0.58);
+  --ui-border-strong-90: rgba(34, 255, 102, 0.48);
+  --ui-border-strong-80: rgba(34, 255, 102, 0.4);
+  --ui-card-shadow: inset 0 1px 0 rgba(34, 255, 102, 0.2), 0 4px 16px -8px rgba(0, 0, 0, 0.72);
+  --ui-scroll-thumb: rgba(34, 255, 102, 0.55);
+  --ui-ink: #e4ffe9;
+  --ui-ink-muted: #82ba8d;
+  --ui-accent: #22ff66;
+  --ui-accent-soft: rgba(34, 255, 102, 0.15);
+  --ui-accent-border: rgba(34, 255, 102, 0.62);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(34, 255, 102, 0.24), rgba(22, 163, 74, 0.12));
+  --ui-seg-active-border: rgba(74, 255, 134, 0.78);
+  --ui-seg-active-ink: #f0fff4;
+  --ui-header-bg: rgba(4, 13, 6, 0.98);
+  --ui-header-border: rgba(34, 255, 102, 0.36);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(34, 255, 102, 0.92), transparent);
+  --ui-header-shadow: 0 6px 22px rgba(0, 0, 0, 0.72);
+  --ui-nav-bg: rgba(3, 10, 4, 0.98);
+  --ui-nav-shadow: 0 -4px 22px rgba(0, 0, 0, 0.72);
+  --ui-chart-grid: rgba(34, 255, 102, 0.11);
+  --ui-chart-up: #22ff66;
+  --ui-chart-down: #ff5c7a;
+  --ui-chart-up-soft: rgba(34, 255, 102, 0.2);
+  --ui-chart-label: rgba(154, 232, 170, 0.86);
+  --ui-chart-label-muted: rgba(114, 186, 128, 0.64);
+  --ui-chart-crosshair: rgba(34, 255, 102, 0.85);
+  --ui-chart-accent: #22ff66;
+  --ui-chart-tooltip-bg: rgba(4, 13, 6, 0.98);
+  --ui-chart-tooltip-fg: #e4ffe9;
+  --ui-chart-tooltip-sub: #82ba8d;
+  --ui-chart-badge-stroke: #040d06;
+  --ui-radius-card: 2px;
+  --ui-radius-panel: 2px;
+}
+
+/* ============================================================
+   PREMIUM 3: Wall St. Gold (195 Stars — 24K Bullion & Art-Deco Private Bank)
+   ============================================================ */
+html[data-ui-theme='theme_royal_gold'] {
+  color-scheme: dark;
+  --ui-canvas: #0f0c07;
+  --ui-canvas-image:
+    radial-gradient(ellipse 92% 48% at 50% -10%, rgba(250, 204, 21, 0.36), transparent 60%),
+    radial-gradient(ellipse 68% 42% at 100% 100%, rgba(217, 119, 6, 0.22), transparent 62%),
+    radial-gradient(ellipse 52% 38% at 0% 60%, rgba(254, 240, 138, 0.14), transparent 62%),
+    repeating-linear-gradient(
+      125deg,
+      rgba(250, 204, 21, 0.11) 0px,
+      rgba(250, 204, 21, 0.11) 1px,
+      transparent 1px,
+      transparent 18px
+    ),
+    repeating-linear-gradient(
+      -125deg,
+      rgba(217, 167, 64, 0.055) 0px,
+      rgba(217, 167, 64, 0.055) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+  --ui-canvas-size: auto, auto, auto, auto, auto;
+  --ui-surface: #1d1810;
+  --ui-surface-glass: rgba(29, 24, 16, 0.96);
+  --ui-surface-elevated: #2a2216;
+  --ui-surface-deep: #14100a;
+  --ui-surface-deep-soft: rgba(20, 16, 10, 0.92);
+  --ui-control: #362c1c;
+  --ui-control-soft: rgba(54, 44, 28, 0.88);
+  --ui-control-hover: #473a25;
+  --ui-control-active: #57472d;
+  --ui-border: rgba(250, 204, 21, 0.48);
+  --ui-border-90: rgba(250, 204, 21, 0.4);
+  --ui-border-80: rgba(250, 204, 21, 0.34);
+  --ui-border-70: rgba(234, 179, 8, 0.28);
+  --ui-border-strong: rgba(254, 240, 138, 0.86);
+  --ui-border-strong-90: rgba(250, 204, 21, 0.72);
+  --ui-border-strong-80: rgba(217, 167, 64, 0.6);
+  --ui-card-shadow: inset 0 2px 0 rgba(254, 240, 138, 0.56), 0 10px 26px -12px rgba(0, 0, 0, 0.82), 0 0 20px -12px rgba(250, 204, 21, 0.45);
+  --ui-scroll-thumb: rgba(250, 204, 21, 0.72);
+  --ui-ink: #fefbf0;
+  --ui-ink-muted: #d4c49a;
+  --ui-accent: #facc15;
+  --ui-accent-soft: rgba(250, 204, 21, 0.22);
+  --ui-accent-border: rgba(254, 240, 138, 0.84);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(250, 204, 21, 0.38), rgba(180, 110, 12, 0.2));
+  --ui-seg-active-border: rgba(254, 240, 138, 0.94);
+  --ui-seg-active-ink: #fefce8;
+  --ui-header-bg: rgba(22, 18, 11, 0.97);
+  --ui-header-border: rgba(250, 204, 21, 0.6);
+  --ui-header-line: linear-gradient(90deg, #92400e, #fef08a, #ca8a04, #fef08a, #92400e);
+  --ui-header-shadow: 0 8px 26px rgba(0, 0, 0, 0.72), 0 2px 16px rgba(250, 204, 21, 0.2);
+  --ui-nav-bg: rgba(18, 14, 9, 0.98);
+  --ui-nav-shadow: 0 -6px 26px rgba(0, 0, 0, 0.72), 0 -1px 14px rgba(250, 204, 21, 0.16);
+  --ui-chart-grid: rgba(250, 204, 21, 0.14);
+  --ui-chart-up: #facc15;
+  --ui-chart-down: #e11d48;
+  --ui-chart-up-soft: rgba(250, 204, 21, 0.26);
+  --ui-chart-down-soft: rgba(225, 29, 72, 0.22);
+  --ui-chart-label: rgba(254, 240, 138, 0.9);
+  --ui-chart-label-muted: rgba(212, 192, 140, 0.72);
+  --ui-chart-crosshair: rgba(254, 240, 138, 0.92);
+  --ui-chart-accent: #facc15;
+  --ui-chart-tooltip-bg: rgba(20, 16, 10, 0.98);
+  --ui-chart-badge-stroke: #14100a;
+  --ui-radius-card: 12px 3px 12px 3px;
+  --ui-radius-panel: 8px 2px 8px 2px;
+}
+
+/* ============================================================
+   PREMIUM 4: Satoshi Sovereign (290 Stars — Mythic Holographic Crown Vault)
+   ============================================================ */
+html[data-ui-theme='theme_satoshi_obsidian'] {
+  color-scheme: dark;
+  --ui-canvas: #07060d;
+  --ui-canvas-image:
+    radial-gradient(ellipse 80% 50% at 6% -6%, rgba(247, 147, 26, 0.44), transparent 58%),
+    radial-gradient(ellipse 76% 48% at 94% -2%, rgba(16, 185, 129, 0.36), transparent 58%),
+    radial-gradient(ellipse 78% 46% at 50% 106%, rgba(56, 189, 248, 0.3), transparent 60%),
+    radial-gradient(ellipse 62% 38% at 88% 68%, rgba(168, 85, 247, 0.24), transparent 62%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(247, 147, 26, 0.095) 0px,
+      rgba(247, 147, 26, 0.095) 1px,
+      transparent 1px,
+      transparent 20px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(16, 185, 129, 0.085) 0px,
+      rgba(16, 185, 129, 0.085) 1px,
+      transparent 1px,
+      transparent 20px
+    );
+  --ui-canvas-size: auto, auto, auto, auto, auto, auto;
+  --ui-surface: #12111d;
+  --ui-surface-glass: rgba(18, 17, 29, 0.96);
+  --ui-surface-elevated: #1c1a2c;
+  --ui-surface-deep: #0b0a12;
+  --ui-surface-deep-soft: rgba(11, 10, 18, 0.92);
+  --ui-control: #26233b;
+  --ui-control-soft: rgba(38, 35, 59, 0.88);
+  --ui-control-hover: #322e4d;
+  --ui-control-active: #3e3a5f;
+  --ui-border: rgba(247, 147, 26, 0.44);
+  --ui-border-90: rgba(247, 147, 26, 0.36);
+  --ui-border-80: rgba(16, 185, 129, 0.34);
+  --ui-border-70: rgba(250, 204, 21, 0.26);
+  --ui-border-strong: rgba(250, 204, 21, 0.84);
+  --ui-border-strong-90: rgba(16, 185, 129, 0.7);
+  --ui-border-strong-80: rgba(247, 147, 26, 0.68);
+  --ui-card-shadow: inset 0 1px 0 rgba(255, 240, 206, 0.48), 0 12px 30px -12px rgba(0, 0, 0, 0.84), 0 0 24px -12px rgba(247, 147, 26, 0.56);
+  --ui-scroll-thumb: rgba(247, 147, 26, 0.75);
+  --ui-ink: #fffaf0;
+  --ui-ink-muted: #c2bdd1;
+  --ui-accent: #f7931a;
+  --ui-accent-soft: rgba(247, 147, 26, 0.24);
+  --ui-accent-border: rgba(250, 204, 21, 0.86);
+  --ui-seg-active-bg: linear-gradient(135deg, rgba(247, 147, 26, 0.42), rgba(16, 185, 129, 0.32), rgba(56, 189, 248, 0.26));
+  --ui-seg-active-border: rgba(254, 240, 138, 0.96);
+  --ui-seg-active-ink: #ffffff;
+  --ui-header-bg: rgba(14, 12, 24, 0.97);
+  --ui-header-border: rgba(247, 147, 26, 0.58);
+  --ui-header-line: linear-gradient(90deg, #f7931a, #facc15, #10b981, #38bdf8, #a855f7, #f7931a);
+  --ui-header-shadow: 0 8px 30px rgba(0, 0, 0, 0.76), 0 2px 18px rgba(247, 147, 26, 0.22);
+  --ui-nav-bg: rgba(10, 9, 18, 0.98);
+  --ui-nav-shadow: 0 -6px 28px rgba(0, 0, 0, 0.78), 0 -1px 16px rgba(16, 185, 129, 0.2);
+  --ui-chart-grid: rgba(247, 188, 96, 0.14);
+  --ui-chart-up: #f7931a;
+  --ui-chart-down: #fb7185;
+  --ui-chart-up-soft: rgba(247, 147, 26, 0.28);
+  --ui-chart-down-soft: rgba(251, 113, 133, 0.24);
+  --ui-chart-label: rgba(254, 232, 186, 0.92);
+  --ui-chart-label-muted: rgba(202, 190, 178, 0.7);
+  --ui-chart-crosshair: rgba(250, 204, 21, 0.94);
+  --ui-chart-accent: #f7931a;
+  --ui-chart-tooltip-bg: rgba(12, 11, 20, 0.98);
+  --ui-chart-badge-stroke: #0c0b14;
+  --ui-radius-card: 20px;
+  --ui-radius-panel: 14px;
+}
+
+/* ============================================================
+   PREMIUM FLAGSHIP FX LAYER (Stars / Donate Tiers Only)
+   Unmistakable collector craft with crisp readability.
+   ============================================================ */
+@keyframes ui-premium-line-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes ui-premium-matrix-pulse {
+  0%,
+  100% {
+    opacity: 0.78;
+    filter: brightness(1);
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+}
+
+/* Shared animated signature strip along the sticky top header */
+html:is([data-ui-theme='theme_cyber_neon'], [data-ui-theme='theme_royal_gold'], [data-ui-theme='theme_satoshi_obsidian']) .theme-header-bar::after {
+  height: 2.5px;
+  background-size: 240% 100%;
+  animation: ui-premium-line-flow 6.5s ease-in-out infinite;
+}
+
+/* --- 1. Cyber Tokyo: HUD Corner L-Brackets + Electric Active Glow (All Tabs) --- */
+html[data-ui-theme='theme_cyber_neon'] .theme-header-bar::after {
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.55);
+}
+html[data-ui-theme='theme_cyber_neon'] .theme-bottom-nav {
+  border-top-color: rgba(0, 229, 255, 0.34);
+  box-shadow: 0 -1px 0 rgba(255, 46, 151, 0.2), 0 -8px 24px rgba(0, 0, 0, 0.6);
+}
+html[data-ui-theme='theme_cyber_neon'] .theme-nav-active {
+  background-image: linear-gradient(135deg, rgba(0, 229, 255, 0.2), rgba(255, 46, 151, 0.14));
+  box-shadow: inset 0 1px 0 rgba(0, 229, 255, 0.65), 0 0 14px -4px rgba(0, 229, 255, 0.5);
+}
+html[data-ui-theme='theme_cyber_neon'] .theme-nav-pill {
+  background-image: linear-gradient(90deg, #00e5ff, #ff2e97);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.72);
+}
+html[data-ui-theme='theme_cyber_neon'] .uppercase.tracking-wider:is(.text-slate-300, .text-slate-400) {
+  color: #67e8f9;
+}
+html[data-ui-theme='theme_cyber_neon'] .rounded-2xl.border:is([class*="bg-[#0c101b]"], [class*="bg-[#0b101d]"], [class*="bg-[#0e1320]"], [class*="bg-[#0e1424]"], [class*="bg-[#0c1120]"], [class*="bg-[#0c111f]"], [class*="bg-[#0d1220]"], [class*="bg-[#0d1322]"], [class*="bg-[#080b14]"], [class*="bg-[#090d18]"], [class*="bg-slate-900"]),
+html[data-ui-theme='theme_cyber_neon'] .rounded-3xl.border[class*="bg-[#0c101b]"] {
+  background-image:
+    linear-gradient(#00e5ff, #00e5ff),
+    linear-gradient(#00e5ff, #00e5ff),
+    linear-gradient(#00e5ff, #00e5ff),
+    linear-gradient(#00e5ff, #00e5ff),
+    linear-gradient(#ff2e97, #ff2e97),
+    linear-gradient(#ff2e97, #ff2e97),
+    linear-gradient(#ff2e97, #ff2e97),
+    linear-gradient(#ff2e97, #ff2e97),
+    linear-gradient(180deg, rgba(0, 229, 255, 0.055) 0%, transparent 46px);
+  background-repeat: no-repeat;
+  background-size:
+    10px 1.5px, 1.5px 10px,
+    10px 1.5px, 1.5px 10px,
+    10px 1.5px, 1.5px 10px,
+    10px 1.5px, 1.5px 10px,
+    100% 100%;
+  background-position:
+    left top, left top,
+    right top, right top,
+    left bottom, left bottom,
+    right bottom, right bottom,
+    0 0;
+  box-shadow:
+    inset 0 1px 0 rgba(0, 229, 255, 0.24),
+    0 6px 20px -10px rgba(0, 0, 0, 0.68);
+}
+
+/* --- 2. Matrix Terminal: CRT Scanlines Inside Cards + Phosphor Readout Glow (All Tabs) --- */
+html[data-ui-theme='theme_matrix'] .theme-header-bar::after {
+  height: 2px;
+  box-shadow: 0 0 12px rgba(34, 255, 102, 0.65);
+  animation: ui-premium-matrix-pulse 3.6s ease-in-out infinite;
+}
+html[data-ui-theme='theme_matrix'] .theme-header-bar .font-mono-num,
+html[data-ui-theme='theme_matrix'] :is(.text-lg, .text-xl, .text-2xl).font-mono-num {
+  text-shadow: 0 0 8px rgba(34, 255, 102, 0.36);
+}
+html[data-ui-theme='theme_matrix'] .uppercase.tracking-wider:is(.text-slate-300, .text-slate-400) {
+  color: #4ade80;
+}
+html[data-ui-theme='theme_matrix'] .theme-bottom-nav {
+  border-top-color: rgba(34, 255, 102, 0.38);
+  box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.78);
+}
+html[data-ui-theme='theme_matrix'] .theme-nav-active {
+  text-shadow: 0 0 8px rgba(34, 255, 102, 0.55);
+  box-shadow: inset 0 1px 0 rgba(34, 255, 102, 0.72), inset 0 0 14px rgba(34, 255, 102, 0.14);
+}
+html[data-ui-theme='theme_matrix'] .theme-nav-pill {
+  box-shadow: 0 0 12px rgba(34, 255, 102, 0.85);
+}
+html[data-ui-theme='theme_matrix'] .rounded-2xl.border:is([class*="bg-[#0c101b]"], [class*="bg-[#0b101d]"], [class*="bg-[#0e1320]"], [class*="bg-[#0e1424]"], [class*="bg-[#0c1120]"], [class*="bg-[#0c111f]"], [class*="bg-[#0d1220]"], [class*="bg-[#0d1322]"], [class*="bg-[#080b14]"], [class*="bg-[#090d18]"], [class*="bg-slate-900"]),
+html[data-ui-theme='theme_matrix'] .rounded-3xl.border[class*="bg-[#0c101b]"] {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(34, 255, 102, 0.032) 0px,
+    rgba(34, 255, 102, 0.032) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(34, 255, 102, 0.34),
+    inset 0 0 22px rgba(34, 255, 102, 0.055),
+    0 6px 18px -10px rgba(0, 0, 0, 0.78);
+}
+
+/* --- 3. Wall St. Gold (Legend): Global Luxury Serif + Engraved Double-Gold Bullion Plaques (All Tabs) --- */
+html[data-ui-theme='theme_royal_gold'] :is(h1, h2, h3),
+html[data-ui-theme='theme_royal_gold'] .font-bold:not(.font-mono-num),
+html[data-ui-theme='theme_royal_gold'] .font-extrabold:not(.font-mono-num),
+html[data-ui-theme='theme_royal_gold'] .theme-bottom-nav button {
+  font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+  letter-spacing: 0.02em;
+}
+html[data-ui-theme='theme_royal_gold'] .uppercase.tracking-wider:is(.text-slate-300, .text-slate-400),
+html[data-ui-theme='theme_royal_gold'] .text-xs.font-bold.text-slate-300 {
+  color: #fde047;
+}
+html[data-ui-theme='theme_royal_gold'] .theme-header-bar {
+  background-image: linear-gradient(180deg, rgba(250, 204, 21, 0.14) 0%, rgba(22, 18, 11, 0.98) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.52),
+    0 8px 26px rgba(0, 0, 0, 0.72),
+    0 2px 18px rgba(250, 204, 21, 0.22);
+}
+html[data-ui-theme='theme_royal_gold'] .theme-header-bar::after {
+  height: 3px;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.78);
+}
+html[data-ui-theme='theme_royal_gold'] .theme-header-bar .font-mono-num,
+html[data-ui-theme='theme_royal_gold'] :is(.text-lg, .text-xl, .text-2xl).font-mono-num {
+  color: #fef3c7;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.48);
+}
+html[data-ui-theme='theme_royal_gold'] .theme-bottom-nav {
+  background-image: linear-gradient(180deg, rgba(250, 204, 21, 0.11) 0%, rgba(18, 14, 9, 0.99) 100%);
+  border-top: 1.5px solid rgba(254, 240, 138, 0.72);
+  box-shadow: 0 -1px 0 rgba(250, 204, 21, 0.34), 0 -12px 28px rgba(0, 0, 0, 0.78);
+}
+html[data-ui-theme='theme_royal_gold'] .theme-nav-active {
+  background-image: linear-gradient(180deg, rgba(250, 204, 21, 0.38), rgba(180, 120, 12, 0.16));
+  color: #fef08a;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.58);
+  box-shadow:
+    inset 0 1.5px 0 rgba(254, 240, 138, 0.96),
+    inset 0 -1px 0 rgba(217, 167, 64, 0.5),
+    0 0 18px -3px rgba(250, 204, 21, 0.72);
+}
+html[data-ui-theme='theme_royal_gold'] .theme-nav-pill {
+  background-image: linear-gradient(90deg, #b45309, #fef08a, #ca8a04);
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.92);
+}
+/* Primary cards across ALL tabs: engraved double-gold bezel + asymmetric Art-Deco corners */
+html[data-ui-theme='theme_royal_gold'] .rounded-2xl.border:is([class*="bg-[#0c101b]"], [class*="bg-[#0b101d]"], [class*="bg-[#0e1320]"], [class*="bg-[#0e1424]"], [class*="bg-[#0c1120]"], [class*="bg-[#0c111f]"], [class*="bg-[#0d1220]"], [class*="bg-[#0d1322]"], [class*="bg-[#080b14]"], [class*="bg-[#090d18]"], [class*="bg-slate-900"])[class*="border-slate-"],
+html[data-ui-theme='theme_royal_gold'] .rounded-3xl.border[class*="bg-[#0c101b]"][class*="border-slate-"],
+html[data-ui-theme='theme_royal_gold'] .rounded-xl.border:is([class*="bg-[#0c101b]"], [class*="bg-[#090d18]"], [class*="bg-slate-900"])[class*="border-slate-"] {
+  border-color: transparent;
+  background-color: transparent;
+  background-image:
+    linear-gradient(160deg, #2d2415 0%, #1c170f 46%, #14100a 100%),
+    linear-gradient(
+      145deg,
+      rgba(254, 240, 138, 0.96) 0%,
+      rgba(250, 204, 21, 0.78) 28%,
+      rgba(161, 98, 7, 0.56) 62%,
+      rgba(254, 240, 138, 0.85) 100%
+    );
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  outline: 1px solid rgba(250, 204, 21, 0.24);
+  outline-offset: -4px;
+  box-shadow:
+    inset 0 2px 0 rgba(254, 240, 138, 0.52),
+    0 12px 28px -12px rgba(0, 0, 0, 0.84),
+    0 0 20px -14px rgba(250, 204, 21, 0.62);
+}
+/* Nested cards (Shop items, Social rows, Settings rows, Bank items) */
+html[data-ui-theme='theme_royal_gold'] .rounded-2xl.border[class*="bg-[#070a12]"][class*="border-slate-"],
+html[data-ui-theme='theme_royal_gold'] .rounded-xl.border:is([class*="bg-[#070a12]"], [class*="bg-slate-950"])[class*="border-slate-"] {
+  border-color: transparent;
+  background-color: transparent;
+  background-image:
+    linear-gradient(165deg, #211a10 0%, #15110b 100%),
+    linear-gradient(145deg, rgba(254, 240, 138, 0.72) 0%, rgba(161, 98, 7, 0.42) 60%, rgba(250, 204, 21, 0.58) 100%);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.34);
+}
+/* HomeScene main hero card border */
+html[data-ui-theme='theme_royal_gold'] .rounded-2xl.overflow-hidden.border[class*="bg-[#0b101d]"] {
+  outline: 1px solid rgba(250, 204, 21, 0.32);
+  outline-offset: -4px;
+  box-shadow:
+    inset 0 2px 0 rgba(254, 240, 138, 0.66),
+    0 0 0 1.5px rgba(250, 204, 21, 0.7),
+    0 0 32px -12px rgba(250, 204, 21, 0.55),
+    0 16px 34px -14px rgba(0, 0, 0, 0.88);
+}
+
+/* --- 4. Satoshi Sovereign (Mythic 290★): Living Holographic Prism Frames + Crown Aurora (All Tabs) --- */
+@keyframes ui-satoshi-holo-rim {
+  0% {
+    background-position: 0% 0%, 0% 50%;
+  }
+  50% {
+    background-position: 0% 0%, 100% 50%;
+  }
+  100% {
+    background-position: 0% 0%, 0% 50%;
+  }
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .uppercase.tracking-wider:is(.text-slate-300, .text-slate-400),
+html[data-ui-theme='theme_satoshi_obsidian'] .text-xs.font-bold.text-slate-300 {
+  color: #fdba74;
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .theme-header-bar {
+  background-image: linear-gradient(
+    90deg,
+    rgba(247, 147, 26, 0.16) 0%,
+    rgba(16, 185, 129, 0.11) 52%,
+    rgba(56, 189, 248, 0.14) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.48),
+    0 8px 30px rgba(0, 0, 0, 0.78),
+    0 2px 22px rgba(247, 147, 26, 0.25);
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .theme-header-bar::after {
+  height: 3.5px;
+  box-shadow:
+    0 0 18px rgba(247, 147, 26, 0.8),
+    0 0 26px rgba(16, 185, 129, 0.52);
+  animation-duration: 6s;
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .theme-header-bar .font-mono-num,
+html[data-ui-theme='theme_satoshi_obsidian'] :is(.text-lg, .text-xl, .text-2xl).font-mono-num {
+  color: #fff7ed;
+  text-shadow: 0 0 14px rgba(247, 147, 26, 0.55), 0 0 22px rgba(16, 185, 129, 0.24);
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .theme-bottom-nav {
+  background-image: linear-gradient(
+    90deg,
+    rgba(247, 147, 26, 0.12) 0%,
+    rgba(16, 185, 129, 0.1) 50%,
+    rgba(168, 85, 247, 0.12) 100%
+  );
+  border-top: 1.5px solid rgba(247, 147, 26, 0.72);
+  box-shadow:
+    0 -1px 0 rgba(16, 185, 129, 0.56),
+    0 -14px 32px rgba(0, 0, 0, 0.82),
+    0 -2px 20px rgba(247, 147, 26, 0.2);
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .theme-nav-active {
+  background-image: linear-gradient(135deg, rgba(247, 147, 26, 0.4), rgba(16, 185, 129, 0.3), rgba(56, 189, 248, 0.24));
+  color: #fffbeb;
+  text-shadow: 0 0 12px rgba(247, 147, 26, 0.68);
+  box-shadow:
+    inset 0 1.5px 0 rgba(254, 240, 138, 0.96),
+    0 0 20px -3px rgba(247, 147, 26, 0.76),
+    0 0 14px -4px rgba(16, 185, 129, 0.55);
+}
+html[data-ui-theme='theme_satoshi_obsidian'] .theme-nav-pill {
+  background-image: linear-gradient(90deg, #f7931a, #facc15, #10b981, #38bdf8, #a855f7);
+  box-shadow: 0 0 18px rgba(247, 147, 26, 0.9), 0 0 12px rgba(16, 185, 129, 0.65);
+}
+/* Primary cards across ALL tabs: living holographic prism borders + inner amber/emerald aura */
+html[data-ui-theme='theme_satoshi_obsidian'] .rounded-2xl.border:is([class*="bg-[#0c101b]"], [class*="bg-[#0b101d]"], [class*="bg-[#0e1320]"], [class*="bg-[#0e1424]"], [class*="bg-[#0c1120]"], [class*="bg-[#0c111f]"], [class*="bg-[#0d1220]"], [class*="bg-[#0d1322]"], [class*="bg-[#080b14]"], [class*="bg-[#090d18]"], [class*="bg-slate-900"])[class*="border-slate-"],
+html[data-ui-theme='theme_satoshi_obsidian'] .rounded-3xl.border[class*="bg-[#0c101b]"][class*="border-slate-"],
+html[data-ui-theme='theme_satoshi_obsidian'] .rounded-xl.border:is([class*="bg-[#0c101b]"], [class*="bg-[#090d18]"], [class*="bg-slate-900"])[class*="border-slate-"] {
+  border-color: transparent;
+  background-color: transparent;
+  background-image:
+    linear-gradient(145deg, #211a26 0%, #11101d 46%, #0f1c1d 100%),
+    linear-gradient(
+      125deg,
+      #f7931a 0%,
+      #fef08a 24%,
+      #10b981 52%,
+      #38bdf8 78%,
+      #a855f7 100%
+    );
+  background-size: 100% 100%, 220% 220%;
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  animation: ui-satoshi-holo-rim 8s ease-in-out infinite;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 244, 214, 0.44),
+    0 14px 32px -12px rgba(0, 0, 0, 0.86),
+    0 0 26px -12px rgba(247, 147, 26, 0.62),
+    0 0 22px -14px rgba(16, 185, 129, 0.48);
+}
+/* Nested cards (Shop items, Social rows, Settings rows, Bank items, Donate cards) */
+html[data-ui-theme='theme_satoshi_obsidian'] .rounded-2xl.border[class*="bg-[#070a12]"][class*="border-slate-"],
+html[data-ui-theme='theme_satoshi_obsidian'] .rounded-xl.border:is([class*="bg-[#070a12]"], [class*="bg-slate-950"])[class*="border-slate-"] {
+  border-color: transparent;
+  background-color: transparent;
+  background-image:
+    linear-gradient(145deg, #191522 0%, #0d0d16 55%, #0c1718 100%),
+    linear-gradient(125deg, rgba(247, 147, 26, 0.78) 0%, rgba(250, 204, 21, 0.62) 34%, rgba(16, 185, 129, 0.68) 68%, rgba(56, 189, 248, 0.62) 100%);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 206, 0.28);
+}
+/* HomeScene main hero card border */
+html[data-ui-theme='theme_satoshi_obsidian'] .rounded-2xl.overflow-hidden.border[class*="bg-[#0b101d]"] {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 240, 206, 0.56),
+    0 0 0 1.5px rgba(247, 147, 26, 0.78),
+    0 0 34px -10px rgba(16, 185, 129, 0.56),
+    0 0 26px -10px rgba(247, 147, 26, 0.52),
+    0 16px 36px -14px rgba(0, 0, 0, 0.9);
+}
+
+/* Respect reduced motion for all premium animations */
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui-theme='theme_cyber_neon'] .theme-header-bar::after,
+  html[data-ui-theme='theme_matrix'] .theme-header-bar::after,
+  html[data-ui-theme='theme_royal_gold'] .theme-header-bar::after,
+  html[data-ui-theme='theme_satoshi_obsidian'] .theme-header-bar::after,
+  html[data-ui-theme='theme_satoshi_obsidian'] [class*="border-slate-"] {
+    animation: none !important;
+  }
+}
+
+html[data-reduce-motion='1'][data-ui-theme='theme_cyber_neon'] .theme-header-bar::after,
+html[data-reduce-motion='1'][data-ui-theme='theme_matrix'] .theme-header-bar::after,
+html[data-reduce-motion='1'][data-ui-theme='theme_royal_gold'] .theme-header-bar::after,
+html[data-reduce-motion='1'][data-ui-theme='theme_satoshi_obsidian'] .theme-header-bar::after,
+html[data-reduce-motion='1'][data-ui-theme='theme_satoshi_obsidian'] [class*="border-slate-"] {
+  animation: none !important;
+}

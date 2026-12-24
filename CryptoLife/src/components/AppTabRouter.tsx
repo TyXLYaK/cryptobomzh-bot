@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useCallback } from 'react';
 import { MarketModeBar } from './MarketModeBar';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import { I18N } from '../data/gameData';
@@ -18,6 +18,7 @@ import type {
   MarketTradeTab,
   MinigameId,
   SpotOrderMode,
+  StakingTermId,
 } from '../types/game';
 import { formatUsd, hasClan } from '../utils/gameEngine';
 import { hasSession } from '../utils/api/transport';
@@ -225,6 +226,67 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
   playSfx,
   onOpenSharePreview,
 }) => {
+  const handleOpenGridBot = useCallback(
+    (params: {
+      coinId: CoinId;
+      lowerPrice: number;
+      upperPrice: number;
+      levels: number;
+      budgetUsd: number;
+      stopLossBelowPct: number | null;
+    }) => {
+      dispatch({ type: 'openGridBot', ...params, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleHarvestGridBot = useCallback(
+    (botId: string) => {
+      dispatch({ type: 'harvestGridBotProfit', botId, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleStopGridBot = useCallback(
+    (botId: string, keepCoins: boolean) => {
+      dispatch({ type: 'stopGridBot', botId, keepCoins, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleOpenStake = useCallback(
+    (coinId: CoinId, termId: StakingTermId, qty: number) => {
+      dispatch({ type: 'openStake', coinId, termId, qty, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleClaimStake = useCallback(
+    (positionId: string) => {
+      dispatch({ type: 'claimStakeReward', positionId, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleCompoundStake = useCallback(
+    (positionId: string) => {
+      dispatch({ type: 'compoundStake', positionId, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleUnstake = useCallback(
+    (positionId: string, confirmEarly?: boolean) => {
+      dispatch({ type: 'unstakePosition', positionId, confirmEarly, nowMs: Date.now() });
+    },
+    [dispatch]
+  );
+
+  const handleGoToExchange = useCallback(() => {
+    playSfx('nav');
+    updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+  }, [playSfx, updateAndSave]);
+
   return (
     <LazyErrorBoundary
       lang={state.lang}
@@ -464,37 +526,20 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   state={state}
                   coins={coins}
                   playSfx={playSfx}
-                  onOpenBot={(params) =>
-                    dispatch({ type: 'openGridBot', ...params, nowMs: Date.now() })
-                  }
-                  onHarvestProfit={(botId) =>
-                    dispatch({ type: 'harvestGridBotProfit', botId, nowMs: Date.now() })
-                  }
-                  onStopBot={(botId, keepCoins) =>
-                    dispatch({ type: 'stopGridBot', botId, keepCoins, nowMs: Date.now() })
-                  }
+                  onOpenBot={handleOpenGridBot}
+                  onHarvestProfit={handleHarvestGridBot}
+                  onStopBot={handleStopGridBot}
                 />
               ) : state.marketTradeTab === 'staking' && unlockedFeatures.staking ? (
                 <StakingPanel
                   state={state}
                   coins={coins}
                   playSfx={playSfx}
-                  onOpenStake={(coinId, termId, qty) =>
-                    dispatch({ type: 'openStake', coinId, termId, qty, nowMs: Date.now() })
-                  }
-                  onClaimReward={(positionId) =>
-                    dispatch({ type: 'claimStakeReward', positionId, nowMs: Date.now() })
-                  }
-                  onCompound={(positionId) =>
-                    dispatch({ type: 'compoundStake', positionId, nowMs: Date.now() })
-                  }
-                  onUnstake={(positionId, confirmEarly) =>
-                    dispatch({ type: 'unstakePosition', positionId, confirmEarly, nowMs: Date.now() })
-                  }
-                  onGoToExchange={() => {
-                    playSfx('nav');
-                    updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
-                  }}
+                  onOpenStake={handleOpenStake}
+                  onClaimReward={handleClaimStake}
+                  onCompound={handleCompoundStake}
+                  onUnstake={handleUnstake}
+                  onGoToExchange={handleGoToExchange}
                 />
               ) : state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
                 <P2PPanel

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Loader2, Share2, X } from 'lucide-react';
-import { stripUrlsForCardCaption, trySharePngCardFile } from '../../utils/shareCard';
+import { stripUrlsForCardCaption } from '../../utils/shareCardCaption';
 import type { SoundKind } from '../../utils/soundFx';
 import { telegram } from '../../utils/telegram';
 
@@ -134,6 +134,7 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
       }
 
       const pngBlob = await request.renderBlob(cardLang, 'image/png');
+      const { trySharePngCardFile } = await import('../../utils/shareCard');
       const fileRes = await trySharePngCardFile(
         pngBlob,
         request.fileName,

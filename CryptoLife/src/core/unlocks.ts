@@ -216,23 +216,23 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruBadge: 'Этап 5 | Доход в монете',
     enBadge: 'Stage 5 | Coin Yield',
     ruSummary:
-      'Вкладывай купленные монеты в пулы под 0.8–2.4%+/день: выбирай гибкий вывод или срочный лок 24ч / 72ч с более высокой ставкой.',
+      'Вклад в купленных монетах под 0.8–2.4%+/день: «Без срока» выводится сразу, а «24ч» и «72ч» платят заметно больше.',
     enSummary:
-      'Lock held coins into pools earning 0.8–2.4%+/day: pick Flexible instant exit or higher-yield 24h / 72h locks.',
+      'Deposit coins you own for 0.8–2.4%+/day: No lock exits anytime, while 24h and 72h pay much more.',
     ruSteps: [
-      'Открой «Биржа» → «Стейкинг»: выбери монету на балансе и пул (Без лока, 24ч или 72ч).',
-      'Забирай или реинвестируй проценты до заполнения буфера (24ч/36ч), чтобы начисления не встали на паузу и росла серия.',
-      'Срочные пулы после лока размораживаются 1ч / 3ч без процентов (курс продолжает двигаться) — планируй выход заранее.',
+      'Открой «Биржа» → «Стейкинг»: выбери монету на кошельке и срок (Без срока, 24ч или 72ч).',
+      'Забирай проценты до заполнения копилки (24ч/36ч), чтобы начисления не встали на паузу.',
+      'Вклады 24ч и 72ч выводятся 1ч / 3ч без процентов (курс при этом меняется) — учитывай это заранее.',
     ],
     enSteps: [
-      'Open Exchange → Staking: pick a held coin and choose Flexible, 24h, or 72h Pro lock.',
-      'Claim or compound before the 24h/36h yield buffer fills to keep rewards flowing and build your streak bonus.',
-      'Fixed pools have a 1h / 3h unbonding cooldown (0% yield while price still moves) — plan exits ahead of pumps.',
+      'Open Exchange → Staking: pick a coin you hold and a term (No lock, 24h, or 72h).',
+      'Claim interest before the 24h/36h cap fills so rewards never pause.',
+      '24h / 72h locks take 1h / 3h to withdraw at 0% interest while price still moves.',
     ],
     ruTip:
-      'Открой 1 вклад в Стейкинге, вступи в клан или сделай 7 сделок — сразу откроется P2P-обменник с игроками!',
+      'Открой 1 вклад, вступи в клан или сделай 7 сделок — откроется P2P-обменник!',
     enTip:
-      'Open 1 stake, join a clan, or reach 7 trades to unlock the player-to-player P2P Exchange next!',
+      'Open 1 stake, join a clan, or reach 7 trades to unlock the P2P Exchange!',
     ruCta: 'Открыть Стейкинг',
     enCta: 'Open Staking',
     targetTab: 'market',
@@ -348,23 +348,23 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruBadge: 'Этап 8 | Авто-сетка',
     enBadge: 'Stage 8 | Range Bot',
     ruSummary:
-      'Автоматический бот для боковика и волн: делит бюджет 50/50, торгует даже в офлайне (до 12ч) с комиссией 0.04% и даёт +10% к спреду в Волне китов.',
+      'Сам покупает дешевле и продаёт дороже внутри коридора цен: комиссия 0.04%, работает в офлайне до 12ч, +10% в Волну китов.',
     enSummary:
-      'Automated range bot: splits budget 50/50, trades even offline (up to 12h) at 0.04% maker fee, and earns +10% spread during Whale Waves.',
+      'Auto-buys dips and sells bounces inside a price range: 0.04% fee, up to 12h offline, +10% in Whale Waves.',
     ruSteps: [
-      'Открой «Биржа» → «Грид-бот»: выбери монету, ширину коридора (±2% / ±4% / ±8%) и число уровней (4 / 6 / 8).',
-      'Оставь включённым Стоп-лосс (-8% ниже коридора) — на сильном падении он защитит от затяжного удержания монеты в просадке.',
-      'Снимай накопленную прибыль сетки без остановки бота или закрывай его в $ / монету в любой момент.',
+      'Открой «Биржа» → «Грид-бот»: выбери монету, коридор (±2% / ±4% / ±8%) и число линий (4 / 6 / 8).',
+      'Оставь Стоп-лосс (-8%) включённым — при резком падении бот сам выйдет в $ и ограничит минус.',
+      'Снимай заработанные $ в любой момент или останови бота в $ / монету.',
     ],
     enSteps: [
-      'Open Exchange → Grid Bot: pick a coin, corridor preset (±2% / ±4% / ±8%), and grid levels (4 / 6 / 8).',
-      'Keep Stop-Loss (-8% below lower bound) on so sharp crashes exit to USD instead of leaving you in a deep bag.',
-      'Harvest realized grid profit without stopping, or close into USD / coin anytime.',
+      'Open Exchange → Grid Bot: pick a coin, price range (±2% / ±4% / ±8%), and lines (4 / 6 / 8).',
+      'Keep Stop-Loss (-8%) ON so sharp crashes auto-sell to USD and cap your loss.',
+      'Claim earned USD anytime, or close the bot into USD or coins.',
     ],
     ruTip:
       'Запусти 1 Грид-бот или сделай 11 сделок — откроется Листинг новых токенов!',
     enTip:
-      'Launch 1 Grid Bot or reach 11 trades to unlock Token Launchpad Listing next!',
+      'Launch 1 Grid Bot or reach 11 trades to unlock Token Listings!',
     ruCta: 'К Грид-боту',
     enCta: 'Open Grid Bot',
     targetTab: 'market',

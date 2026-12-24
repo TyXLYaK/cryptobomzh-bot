@@ -50,7 +50,7 @@ interface GridBotPanelProps {
   onStopBot: (botId: string, keepCoins: boolean) => void;
 }
 
-export const GridBotPanel: React.FC<GridBotPanelProps> = ({
+const GridBotPanelInner: React.FC<GridBotPanelProps> = ({
   state,
   coins,
   playSfx,
@@ -184,6 +184,12 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
     };
   }, [bots, coinMap]);
 
+  const whaleWindowIdx = Math.floor(Date.now() / 30_000);
+  const activeWhaleCoin = useMemo(
+    () => getActiveWhaleCoinAtMs(whaleWindowIdx * 30_000),
+    [whaleWindowIdx]
+  );
+
   const renderCorridorBar = (bot: GridBotPosition, currentPrice: number) => {
     const levelsArr = getGridLevelPrices(bot.lowerPrice, bot.upperPrice, bot.levels);
     const m = getGridBotMetrics(bot, currentPrice);
@@ -268,7 +274,7 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
               <div className="flex items-center gap-1.5 text-sm font-extrabold text-white truncate">
                 <span>{coin?.name ?? bot.coinId}</span>
                 <span className="text-slate-600 font-normal" aria-hidden="true">·</span>
-                <span className="text-xs font-mono-num text-cyan-300">{bot.levels} {en ? 'grids' : 'ур.'}</span>
+                <span className="text-xs font-mono-num text-cyan-300">{bot.levels} {en ? 'lines' : 'лин.'}</span>
                 <span className="text-slate-600 font-normal" aria-hidden="true">·</span>
                 <span
                   className={`text-[11px] font-bold ${
@@ -281,15 +287,15 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
                 >
                   {m.status === 'active'
                     ? en
-                      ? 'In grid'
-                      : 'В сетке'
+                      ? 'Working'
+                      : 'Работает'
                     : m.status === 'out_above'
                       ? en
-                        ? 'Above'
-                        : 'Выше'
+                        ? 'Paused ↑'
+                        : 'Пауза ↑'
                       : en
-                        ? 'Below'
-                        : 'Ниже'}
+                        ? 'Below ↓'
+                        : 'Ниже ↓'}
                 </span>
               </div>
               <div className="text-[11px] text-slate-400 font-mono-num tabular-nums mt-0.5">
@@ -323,11 +329,11 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
 
         <div className="grid grid-cols-3 divide-x divide-slate-800/80 text-center text-[11px] font-mono-num tabular-nums pt-1">
           <div className="px-1 min-w-0">
-            <div className="text-[10px] text-slate-400">{en ? 'Grid profit' : 'Сетка'}</div>
+            <div className="text-[10px] text-slate-400">{en ? 'Earned' : 'Прибыль'}</div>
             <div className="font-bold text-emerald-300 truncate">+{formatUsd(m.harvestableProfitUsd)}</div>
           </div>
           <div className="px-1 min-w-0">
-            <div className="text-[10px] text-slate-400">{en ? 'USD left' : 'Резерв $'}</div>
+            <div className="text-[10px] text-slate-400">{en ? 'In USD' : 'В запасе $'}</div>
             <div className="font-bold text-slate-200 truncate">{formatUsd(bot.cashReserveUsd)}</div>
           </div>
           <div className="px-1 min-w-0">
@@ -356,8 +362,8 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
               <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
               <span>
                 {en
-                  ? 'Stop bot and return assets either as cash (0.04% maker fee) or keep held coins in wallet.'
-                  : 'Остановить бота: продать монеты в $ (комиссия 0.04%) или перевести их на кошелёк.'}
+                  ? 'Stop bot: sell coins to USD (0.04% fee) or move coins to your wallet.'
+                  : 'Как закрыть бота: продать монеты в $ (комиссия 0.04%) или забрать монетами.'}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -544,7 +550,7 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
       {/* Levels + Stop-Loss row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-slate-400 mr-1">{en ? 'Grids:' : 'Сетка:'}</span>
+          <span className="text-[11px] text-slate-400 mr-1">{en ? 'Lines:' : 'Линий:'}</span>
           {GRID_BOT_LEVEL_OPTIONS.map((lv) => (
             <button
               key={lv}
@@ -572,7 +578,7 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
         >
           {en
             ? `Stop-Loss -${GRID_BOT_LIMITS.defaultStopLossBelowPct}% ${stopLossOn ? 'ON' : 'OFF'}`
-            : `Стоп -${GRID_BOT_LIMITS.defaultStopLossBelowPct}% ${stopLossOn ? 'ВКЛ' : 'ВЫКЛ'}`}
+            : `Стоп-лосс -${GRID_BOT_LIMITS.defaultStopLossBelowPct}% ${stopLossOn ? 'ВКЛ' : 'ВЫКЛ'}`}
         </button>
       </div>
 
@@ -627,18 +633,18 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-400">{en ? 'Grid step · per order' : 'Шаг сетки · ордер'}</span>
+          <span className="text-slate-400">{en ? 'Step · per trade' : 'Шаг цены · сделка'}</span>
           <span className="text-cyan-300 font-bold">
             {stepMeta.stepPct}% · {formatUsd(stepMeta.orderUsd)}
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-400">{en ? 'Est. net profit / cycle' : 'Чистыми за цикл'}</span>
+          <span className="text-slate-400">{en ? 'Profit per bounce' : 'Прибыль за сделку'}</span>
           <span className={stepMeta.isFeeProfitable ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
             {stepMeta.isFeeProfitable
               ? `≈+${formatUsd(stepMeta.estProfitPerRoundTripUsd, stepMeta.estProfitPerRoundTripUsd < 0.1 ? 3 : 2)}`
               : en
-                ? 'Too tight (fees)'
+                ? 'Too narrow for fee'
                 : 'Узко для комиссии'}
           </span>
         </div>
@@ -679,32 +685,26 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
         )}
       </button>
 
-      {(() => {
-        const activeWhaleCoin = getActiveWhaleCoinAtMs(Date.now());
-        const whaleMatch = activeWhaleCoin === selectedCoin.id;
-        return (
-          <p
-            className={`text-[11px] leading-snug flex items-start gap-1.5 ${
-              whaleMatch ? 'text-amber-200' : 'text-slate-400'
-            }`}
-          >
-            <ShieldCheck
-              className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                whaleMatch ? 'text-amber-300' : 'text-slate-400'
-              }`}
-            />
-            <span>
-              {whaleMatch
-                ? en
-                  ? `Whale Wave active on ${selectedCoin.name}! Sells earn +10% bonus spread. Drop below range holds 100% coin (unless SL -${GRID_BOT_LIMITS.defaultStopLossBelowPct}% exits to USD).`
-                  : `Волна китов на ${selectedCoin.name}! Продажи дают +10% к спреду. Ниже коридора держишь 100% монеты (если выкл. стоп -${GRID_BOT_LIMITS.defaultStopLossBelowPct}%).`
-                : en
-                  ? `Offline 12h · 0.04% maker · Whale Wave +10%. Drop below range holds coin in loss (unless SL -${GRID_BOT_LIMITS.defaultStopLossBelowPct}% sells to USD); rally above pauses in USD.`
-                  : `Офлайн 12ч · 0.04% · Волна +10%. Ниже коридора бот держит монету в просадке (без стопа -${GRID_BOT_LIMITS.defaultStopLossBelowPct}%), выше — встаёт в паузу в $.`}
-            </span>
-          </p>
-        );
-      })()}
+      <p
+        className={`text-[11px] leading-snug flex items-start gap-1.5 ${
+          activeWhaleCoin === selectedCoin.id ? 'text-amber-200' : 'text-slate-400'
+        }`}
+      >
+        <ShieldCheck
+          className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+            activeWhaleCoin === selectedCoin.id ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        />
+        <span>
+          {activeWhaleCoin === selectedCoin.id
+            ? en
+              ? `Whale Wave on ${selectedCoin.name}: +10% extra profit on sales. Stop-Loss (-${GRID_BOT_LIMITS.defaultStopLossBelowPct}%) protects against crashes.`
+              : `Волна китов на ${selectedCoin.name}: +10% к прибыли с продаж. Стоп-лосс (-${GRID_BOT_LIMITS.defaultStopLossBelowPct}%) защитит при падении.`
+            : en
+              ? `Works offline up to 12h (0.04% fee). Below range it holds coins (or sells at Stop-Loss -${GRID_BOT_LIMITS.defaultStopLossBelowPct}%); above range it pauses in USD.`
+              : `Работает в офлайне до 12ч (комиссия 0.04%). Ниже коридора держит монету (или продаёт по стопу -${GRID_BOT_LIMITS.defaultStopLossBelowPct}%), выше — ждёт в $.`}
+        </span>
+      </p>
     </div>
   );
 
@@ -725,8 +725,8 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
       {bots.length === 0 ? (
         <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-400">
           {en
-            ? 'No active bots yet. Pick a sideways coin above and launch a grid.'
-            : 'Активных ботов пока нет. Выбери монету в боковике выше и запусти сетку.'}
+            ? 'No active bots yet. Pick a coin and launch one above.'
+            : 'Активных ботов пока нет. Выбери монету и запусти бота выше.'}
         </div>
       ) : (
         <div className="space-y-2.5">{bots.map(renderBotCard)}</div>
@@ -775,13 +775,13 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
               </div>
             </div>
             <div className="px-1 min-w-0">
-              <div className="text-[10px] text-slate-400">{en ? 'Grid profit' : 'Прибыль сетки'}</div>
+              <div className="text-[10px] text-slate-400">{en ? 'Earned' : 'Заработано'}</div>
               <div className="text-sm font-extrabold text-emerald-300 mt-0.5 truncate">
                 +{formatUsd(summary.totalRealized)}
               </div>
             </div>
             <div className="px-1 min-w-0">
-              <div className="text-[10px] text-slate-400">{en ? 'Total PnL' : 'Итого PnL'}</div>
+              <div className="text-[10px] text-slate-400">{en ? 'Total +/-' : 'Итого +/-'}</div>
               <div
                 className={`text-sm font-extrabold mt-0.5 truncate ${
                   summary.totalNetPnl > 0
@@ -802,12 +802,12 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
               {en ? 'Cap:' : 'Лимит:'}{' '}
               <strong className="text-slate-200">${maxTotalUsd.toLocaleString('en-US')}</strong>
               <span className="mx-1.5 text-slate-600">·</span>
-              {en ? 'Maker:' : 'Мейкер:'} <strong className="text-emerald-300">0.04%</strong>
+              {en ? 'Fee:' : 'Комиссия:'} <strong className="text-emerald-300">0.04%</strong>
               <span className="mx-1.5 text-slate-600">·</span>
               <strong className="text-cyan-300">{en ? 'Offline 12h' : 'Офлайн 12ч'}</strong>
             </span>
             <span>
-              {en ? 'Total fills:' : 'Сделок:'} <strong className="text-cyan-300">{summary.totalFills}</strong>
+              {en ? 'Trades:' : 'Сделок:'} <strong className="text-cyan-300">{summary.totalFills}</strong>
             </span>
           </div>
         </div>
@@ -901,3 +901,37 @@ export const GridBotPanel: React.FC<GridBotPanelProps> = ({
     </div>
   );
 };
+
+export const GridBotPanel = React.memo(GridBotPanelInner, (prev, next) => {
+  if (
+    prev.onOpenBot !== next.onOpenBot ||
+    prev.onHarvestProfit !== next.onHarvestProfit ||
+    prev.onStopBot !== next.onStopBot ||
+    prev.playSfx !== next.playSfx
+  ) {
+    return false;
+  }
+  const ps = prev.state;
+  const ns = next.state;
+  if (
+    ps.lang !== ns.lang ||
+    ps.housingId !== ns.housingId ||
+    ps.balance !== ns.balance ||
+    ps.focus !== ns.focus ||
+    ps.gridBots !== ns.gridBots ||
+    ps.gridBotHistory !== ns.gridBotHistory ||
+    ps.stress !== ns.stress ||
+    ps.day !== ns.day ||
+    getActionFocusCost(ps, GRID_BOT_LIMITS.openFocusCost) !== getActionFocusCost(ns, GRID_BOT_LIMITS.openFocusCost)
+  ) {
+    return false;
+  }
+  if (prev.coins === next.coins) return true;
+  if (prev.coins.length !== next.coins.length) return false;
+  for (let i = 0; i < prev.coins.length; i += 1) {
+    if (prev.coins[i].id !== next.coins[i].id || prev.coins[i].price !== next.coins[i].price) {
+      return false;
+    }
+  }
+  return true;
+});

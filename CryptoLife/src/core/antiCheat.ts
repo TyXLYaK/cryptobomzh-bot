@@ -1,24 +1,69 @@
 import {
-  AVATARS,
   CAREER_TIERS,
-  CARS,
-  CLOTHES,
-  COSMETICS,
   DAILY_ALL_COMPLETE_BONUS,
   DAILY_TASKS,
-  HOUSING,
   INITIAL_COINS,
-  LEAGUES,
-  MESSAGE_FRAMES,
   SEASON_DAYS,
   SEASON_EPOCH_MS,
   SEASON_PASS_TIERS,
   STREAK_REWARDS,
-  UPGRADES,
   WEEKLY_ALL_COMPLETE_BONUS,
   WEEKLY_TASKS,
 } from '../data/gameData';
 import type { BoostVaultTicketId, CoinId, DonateBoostId } from '../types/game';
+import {
+  ALL_MESSAGE_FRAME_IDS,
+  ANTI_CHEAT_BAN_THRESHOLD,
+  asObj,
+  CAR_COST_MAP,
+  clamp,
+  CLOTHING_COST_MAP,
+  computeActivityDelta,
+  computeGrossAndNetWorth,
+  computeSnapshotLeaderboardMetrics,
+  EARNABLE_COSMETIC_IDS,
+  EARNABLE_COSMETIC_SET,
+  finiteOrNaN,
+  FREE_AVATAR_IDS,
+  FREE_AVATAR_SET,
+  FREE_MESSAGE_FRAME_SET,
+  FREE_NAME_STYLE_SET,
+  FREE_OR_CASH_UI_THEME_SET,
+  FREE_STICKER_PACK_SET,
+  getActivityScore,
+  hasAnyOpenExposure,
+  HOUSING_COST_MAP,
+  isValidForwardDateAdvance,
+  isValidForwardWeekAdvance,
+  LEGACY_PRESET_CLAN_IDS,
+  parseCalendarDateMs,
+  parseWeekKeyMs,
+  resolveLeagueId,
+  STARS_AVATAR_IDS,
+  STARS_AVATAR_SET,
+  STARS_COSMETIC_IDS,
+  STARS_COSMETIC_SET,
+  STARS_MESSAGE_FRAME_IDS,
+  STARS_MESSAGE_FRAME_SET,
+  STARS_NAME_STYLE_SET,
+  STARS_STICKER_PACK_SET,
+  STARS_UI_THEME_SET,
+  type ServerReferralVerificationData,
+  type SnapshotLeaderboardMetrics,
+  type SyncViolationReason,
+  UPGRADE_COST_MAP,
+  VALID_BOOST_IDS,
+  VALID_CAR_IDS,
+  VALID_CLOTHING_IDS,
+  VALID_COIN_IDS,
+  VALID_COIN_SET,
+  VALID_HOUSING_IDS,
+  VALID_LEVERAGES,
+  VALID_UPGRADE_IDS,
+  type VerifySyncInput,
+  type VerifySyncResult,
+} from './antiCheatMetrics';
+import { sanitizeOpenPositionsAndOrders } from './antiCheatPositions';
 import { getDailyQuestHousingMult } from './balance';
 import {
   BOOST_ID_TO_TICKET_ID,
@@ -26,528 +71,38 @@ import {
   BOOST_VAULT_TICKETS,
   normalizeBoostVault,
 } from './boostVault';
-import { PREMIUM_AVATARS } from './donate';
-import type { AuthoritativeMarketCheck } from './marketFeed';
+import { DEFAULT_NAME_STYLE_ID, FREE_NAME_STYLE_IDS } from './nameStyles';
 import { PRESTIGE_TIERS } from './prestige';
 import { REFERRAL_CONFIG, REFERRAL_MILESTONES } from './referral';
-import { FREE_STICKER_PACK_IDS, STARS_STICKER_PACK_IDS } from './stickers';
-import { DEFAULT_NAME_STYLE_ID, FREE_NAME_STYLE_IDS, STARS_NAME_STYLE_IDS } from './nameStyles';
-import {
-  CASH_UI_THEME_IDS,
-  DEFAULT_UI_THEME_ID,
-  FREE_UI_THEME_IDS,
-  STARS_UI_THEME_IDS,
-} from './uiThemes';
+import { FREE_STICKER_PACK_IDS } from './stickers';
 import { getTradingChallengeReward, getTradingChallengeWindow } from './tradingChallenge';
-import {
-  getGridBotMaxSlots,
-  getGridBotsValueUsd,
-  GRID_BOT_LIMITS,
-} from './gridBot';
-import {
-  getStakingAccrual,
-  getStakingMaxSlots,
-  getStakingPositionsValueUsd,
-  STAKING_LIMITS,
-  STAKING_TERM_MAP,
-  VALID_STAKING_TERM_IDS,
-} from './staking';
+import { DEFAULT_UI_THEME_ID, FREE_UI_THEME_IDS } from './uiThemes';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
-export const VALID_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
-const VALID_COIN_SET = new Set<string>(VALID_COIN_IDS);
+export {
+  ALL_MESSAGE_FRAME_IDS,
+  ANTI_CHEAT_BAN_THRESHOLD,
+  computeSnapshotLeaderboardMetrics,
+  EARNABLE_COSMETIC_IDS,
+  FREE_AVATAR_IDS,
+  STARS_AVATAR_IDS,
+  STARS_COSMETIC_IDS,
+  STARS_MESSAGE_FRAME_IDS,
+  VALID_BOOST_IDS,
+  VALID_CAR_IDS,
+  VALID_CLOTHING_IDS,
+  VALID_COIN_IDS,
+  VALID_HOUSING_IDS,
+  VALID_UPGRADE_IDS,
+};
+export type {
+  ServerReferralVerificationData,
+  SnapshotLeaderboardMetrics,
+  SyncViolationReason,
+  VerifySyncInput,
+  VerifySyncResult,
+};
 
-export const VALID_UPGRADE_IDS = UPGRADES.map((u) => u.id);
-const UPGRADE_COST_MAP = new Map<string, number>(UPGRADES.map((u) => [u.id, u.price]));
-
-export const VALID_HOUSING_IDS = HOUSING.map((h) => h.id);
-const HOUSING_COST_MAP = new Map<string, number>(HOUSING.map((h) => [h.id, h.price]));
-
-export const VALID_CAR_IDS = CARS.map((c) => c.id);
-const CAR_COST_MAP = new Map<string, number>(CARS.map((c) => [c.id, c.price]));
-
-export const VALID_CLOTHING_IDS = CLOTHES.map((c) => c.id);
-const CLOTHING_COST_MAP = new Map<string, number>(CLOTHES.map((c) => [c.id, c.price]));
-
-export const FREE_AVATAR_IDS = [...AVATARS];
-const FREE_AVATAR_SET = new Set<string>(FREE_AVATAR_IDS);
-
-export const STARS_AVATAR_IDS = PREMIUM_AVATARS.map((a) => a.id);
-const STARS_AVATAR_SET = new Set<string>(STARS_AVATAR_IDS);
-
-export const EARNABLE_COSMETIC_IDS = COSMETICS.filter((c) => !c.donateOnly).map((c) => c.id);
-const EARNABLE_COSMETIC_SET = new Set<string>(EARNABLE_COSMETIC_IDS);
-
-export const STARS_COSMETIC_IDS = COSMETICS.filter((c) => c.donateOnly).map((c) => c.id);
-const STARS_COSMETIC_SET = new Set<string>(STARS_COSMETIC_IDS);
-
-export const ALL_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.map((m) => m.id);
-export const STARS_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.filter((m) => m.donateOnly).map((m) => m.id);
-const STARS_MESSAGE_FRAME_SET = new Set<string>(STARS_MESSAGE_FRAME_IDS);
-const FREE_MESSAGE_FRAME_SET = new Set<string>(
-  MESSAGE_FRAMES.filter((m) => !m.donateOnly).map((m) => m.id)
-);
-
-const FREE_STICKER_PACK_SET = new Set<string>(FREE_STICKER_PACK_IDS);
-const STARS_STICKER_PACK_SET = new Set<string>(STARS_STICKER_PACK_IDS);
-const FREE_NAME_STYLE_SET = new Set<string>(FREE_NAME_STYLE_IDS);
-const STARS_NAME_STYLE_SET = new Set<string>(STARS_NAME_STYLE_IDS);
-const FREE_OR_CASH_UI_THEME_SET = new Set<string>([...FREE_UI_THEME_IDS, ...CASH_UI_THEME_IDS]);
-const STARS_UI_THEME_SET = new Set<string>(STARS_UI_THEME_IDS);
-
-export const VALID_BOOST_IDS = [
-  'boost_focus_24h',
-  'boost_energy_24h',
-  'boost_job_24h',
-  'boost_trader_24h',
-  'boost_vip_7d',
-] as const;
-const VALID_LEVERAGES = new Set([2, 5, 10, 25, 50]);
-const LEGACY_PRESET_CLAN_IDS = new Set(['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale']);
-
-export const ANTI_CHEAT_BAN_THRESHOLD = 3;
-
-export type SyncViolationReason =
-  | 'invalid_payload_values'
-  | 'unauthorized_stars_tamper'
-  | 'time_warp_detected'
-  | 'zero_activity_wealth_injection'
-  | 'impossible_wealth_velocity'
-  | 'unearned_asset_injection'
-  | 'price_tamper_detected'
-  | 'forged_trade_price';
-
-export interface ServerReferralVerificationData {
-  inviteeIds: string[];
-  qualifiedInviteeIds: string[];
-  claimedInviteeIds?: string[];
-  boundReferralCode?: string | null;
-}
-
-export interface VerifySyncInput {
-  existingState: Record<string, unknown> | null;
-  existingCoins?: unknown[] | null;
-  existingUpdatedAtMs: number;
-  incomingState: Record<string, unknown>;
-  incomingCoins: unknown[];
-  isInClan: boolean;
-  serverReferralCode?: string | null;
-  serverReferralData?: ServerReferralVerificationData | null;
-  nowMs?: number;
-  isAdmin?: boolean;
-  /** Optional server-authoritative market snapshot & recent price corridors for anti-hack verification. */
-  authoritativeMarket?: AuthoritativeMarketCheck | null;
-}
-
-export interface VerifySyncResult {
-  ok: boolean;
-  reason?: SyncViolationReason;
-  verifiedState: Record<string, unknown>;
-  verifiedCoins: Array<{ id: CoinId; price: number; prevPrice: number; history: number[] }>;
-  balance: number;
-  netWorth: number;
-  seasonPoints: number;
-  seasonNumber: number;
-  leagueId: string;
-  syndicateTag: string;
-  avatar: string | null;
-  lang: 'ru' | 'en';
-  nick: string;
-  day: number;
-  tradesCount: number;
-  grossAssets: number;
-  newlyClaimedInviteeUserIds: number[];
-}
-
-function asObj(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-}
-
-function finiteOrNaN(v: unknown): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : Number.NaN;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
-function resolveLeagueId(seasonPoints: number): string {
-  let id = LEAGUES[0]?.id || 'league_bronze';
-  for (const lg of LEAGUES) {
-    if (seasonPoints >= lg.minSeasonPoints) id = lg.id;
-  }
-  return id;
-}
-
-function computeGrossAndNetWorth(
-  stateObj: Record<string, unknown>,
-  coins: Array<{ id: CoinId; price: number }>,
-  nowMs = Date.now()
-): { grossAssets: number; netWorth: number; balance: number; debt: number; holdingsSum: number } {
-  const priceMap = new Map<string, number>(coins.map((c) => [c.id, c.price]));
-  for (const baseC of INITIAL_COINS) {
-    if (!priceMap.has(baseC.id)) priceMap.set(baseC.id, baseC.price);
-  }
-
-  const balance = clamp(Number(stateObj.balance) || 0, 0, 1_000_000_000);
-  const debt = clamp(Number(stateObj.debt) || 0, 0, 1_000_000_000);
-
-  const holdings = asObj(stateObj.holdings) || asObj(stateObj.portfolio) || {};
-  let holdingsVal = 0;
-  let holdingsSum = 0;
-  for (const cid of VALID_COIN_IDS) {
-    const qty = Math.max(0, Number(holdings[cid]) || 0);
-    const p = priceMap.get(cid) || 0;
-    if (qty > 0 && p > 0 && Number.isFinite(qty * p)) {
-      holdingsSum += qty;
-      holdingsVal += qty * p;
-    }
-  }
-
-  let futuresVal = 0;
-  const fut = asObj(stateObj.futuresPos);
-  if (fut) {
-    const margin = Math.max(0, Number(fut.margin) || 0);
-    const entryPrice = Number(fut.entryPrice) || 0;
-    const lev = Math.max(1, Number(fut.leverage) || 1);
-    const cid = String(fut.coinId || '');
-    const curPrice = priceMap.get(cid) || entryPrice;
-    if (margin > 0 && entryPrice > 0 && curPrice > 0) {
-      const pctMove = (curPrice - entryPrice) / entryPrice;
-      const sideMult = fut.side === 'short' ? -1 : 1;
-      const pnl = margin * pctMove * sideMult * lev;
-      futuresVal = Math.max(0, margin + (Number.isFinite(pnl) ? pnl : 0));
-    } else {
-      futuresVal = margin;
-    }
-  }
-
-  const limitOrders = Array.isArray(stateObj.spotLimitOrders) ? stateObj.spotLimitOrders : [];
-  let limitVal = 0;
-  for (const raw of limitOrders) {
-    const ord = asObj(raw);
-    if (!ord) continue;
-    const p = priceMap.get(String(ord.coinId || '')) || 0;
-    limitVal += Math.max(0, Number(ord.lockedUsd) || 0) + Math.max(0, Number(ord.lockedCoinQty) || 0) * p;
-  }
-
-  const p2pOrders = Array.isArray(stateObj.userP2pOrders) ? stateObj.userP2pOrders : [];
-  let p2pVal = 0;
-  for (const raw of p2pOrders) {
-    const ord = asObj(raw);
-    if (!ord) continue;
-    const p = priceMap.get(String(ord.coinId || '')) || 0;
-    p2pVal += Math.max(0, Number(ord.lockedUsd) || 0) + Math.max(0, Number(ord.lockedCoinQty) || 0) * p;
-  }
-
-  const crashBet = asObj(stateObj.crashBet);
-  const crashVal = crashBet && !crashBet.cashedOut ? Math.max(0, Number(crashBet.stake) || 0) : 0;
-  const activeMines = asObj(stateObj.activeMines);
-  const minesVal = activeMines ? Math.max(0, Number(activeMines.stake) || 0) : 0;
-  const activeListing = asObj(stateObj.activeListing);
-  const listingVal = activeListing ? Math.max(0, Number(activeListing.investedUsd) || 0) : 0;
-  const activeOption = asObj(stateObj.activeOption);
-  const optionVal = activeOption ? Math.max(0, Number(activeOption.stake) || 0) : 0;
-  const activeCopy = asObj(stateObj.activeCopy);
-  const copyVal = activeCopy ? Math.max(0, Number(activeCopy.investedUsd) || 0) : 0;
-  const stakingVal = Array.isArray(stateObj.stakingPositions)
-    ? getStakingPositionsValueUsd(stateObj.stakingPositions as import('../types/game').StakingPosition[], coins, nowMs)
-    : 0;
-  const gridBotsVal = Array.isArray(stateObj.gridBots)
-    ? getGridBotsValueUsd(stateObj.gridBots as import('../types/game').GridBotPosition[], coins)
-    : 0;
-
-  const grossAssets = clamp(
-    Math.round(
-      (balance +
-        holdingsVal +
-        futuresVal +
-        limitVal +
-        p2pVal +
-        crashVal +
-        minesVal +
-        listingVal +
-        optionVal +
-        copyVal +
-        stakingVal +
-        gridBotsVal) *
-        100
-    ) / 100,
-    0,
-    1_000_000_000
-  );
-  const netWorth = clamp(Math.round((grossAssets - debt) * 100) / 100, 0, 1_000_000_000);
-  return { grossAssets, netWorth, balance, debt, holdingsSum };
-}
-
-export interface SnapshotLeaderboardMetrics {
-  balance: number;
-  netWorth: number;
-  grossAssets: number;
-  seasonPoints: number;
-  seasonNumber: number;
-  leagueId: string;
-  avatar: string | null;
-}
-
-/**
- * Recomputes authoritative leaderboard columns (`balance`, `net_worth`, `season_points`,
- * `season_number`, `league_id`, `avatar`) directly from a saved game snapshot and live
- * server market coins. Used by `admin/grant` and `admin/reconcile-leaderboard` so `players`
- * never drifts out of sync with `saves`.
- */
-export function computeSnapshotLeaderboardMetrics(
-  stateObj: Record<string, unknown>,
-  coins: Array<{ id?: unknown; price?: unknown }> | null | undefined,
-  nowMs = Date.now()
-): SnapshotLeaderboardMetrics {
-  const normalizedCoins: Array<{ id: CoinId; price: number }> = [];
-  if (Array.isArray(coins)) {
-    for (const raw of coins) {
-      const obj = asObj(raw);
-      if (!obj) continue;
-      const cid = String(obj.id || '');
-      const price = Number(obj.price);
-      if (VALID_COIN_SET.has(cid) && Number.isFinite(price) && price > 0) {
-        normalizedCoins.push({ id: cid as CoinId, price });
-      }
-    }
-  }
-  const metrics = computeGrossAndNetWorth(stateObj, normalizedCoins);
-  const authoritativeSeason =
-    Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
-  const savedSeasonNum = Math.max(
-    1,
-    Math.trunc(Number(stateObj.activeSeasonNumber || stateObj.seasonNumber) || authoritativeSeason)
-  );
-  let seasonPoints = 0;
-  if (savedSeasonNum >= authoritativeSeason) {
-    const seasonStartNetWorth = clamp(Number(stateObj.seasonStartNetWorth) || 0, 0, 1_000_000_000);
-    const seasonP2pProfit = clamp(Number(stateObj.seasonP2pProfit) || 0, -1_000_000_000, 1_000_000_000);
-    const seasonBonusPoints = clamp(Math.round(Number(stateObj.seasonBonusPoints) || 0), 0, 100_000);
-    const claimedFreeSet = new Set(
-      Array.isArray(stateObj.seasonPassClaimedFree)
-        ? stateObj.seasonPassClaimedFree.map((n) => Math.floor(Number(n)))
-        : []
-    );
-    const claimedProSet = new Set(
-      Array.isArray(stateObj.seasonPassClaimedPro)
-        ? stateObj.seasonPassClaimedPro.map((n) => Math.floor(Number(n)))
-        : []
-    );
-    let claimedPassCash = 0;
-    for (const tierDef of SEASON_PASS_TIERS) {
-      if (claimedFreeSet.has(tierDef.tier)) claimedPassCash += Math.max(0, Number(tierDef.free.cash) || 0);
-      if (claimedProSet.has(tierDef.tier)) claimedPassCash += Math.max(0, Number(tierDef.pro.cash) || 0);
-    }
-    const seasonEffectiveNetWorth = metrics.netWorth - Math.max(0, seasonP2pProfit) - claimedPassCash;
-    seasonPoints = clamp(
-      Math.max(0, Math.round(seasonEffectiveNetWorth - seasonStartNetWorth)) + seasonBonusPoints,
-      0,
-      10_000_000
-    );
-  }
-  const rawAvatar = typeof stateObj.avatar === 'string' ? stateObj.avatar.trim().slice(0, 64) : '';
-  return {
-    balance: metrics.balance,
-    netWorth: metrics.netWorth,
-    grossAssets: metrics.grossAssets,
-    seasonPoints,
-    seasonNumber: authoritativeSeason,
-    leagueId: resolveLeagueId(seasonPoints),
-    avatar: rawAvatar || null,
-  };
-}
-
-function getActivityScore(stateObj: Record<string, unknown>): number {
-  const stats = asObj(stateObj.stats) || {};
-  const daily = asObj(stateObj.dailyStats) || {};
-  const weekly = asObj(stateObj.weeklyStats) || {};
-  const optHist = Array.isArray(stateObj.optionHistory) ? stateObj.optionHistory.length : 0;
-  const listHist = Array.isArray(stateObj.listingHistory) ? stateObj.listingHistory.length : 0;
-  const tradeHist = Array.isArray(stateObj.tradeHistory) ? stateObj.tradeHistory.length : 0;
-  const crashHist = Array.isArray(stateObj.crashBetHistory) ? stateObj.crashBetHistory.length : 0;
-  const claimedTasks = Array.isArray(stateObj.claimedDailyTaskIds) ? stateObj.claimedDailyTaskIds.length : 0;
-  const rngSteps = Math.max(0, Math.floor(Number(stateObj.rngCounter) || 0));
-  return (
-    Math.max(0, Number(stats.tradesCount) || 0) +
-    Math.max(0, Number(stats.futuresOpened) || 0) +
-    Math.max(0, Number(stats.p2pDealsCount) || 0) +
-    Math.max(0, Number(stats.streetEventsResolved) || 0) +
-    Math.max(0, Number(stats.mafiaGames) || 0) +
-    Math.max(0, Number(stats.battleshipGames) || 0) +
-    Math.max(0, Number(stats.raceGames) || 0) +
-    Math.max(0, Number(daily.jobsToday) || 0) +
-    Math.max(0, Number(weekly.jobsWeek) || 0) +
-    optHist +
-    listHist +
-    tradeHist +
-    crashHist +
-    claimedTasks +
-    rngSteps
-  );
-}
-
-function getHistoryHeadId(arr: unknown): string {
-  if (!Array.isArray(arr) || arr.length === 0) return '';
-  const head = asObj(arr[0]);
-  return typeof head?.id === 'string' ? head.id : '';
-}
-
-function parseCalendarDateMs(raw: unknown): number | null {
-  if (typeof raw !== 'string') return null;
-  const s = raw.trim();
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  const ms = Date.UTC(y, mo - 1, d);
-  const dt = new Date(ms);
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
-  return ms;
-}
-
-function parseWeekKeyMs(raw: unknown): number | null {
-  if (typeof raw !== 'string') return null;
-  const s = raw.trim();
-  if (s.startsWith('W-')) {
-    return parseCalendarDateMs(s.slice(2));
-  }
-  const isoM = /^(\d{4})-W(\d{2})$/.exec(s);
-  if (isoM) {
-    const y = Number(isoM[1]);
-    const w = Number(isoM[2]);
-    if (w < 1 || w > 53) return null;
-    const jan4 = Date.UTC(y, 0, 4);
-    const jan4Day = (new Date(jan4).getUTCDay() + 6) % 7;
-    const week1Mon = jan4 - jan4Day * 86_400_000;
-    return week1Mon + (w - 1) * 7 * 86_400_000;
-  }
-  return null;
-}
-
-function isValidForwardDateAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
-  const nextMs = parseCalendarDateMs(nextRaw);
-  if (nextMs === null) return false;
-  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
-  if (nextMs > maxAllowedMs) return false;
-  const prevMs = parseCalendarDateMs(prevRaw);
-  if (prevMs === null) return true;
-  return nextMs > prevMs;
-}
-
-function isValidForwardWeekAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
-  const nextMs = parseWeekKeyMs(nextRaw);
-  if (nextMs === null) return false;
-  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
-  if (nextMs > maxAllowedMs) return false;
-  const prevMs = parseWeekKeyMs(prevRaw);
-  if (prevMs === null) return true;
-  return nextMs >= prevMs + 6 * 86_400_000;
-}
-
-function computeActivityDelta(
-  prev: Record<string, unknown>,
-  next: Record<string, unknown>,
-  nowMs: number
-): number {
-  const prevStats = asObj(prev.stats) || {};
-  const nextStats = asObj(next.stats) || {};
-  const prevDaily = asObj(prev.dailyStats) || {};
-  const nextDaily = asObj(next.dailyStats) || {};
-  const prevWeekly = asObj(prev.weeklyStats) || {};
-  const nextWeekly = asObj(next.weeklyStats) || {};
-
-  const posDiff = (a: unknown, b: unknown) =>
-    Math.max(0, Math.floor(Number(b) || 0) - Math.floor(Number(a) || 0));
-
-  const dailyDateChanged =
-    Boolean(prev.dailyQuestDate) && isValidForwardDateAdvance(prev.dailyQuestDate, next.dailyQuestDate, nowMs);
-  const weeklyKeyChanged =
-    Boolean(prev.weeklyQuestKey) && isValidForwardWeekAdvance(prev.weeklyQuestKey, next.weeklyQuestKey, nowMs);
-
-  const dailyDelta = dailyDateChanged
-    ? Math.max(0, Math.floor(Number(nextDaily.jobsToday) || 0)) +
-      Math.max(0, Math.floor(Number(nextDaily.tradesToday) || 0)) +
-      Math.max(0, Math.floor(Number(nextDaily.p2pDealsToday) || 0)) +
-      Math.max(0, Math.floor(Number(nextDaily.minigamesToday) || 0)) +
-      (Array.isArray(next.claimedDailyTaskIds) ? next.claimedDailyTaskIds.length : 0)
-    : posDiff(prevDaily.jobsToday, nextDaily.jobsToday) +
-      posDiff(prevDaily.tradesToday, nextDaily.tradesToday) +
-      posDiff(prevDaily.p2pDealsToday, nextDaily.p2pDealsToday) +
-      posDiff(prevDaily.minigamesToday, nextDaily.minigamesToday) +
-      posDiff(
-        Array.isArray(prev.claimedDailyTaskIds) ? prev.claimedDailyTaskIds.length : 0,
-        Array.isArray(next.claimedDailyTaskIds) ? next.claimedDailyTaskIds.length : 0
-      );
-
-  const weeklyDelta = weeklyKeyChanged
-    ? Math.max(0, Math.floor(Number(nextWeekly.tradesWeek) || 0)) +
-      Math.max(0, Math.floor(Number(nextWeekly.jobsWeek) || 0)) +
-      Math.max(0, Math.floor(Number(nextWeekly.p2pWeek) || 0)) +
-      Math.max(0, Math.floor(Number(nextWeekly.minigamesWeek) || 0))
-    : posDiff(prevWeekly.tradesWeek, nextWeekly.tradesWeek) +
-      posDiff(prevWeekly.jobsWeek, nextWeekly.jobsWeek) +
-      posDiff(prevWeekly.p2pWeek, nextWeekly.p2pWeek) +
-      posDiff(prevWeekly.minigamesWeek, nextWeekly.minigamesWeek);
-
-  const histDelta = (key: string) => {
-    const pArr = Array.isArray(prev[key]) ? prev[key] : [];
-    const nArr = Array.isArray(next[key]) ? next[key] : [];
-    const lenGain = Math.max(0, nArr.length - pArr.length);
-    if (lenGain > 0) return lenGain;
-    const pHead = getHistoryHeadId(pArr);
-    const nHead = getHistoryHeadId(nArr);
-    return nHead && nHead !== pHead ? 1 : 0;
-  };
-
-  const prevStakeCount = Array.isArray(prev.stakingPositions) ? prev.stakingPositions.length : 0;
-  const nextStakeCount = Array.isArray(next.stakingPositions) ? next.stakingPositions.length : 0;
-  const prevGridCount = Array.isArray(prev.gridBots) ? prev.gridBots.length : 0;
-  const nextGridCount = Array.isArray(next.gridBots) ? next.gridBots.length : 0;
-  const closedPosDelta =
-    (asObj(prev.futuresPos) && !asObj(next.futuresPos) ? 1 : 0) +
-    (asObj(prev.activeOption) && !asObj(next.activeOption) ? 1 : 0) +
-    (asObj(prev.activeListing) && !asObj(next.activeListing) ? 1 : 0) +
-    (posDiff(prev.listingLastSettledRoundId, next.listingLastSettledRoundId) > 0 ? 1 : 0) +
-    (prevStakeCount > nextStakeCount ? 1 : 0) +
-    (prevGridCount > nextGridCount ? 1 : 0);
-
-  return (
-    posDiff(prevStats.tradesCount, nextStats.tradesCount) +
-    posDiff(prevStats.futuresOpened, nextStats.futuresOpened) +
-    posDiff(prevStats.p2pDealsCount, nextStats.p2pDealsCount) +
-    posDiff(prevStats.streetEventsResolved, nextStats.streetEventsResolved) +
-    posDiff(prevStats.mafiaGames, nextStats.mafiaGames) +
-    posDiff(prevStats.battleshipGames, nextStats.battleshipGames) +
-    posDiff(prevStats.raceGames, nextStats.raceGames) +
-    posDiff(prev.rngCounter, next.rngCounter) +
-    dailyDelta +
-    weeklyDelta +
-    histDelta('tradeHistory') +
-    histDelta('optionHistory') +
-    histDelta('listingHistory') +
-    histDelta('crashBetHistory') +
-    histDelta('stakingHistory') +
-    histDelta('gridBotHistory') +
-    closedPosDelta
-  );
-}
-
-function hasAnyOpenExposure(stateObj: Record<string, unknown>, holdingsSum: number): boolean {
-  if (holdingsSum > 0) return true;
-  if (asObj(stateObj.futuresPos)) return true;
-  if (asObj(stateObj.crashBet) || asObj(stateObj.activeMines)) return true;
-  if (asObj(stateObj.activeOption) || asObj(stateObj.activeListing)) return true;
-  if (Array.isArray(stateObj.spotLimitOrders) && stateObj.spotLimitOrders.length > 0) return true;
-  if (Array.isArray(stateObj.userP2pOrders) && stateObj.userP2pOrders.length > 0) return true;
-  if (Array.isArray(stateObj.stakingPositions) && stateObj.stakingPositions.length > 0) return true;
-  if (Array.isArray(stateObj.gridBots) && stateObj.gridBots.length > 0) return true;
-  return false;
-}
 
 export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult {
   const nowMs = input.nowMs ?? Date.now();
@@ -1380,550 +935,17 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     nextState.storySeenIds = [];
   }
 
-  // Validate open positions & pending orders against negative/NaN/forged bounds
-  const coinBoundsById = new Map(verifiedCoins.map((c) => [c.id, getCoinPriceBounds(c.id)]));
-  const rawFutures = asObj(nextState.futuresPos);
-  if (rawFutures) {
-    const fCoin = String(rawFutures.coinId || '');
-    const fSide = rawFutures.side;
-    const fMargin = finiteOrNaN(rawFutures.margin);
-    const fLev = finiteOrNaN(rawFutures.leverage);
-    const fEntry = finiteOrNaN(rawFutures.entryPrice);
-    const bounds = VALID_COIN_SET.has(fCoin) ? coinBoundsById.get(fCoin as CoinId) : undefined;
-    if (
-      !bounds ||
-      (fSide !== 'long' && fSide !== 'short') ||
-      !Number.isFinite(fMargin) ||
-      fMargin <= 0 ||
-      fMargin > 1_000_000_000 ||
-      !VALID_LEVERAGES.has(fLev) ||
-      !Number.isFinite(fEntry) ||
-      fEntry <= 0 ||
-      fEntry < bounds.floor * 0.75 ||
-      fEntry > bounds.ceiling * 1.25
-    ) {
-      flag('invalid_payload_values');
-      nextState.futuresPos = null;
-    } else if (authMarket && !isAdmin) {
-      const prevFut = asObj(existing?.futuresPos);
-      const isNewOrChangedFut =
-        !prevFut ||
-        String(prevFut.coinId || '') !== fCoin ||
-        Math.abs((Number(prevFut.entryPrice) || 0) - fEntry) > 1e-8;
-      const corridor = authMarket.corridors[fCoin as CoinId];
-      if (isNewOrChangedFut && corridor && (fEntry < corridor.min * 0.85 || fEntry > corridor.max * 1.15)) {
-        flag('forged_trade_price');
-        nextState.futuresPos = null;
-      }
-    }
-  }
-
-  if (Array.isArray(nextState.spotLimitOrders)) {
-    if (nextState.spotLimitOrders.length > 20) flag('invalid_payload_values');
-    const prevLimitCreatedById = new Map<string, number>();
-    if (Array.isArray(existing?.spotLimitOrders)) {
-      for (const prevRaw of existing.spotLimitOrders) {
-        const prevOrd = asObj(prevRaw);
-        if (!prevOrd) continue;
-        const pid = typeof prevOrd.id === 'string' ? prevOrd.id : '';
-        const pCreated = Number(prevOrd.createdAtMs);
-        if (pid && Number.isFinite(pCreated) && pCreated > 0) {
-          prevLimitCreatedById.set(pid, Math.floor(pCreated));
-        }
-      }
-    }
-    const cleanLimits: Record<string, unknown>[] = [];
-    for (const rawOrd of nextState.spotLimitOrders.slice(0, 20)) {
-      const ord = asObj(rawOrd);
-      if (!ord) {
-        flag('invalid_payload_values');
-        continue;
-      }
-      const oCoin = String(ord.coinId || '');
-      const oSide = ord.side;
-      const oQty = finiteOrNaN(ord.qty);
-      const oTarget = finiteOrNaN(ord.targetPrice);
-      const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
-      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : finiteOrNaN(ord.lockedCoinQty);
-      const oEntry =
-        ord.entryPrice === undefined || ord.entryPrice === null
-          ? undefined
-          : finiteOrNaN(ord.entryPrice);
-      const bounds = VALID_COIN_SET.has(oCoin) ? coinBoundsById.get(oCoin as CoinId) : undefined;
-      if (
-        !bounds ||
-        (oSide !== 'buy' && oSide !== 'sell') ||
-        !Number.isFinite(oQty) ||
-        oQty <= 0 ||
-        oQty > 1_000_000_000 ||
-        !Number.isFinite(oTarget) ||
-        oTarget <= 0 ||
-        oTarget < bounds.floor * 0.1 ||
-        oTarget > bounds.ceiling * 10 ||
-        (oEntry !== undefined &&
-          (!Number.isFinite(oEntry) || oEntry <= 0 || oEntry < bounds.floor * 0.5 || oEntry > bounds.ceiling * 2)) ||
-        !Number.isFinite(oLocked) ||
-        oLocked < 0 ||
-        oLocked > 1_000_000_000 ||
-        !Number.isFinite(oLockedCoin) ||
-        oLockedCoin < 0 ||
-        oLockedCoin > 1_000_000_000
-      ) {
-        flag('invalid_payload_values');
-        // Never silently burn locked funds when sanitizing an admin save (non-admin syncs reject with 422).
-        if (isAdmin) {
-          if (Number.isFinite(oLocked) && oLocked > 0 && oLocked <= 1_000_000_000) {
-            nextState.balance = Number(
-              clamp((Number(nextState.balance) || 0) + oLocked, 0, 1_000_000_000).toFixed(2)
-            );
-          }
-          if (
-            VALID_COIN_SET.has(oCoin) &&
-            Number.isFinite(oLockedCoin) &&
-            oLockedCoin > 0 &&
-            oLockedCoin <= 1_000_000_000
-          ) {
-            cleanHoldings[oCoin] = Number(
-              clamp((cleanHoldings[oCoin] || 0) + oLockedCoin, 0, 1_000_000_000).toFixed(6)
-            );
-          }
-        }
-        continue;
-      }
-      const ordId = typeof ord.id === 'string' ? ord.id : '';
-      const rawCreated = Number(ord.createdAtMs);
-      const existingCreated = ordId ? prevLimitCreatedById.get(ordId) : undefined;
-      const safeCreatedAtMs =
-        existingCreated !== undefined
-          ? existingCreated
-          : Number.isFinite(rawCreated) && rawCreated > 0
-            ? Math.floor(clamp(rawCreated, nowMs - 120_000, nowMs))
-            : Math.floor(nowMs);
-      cleanLimits.push({
-        ...ord,
-        ...(oEntry === undefined ? { entryPrice: undefined } : {}),
-        createdAtMs: safeCreatedAtMs,
-      });
-    }
-    nextState.spotLimitOrders = cleanLimits;
-  }
-
-  if (Array.isArray(nextState.userP2pOrders)) {
-    if (nextState.userP2pOrders.length > 20) flag('invalid_payload_values');
-    const cleanP2p: Record<string, unknown>[] = [];
-    for (const rawOrd of nextState.userP2pOrders.slice(0, 20)) {
-      const ord = asObj(rawOrd);
-      if (!ord) {
-        flag('invalid_payload_values');
-        continue;
-      }
-      const oQty = ord.qty === undefined ? 0 : finiteOrNaN(ord.qty);
-      const oUsd = ord.usdAmount === undefined ? 0 : finiteOrNaN(ord.usdAmount);
-      const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
-      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : finiteOrNaN(ord.lockedCoinQty);
-      if (
-        !Number.isFinite(oQty) ||
-        oQty < 0 ||
-        oQty > 1_000_000_000 ||
-        !Number.isFinite(oUsd) ||
-        oUsd < 0 ||
-        oUsd > 1_000_000_000 ||
-        !Number.isFinite(oLocked) ||
-        oLocked < 0 ||
-        oLocked > 1_000_000_000 ||
-        !Number.isFinite(oLockedCoin) ||
-        oLockedCoin < 0 ||
-        oLockedCoin > 1_000_000_000
-      ) {
-        flag('invalid_payload_values');
-        continue;
-      }
-      cleanP2p.push(ord);
-    }
-    nextState.userP2pOrders = cleanP2p;
-  }
-
-  const rawOptObj = asObj(nextState.activeOption);
-  if (rawOptObj) {
-    const st = finiteOrNaN(rawOptObj.stake);
-    const oCoin = String(rawOptObj.coinId || '');
-    const oEntry = finiteOrNaN(rawOptObj.entryPrice);
-    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
-      flag('invalid_payload_values');
-      nextState.activeOption = null;
-    } else if (authMarket && !isAdmin && VALID_COIN_SET.has(oCoin) && Number.isFinite(oEntry) && oEntry > 0) {
-      const corridor = authMarket.corridors[oCoin as CoinId];
-      if (corridor && (oEntry < corridor.min * 0.85 || oEntry > corridor.max * 1.15)) {
-        flag('forged_trade_price');
-        nextState.activeOption = null;
-      }
-    }
-  }
-  const rawListObj = asObj(nextState.activeListing);
-  if (rawListObj) {
-    const st = finiteOrNaN(rawListObj.investedUsd);
-    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
-      flag('invalid_payload_values');
-      nextState.activeListing = null;
-    }
-  }
-  // Strip removed Copy Trading legacy fields from incoming snapshots
-  delete nextState.activeCopy;
-  delete nextState.copyHistory;
-  delete nextState.copyStakeAmount;
-  delete nextState.copyStopLossPct;
-
-  // Validate active Staking positions & prevent APR / clock / backdate / slot / principal tampering
-  const existingStakeMap = new Map<string, Record<string, unknown>>();
-  if (existing && Array.isArray(existing.stakingPositions)) {
-    for (const raw of existing.stakingPositions) {
-      const obj = asObj(raw);
-      if (obj && typeof obj.id === 'string' && obj.id) existingStakeMap.set(obj.id, obj);
-    }
-  }
-  const maxSlotsAllowed = Math.min(
-    STAKING_LIMITS.maxActivePositionsCap,
-    getStakingMaxSlots(String(nextState.housingId || 'home_box'))
-  );
-  if (Array.isArray(nextState.stakingPositions)) {
-    if (nextState.stakingPositions.length > maxSlotsAllowed) {
-      flag('invalid_payload_values');
-    }
-    const cleanStakes: Record<string, unknown>[] = [];
-    for (const rawPos of nextState.stakingPositions.slice(0, maxSlotsAllowed)) {
-      const pos = asObj(rawPos);
-      if (!pos) {
-        flag('invalid_payload_values');
-        continue;
-      }
-      const sId = typeof pos.id === 'string' ? pos.id.trim().slice(0, 64) : '';
-      const sCoin = String(pos.coinId || '');
-      const sTerm = String(pos.termId || '');
-      const sQty = finiteOrNaN(pos.principalQty);
-      const sEntry = finiteOrNaN(pos.entryPrice);
-      const sApr = finiteOrNaN(pos.aprPct);
-      const sStart = finiteOrNaN(pos.startedAtMs);
-      const sUnlock = finiteOrNaN(pos.unlockAtMs);
-      const sLastClaim = finiteOrNaN(pos.lastClaimAtMs);
-      const sClaimedTotal = pos.totalRewardClaimedQty === undefined ? 0 : finiteOrNaN(pos.totalRewardClaimedQty);
-      const hasRawUnbond = pos.unbondingEndsAtMs !== undefined && pos.unbondingEndsAtMs !== null;
-      const sUnbond = hasRawUnbond ? finiteOrNaN(pos.unbondingEndsAtMs) : 0;
-      const bounds = VALID_COIN_SET.has(sCoin) ? coinBoundsById.get(sCoin as CoinId) : undefined;
-      const term = STAKING_TERM_MAP.get(sTerm as import('../types/game').StakingTermId);
-
-      const prevPos = sId ? existingStakeMap.get(sId) : undefined;
-      if (
-        !sId ||
-        !bounds ||
-        !term ||
-        !VALID_STAKING_TERM_IDS.has(sTerm) ||
-        !Number.isFinite(sQty) ||
-        sQty <= 0 ||
-        sQty > 1_000_000_000 ||
-        !Number.isFinite(sEntry) ||
-        sEntry <= 0 ||
-        sEntry < bounds.floor * 0.5 ||
-        sEntry > bounds.ceiling * 2 ||
-        !Number.isFinite(sApr) ||
-        sApr < 1 ||
-        sApr > STAKING_LIMITS.maxSafeAprPct ||
-        !Number.isFinite(sStart) ||
-        sStart <= 0 ||
-        sStart > nowMs + STAKING_LIMITS.antiCheatClockSkewMs ||
-        !Number.isFinite(sUnlock) ||
-        sUnlock < sStart + term.lockMs - STAKING_LIMITS.antiCheatClockSkewMs ||
-        !Number.isFinite(sLastClaim) ||
-        sLastClaim < sStart - STAKING_LIMITS.antiCheatClockSkewMs ||
-        sLastClaim > nowMs + STAKING_LIMITS.antiCheatClockSkewMs ||
-        !Number.isFinite(sClaimedTotal) ||
-        sClaimedTotal < 0 ||
-        (hasRawUnbond &&
-          (term.unbondingMs <= 0 ||
-            !Number.isFinite(sUnbond) ||
-            sUnbond < sUnlock + term.unbondingMs - STAKING_LIMITS.antiCheatClockSkewMs ||
-            sUnbond > nowMs + term.unbondingMs + STAKING_LIMITS.antiCheatClockSkewMs))
-      ) {
-        flag('invalid_payload_values');
-        if (prevPos && !isAdmin) cleanStakes.push(prevPos);
-        continue;
-      }
-
-      // Brand-new stake cannot be backdated before last server sync to farm instant rewards / skip lock
-      const prevSyncAtMs = Number(input.existingUpdatedAtMs || 0);
-      if (!prevPos && existing && prevSyncAtMs > 0 && !isAdmin) {
-        if (sStart < prevSyncAtMs - STAKING_LIMITS.antiCheatClockSkewMs) {
-          flag('invalid_payload_values');
-          continue;
-        }
-      }
-
-      if (prevPos && !isAdmin) {
-        const prevQty = Number(prevPos.principalQty) || 0;
-        const prevApr = Number(prevPos.aprPct) || 0;
-        const prevLastClaim = Number(prevPos.lastClaimAtMs) || sStart;
-        const prevUnlock = Number(prevPos.unlockAtMs) || sUnlock;
-        const prevUnbond = Number(prevPos.unbondingEndsAtMs) || 0;
-        const prevStart = Number(prevPos.startedAtMs) || sStart;
-        const prevAccrual = getStakingAccrual(
-          {
-            id: sId,
-            coinId: sCoin as CoinId,
-            termId: sTerm as import('../types/game').StakingTermId,
-            principalQty: prevQty,
-            entryPrice: Number(prevPos.entryPrice) || sEntry,
-            aprPct: prevApr,
-            startedAtMs: prevStart,
-            unlockAtMs: prevUnlock,
-            lastClaimAtMs: prevLastClaim,
-            totalRewardClaimedQty: Number(prevPos.totalRewardClaimedQty) || 0,
-            ...(prevUnbond > 0 ? { unbondingEndsAtMs: prevUnbond } : {}),
-          },
-          sEntry,
-          nowMs + STAKING_LIMITS.antiCheatClockSkewMs
-        );
-        // Prevent coin/term swaps, backward clock manipulation, shortened lock/unbonding timers, clearing unbonding, or inflated principal
-        const unbondTampered =
-          prevUnbond > 0 && (!hasRawUnbond || sUnbond < prevUnbond - STAKING_LIMITS.antiCheatClockSkewMs);
-        if (
-          String(prevPos.coinId || '') !== sCoin ||
-          String(prevPos.termId || '') !== sTerm ||
-          Math.abs(sStart - prevStart) > STAKING_LIMITS.antiCheatClockSkewMs ||
-          sLastClaim < prevLastClaim - STAKING_LIMITS.antiCheatClockSkewMs ||
-          sUnlock < prevUnlock - STAKING_LIMITS.antiCheatClockSkewMs ||
-          unbondTampered ||
-          sQty > prevQty + prevAccrual.accruedQty + 0.0001 ||
-          sApr > Math.min(STAKING_LIMITS.maxSafeAprPct, prevApr + STAKING_LIMITS.maxAprRefreshDeltaPct)
-        ) {
-          flag('invalid_payload_values');
-          cleanStakes.push(prevPos);
-          continue;
-        }
-      }
-
-      cleanStakes.push({
-        id: sId,
-        coinId: sCoin,
-        termId: sTerm,
-        principalQty: Number(sQty.toFixed(6)),
-        entryPrice: Number(sEntry.toFixed(8)),
-        aprPct: Number(sApr.toFixed(1)),
-        startedAtMs: Math.floor(sStart),
-        unlockAtMs: Math.floor(Math.max(sStart + term.lockMs, sUnlock)),
-        lastClaimAtMs: Math.floor(Math.max(sStart, Math.min(sLastClaim, nowMs + STAKING_LIMITS.antiCheatClockSkewMs))),
-        totalRewardClaimedQty: Number(sClaimedTotal.toFixed(8)),
-        ...(hasRawUnbond && sUnbond > 0 ? { unbondingEndsAtMs: Math.floor(sUnbond) } : {}),
-      });
-    }
-    nextState.stakingPositions = cleanStakes;
-  } else {
-    nextState.stakingPositions = [];
-  }
-  nextState.stakingHistory = Array.isArray(nextState.stakingHistory)
-    ? nextState.stakingHistory.slice(0, STAKING_LIMITS.maxHistoryEntries)
-    : [];
-  nextState.stakingStreak = clamp(
-    Math.floor(Number(nextState.stakingStreak) || 0),
-    0,
-    STAKING_LIMITS.maxStreakBonusDays
-  );
-
-  // Validate active Grid Bots & block slot / backdate / reserve / mark-to-market profit forgery
-  const existingGridMap = new Map<string, Record<string, unknown>>();
-  if (existing && Array.isArray(existing.gridBots)) {
-    for (const raw of existing.gridBots) {
-      const obj = asObj(raw);
-      if (obj && typeof obj.id === 'string' && obj.id) existingGridMap.set(obj.id, obj);
-    }
-  }
-  const maxGridSlotsAllowed = Math.min(
-    GRID_BOT_LIMITS.maxActiveBotsCap,
-    getGridBotMaxSlots(String(nextState.housingId || 'home_box'))
-  );
-  const verifiedPriceMap = new Map<CoinId, number>(verifiedCoins.map((c) => [c.id, c.price]));
-  if (Array.isArray(nextState.gridBots)) {
-    if (nextState.gridBots.length > maxGridSlotsAllowed) {
-      flag('invalid_payload_values');
-    }
-    const cleanBots: Record<string, unknown>[] = [];
-    for (const rawBot of nextState.gridBots.slice(0, maxGridSlotsAllowed)) {
-      const bot = asObj(rawBot);
-      if (!bot) {
-        flag('invalid_payload_values');
-        continue;
-      }
-      const bId = typeof bot.id === 'string' ? bot.id.trim().slice(0, 64) : '';
-      const bCoin = String(bot.coinId || '');
-      const bLower = finiteOrNaN(bot.lowerPrice);
-      const bUpper = finiteOrNaN(bot.upperPrice);
-      const bLevels = Math.floor(finiteOrNaN(bot.levels));
-      const bBudget = finiteOrNaN(bot.initialBudgetUsd);
-      const bEntry = finiteOrNaN(bot.entryPrice);
-      const bCash = finiteOrNaN(bot.cashReserveUsd);
-      const bQty = finiteOrNaN(bot.coinQty);
-      const bRealized = finiteOrNaN(bot.realizedProfitUsd);
-      const bHarvested = bot.totalProfitHarvestedUsd === undefined ? 0 : finiteOrNaN(bot.totalProfitHarvestedUsd);
-      const bTrades = Math.floor(Number(bot.tradesCount) || 0);
-      const bStart = finiteOrNaN(bot.startedAtMs);
-      const bLastFill = bot.lastFillAtMs === undefined ? bStart : finiteOrNaN(bot.lastFillAtMs);
-      const bounds = VALID_COIN_SET.has(bCoin) ? coinBoundsById.get(bCoin as CoinId) : undefined;
-      const curCoinPrice = VALID_COIN_SET.has(bCoin) ? (verifiedPriceMap.get(bCoin as CoinId) ?? bEntry) : bEntry;
-      const rangeRatio = bEntry > 0 ? (bUpper - bLower) / bEntry : 0;
-      const prevBot = bId ? existingGridMap.get(bId) : undefined;
-
-      if (
-        !bId ||
-        !bounds ||
-        !Number.isFinite(bLower) ||
-        !Number.isFinite(bUpper) ||
-        bLower <= 0 ||
-        bUpper <= bLower ||
-        rangeRatio < GRID_BOT_LIMITS.minRangePct * 0.9 ||
-        rangeRatio > GRID_BOT_LIMITS.maxRangePct * 1.1 ||
-        !Number.isFinite(bBudget) ||
-        bBudget < GRID_BOT_LIMITS.minBudgetUsd ||
-        bBudget > 10_000_000 ||
-        !Number.isFinite(bEntry) ||
-        bEntry <= 0 ||
-        bEntry < bounds.floor * 0.5 ||
-        bEntry > bounds.ceiling * 2 ||
-        !Number.isFinite(bLevels) ||
-        bLevels < 2 ||
-        bLevels > 12 ||
-        !Number.isFinite(bCash) ||
-        bCash < 0 ||
-        bCash > bBudget * 3.5 ||
-        !Number.isFinite(bQty) ||
-        bQty < 0 ||
-        bQty * bEntry > bBudget * 3.5 ||
-        !Number.isFinite(bRealized) ||
-        bRealized < 0 ||
-        bRealized > bBudget * 2 ||
-        !Number.isFinite(bHarvested) ||
-        bHarvested < 0 ||
-        bHarvested > bBudget * 5 ||
-        !Number.isFinite(bStart) ||
-        bStart <= 0 ||
-        bStart > nowMs + GRID_BOT_LIMITS.antiCheatClockSkewMs
-      ) {
-        flag('invalid_payload_values');
-        if (prevBot && !isAdmin) cleanBots.push(prevBot);
-        continue;
-      }
-
-      const prevGridSyncAtMs = Number(input.existingUpdatedAtMs || 0);
-      if (!prevBot && existing && prevGridSyncAtMs > 0 && !isAdmin) {
-        // Brand-new bot cannot be backdated or start with inflated reserves/profits
-        const startEquity = bCash + bQty * curCoinPrice + bHarvested;
-        if (
-          bStart < prevGridSyncAtMs - GRID_BOT_LIMITS.antiCheatClockSkewMs ||
-          startEquity > bBudget * 1.35 + 10 ||
-          bRealized > bBudget * 0.35 + 5 ||
-          bHarvested > bBudget * 0.35 + 5
-        ) {
-          flag('invalid_payload_values');
-          continue;
-        }
-      }
-
-      if (prevBot && !isAdmin) {
-        const prevBudget = Number(prevBot.initialBudgetUsd) || bBudget;
-        const prevLower = Number(prevBot.lowerPrice) || bLower;
-        const prevUpper = Number(prevBot.upperPrice) || bUpper;
-        const prevEntry = Number(prevBot.entryPrice) || bEntry;
-        const prevLevels = Math.floor(Number(prevBot.levels) || bLevels);
-        const prevStart = Number(prevBot.startedAtMs) || bStart;
-        const prevCash = Math.max(0, Number(prevBot.cashReserveUsd) || 0);
-        const prevQty = Math.max(0, Number(prevBot.coinQty) || 0);
-        const prevRealized = Math.max(0, Number(prevBot.realizedProfitUsd) || 0);
-        const prevHarvested = Math.max(0, Number(prevBot.totalProfitHarvestedUsd) || 0);
-        const prevTrades = Math.max(0, Math.floor(Number(prevBot.tradesCount) || 0));
-
-        // Bound equity & realized profit gain above mark-to-market price appreciation
-        const elapsedSec = Math.max(1, (nowMs - Math.max(prevStart, prevGridSyncAtMs || prevStart)) / 1000);
-        const stepRatio = Math.max(0.005, (prevUpper - prevLower) / Math.max(2, prevLevels) / Math.max(0.000001, prevEntry));
-        const maxCycleGainUsd =
-          (prevBudget / Math.max(2, prevLevels)) * stepRatio * (1 + GRID_BOT_LIMITS.whaleSellBonusRate);
-        const maxPlausibleCycles = Math.min(400, Math.ceil(elapsedSec / 2) + 4);
-        const maxPlausibleGridGain = maxCycleGainUsd * maxPlausibleCycles + prevBudget * 0.08 + 5;
-
-        const prevMtm = prevCash + prevQty * curCoinPrice + prevHarvested;
-        const nextMtm = bCash + bQty * curCoinPrice + bHarvested;
-        const mtmExcessGain = nextMtm - prevMtm;
-        const realizedDelta = bRealized + bHarvested - (prevRealized + prevHarvested);
-
-        if (
-          String(prevBot.coinId || '') !== bCoin ||
-          bLevels !== prevLevels ||
-          Math.abs(bBudget - prevBudget) > 0.05 ||
-          Math.abs(bEntry - prevEntry) > prevEntry * 0.001 ||
-          Math.abs(bLower - prevLower) > prevLower * 0.001 ||
-          Math.abs(bUpper - prevUpper) > prevUpper * 0.001 ||
-          Math.abs(bStart - prevStart) > GRID_BOT_LIMITS.antiCheatClockSkewMs ||
-          bHarvested < prevHarvested - 0.05 ||
-          bTrades < prevTrades ||
-          mtmExcessGain > maxPlausibleGridGain ||
-          realizedDelta > maxPlausibleGridGain
-        ) {
-          flag('invalid_payload_values');
-          cleanBots.push(prevBot);
-          continue;
-        }
-      }
-
-      const safeStop =
-        typeof bot.stopLossBelowPct === 'number' &&
-        Number.isFinite(bot.stopLossBelowPct) &&
-        bot.stopLossBelowPct > 0 &&
-        bot.stopLossBelowPct <= GRID_BOT_LIMITS.maxStopLossBelowPct
-          ? Number(bot.stopLossBelowPct.toFixed(1))
-          : null;
-
-      const rawLastEval = Number(bot.lastEvalAtMs);
-      const safeLastEval = Math.floor(
-        Number.isFinite(rawLastEval) && rawLastEval >= bStart
-          ? Math.min(rawLastEval, nowMs + GRID_BOT_LIMITS.antiCheatClockSkewMs)
-          : Math.max(
-              bStart,
-              Number.isFinite(bLastFill)
-                ? Math.min(bLastFill, nowMs + GRID_BOT_LIMITS.antiCheatClockSkewMs)
-                : bStart
-            )
-      );
-
-      cleanBots.push({
-        id: bId,
-        coinId: bCoin,
-        lowerPrice: Number(bLower.toFixed(8)),
-        upperPrice: Number(bUpper.toFixed(8)),
-        levels: bLevels,
-        initialBudgetUsd: Number(bBudget.toFixed(2)),
-        entryPrice: Number(bEntry.toFixed(8)),
-        cashReserveUsd: Number(bCash.toFixed(4)),
-        coinQty: Number(bQty.toFixed(6)),
-        lastLevelIdx: Math.max(0, Math.min(bLevels, Math.floor(Number(bot.lastLevelIdx) || 0))),
-        realizedProfitUsd: Number(bRealized.toFixed(4)),
-        totalProfitHarvestedUsd: Number(bHarvested.toFixed(2)),
-        tradesCount: Math.max(0, bTrades),
-        stopLossBelowPct: safeStop,
-        startedAtMs: Math.floor(bStart),
-        lastFillAtMs: Math.floor(
-          Number.isFinite(bLastFill) && bLastFill >= bStart
-            ? Math.min(bLastFill, nowMs + GRID_BOT_LIMITS.antiCheatClockSkewMs)
-            : bStart
-        ),
-        lastEvalAtMs: safeLastEval,
-        recentFills: Array.isArray(bot.recentFills)
-          ? bot.recentFills.slice(0, GRID_BOT_LIMITS.maxRecentFills)
-          : [],
-      });
-    }
-    nextState.gridBots = cleanBots;
-  } else {
-    nextState.gridBots = [];
-  }
-  nextState.gridBotHistory = Array.isArray(nextState.gridBotHistory)
-    ? nextState.gridBotHistory.slice(0, GRID_BOT_LIMITS.maxHistoryEntries)
-    : [];
+  sanitizeOpenPositionsAndOrders({
+    nextState,
+    existing,
+    existingUpdatedAtMs: Number(input.existingUpdatedAtMs || 0),
+    verifiedCoins,
+    cleanHoldings,
+    authMarket,
+    nowMs,
+    isAdmin,
+    flag,
+  });
 
   // 3. Temporal, velocity, and unearned-asset checks (when comparing against an existing server save)
   const existingCoinsList = Array.isArray(input.existingCoins)

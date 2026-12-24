@@ -37,14 +37,7 @@ import {
   getSeasonRoiPct,
   hasClan,
 } from '../utils/gameEngine';
-import {
-  renderInviteShareCardBlob,
-  renderProfileShareCardBlob,
-  renderTradePnlCardBlob,
-  shareOrDownloadTradePnlCard,
-  stripUrlsForCardCaption,
-  trySharePngCardFile,
-} from '../utils/shareCard';
+import { stripUrlsForCardCaption } from '../utils/shareCardCaption';
 import { computeTraderStats } from '../utils/traderStats';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
@@ -551,7 +544,10 @@ export function useGameActionHandlers({
         initialLang: state.lang,
         fileName: 'cryptohobo-profile.png',
         startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
-        renderBlob: (lang, mimeType) => renderProfileShareCardBlob(buildCardParams(lang), mimeType),
+        renderBlob: async (lang, mimeType) => {
+          const { renderProfileShareCardBlob } = await import('../utils/shareCard');
+          return renderProfileShareCardBlob(buildCardParams(lang), mimeType);
+        },
         buildMeta: (lang) => {
           const en = lang === 'en';
           const fallbackText = buildText(lang);
@@ -569,6 +565,7 @@ export function useGameActionHandlers({
 
     const text = buildText(state.lang);
     const profileCardParams = buildCardParams(state.lang);
+    const { renderProfileShareCardBlob, trySharePngCardFile } = await import('../utils/shareCard');
     if (telegram.isActive()) {
       const jpgBlob = await renderProfileShareCardBlob(profileCardParams, 'image/jpeg');
       const tgRes = await telegram.sharePreparedCard({
@@ -651,6 +648,7 @@ export function useGameActionHandlers({
     };
 
     if (target === 'png') {
+      const { shareOrDownloadTradePnlCard } = await import('../utils/shareCard');
       const status = await shareOrDownloadTradePnlCard(buildCardParams(state.lang));
       if (status === 'downloaded' || status === 'shared') {
         playSfx('reward');
@@ -728,7 +726,10 @@ export function useGameActionHandlers({
         initialLang: state.lang,
         fileName: `cryptohobo-pnl-${entry.coinId.toLowerCase()}.png`,
         startParam: state.referral.myCode ? `ref_${state.referral.myCode}` : '',
-        renderBlob: (lang, mimeType) => renderTradePnlCardBlob(buildCardParams(lang), mimeType),
+        renderBlob: async (lang, mimeType) => {
+          const { renderTradePnlCardBlob } = await import('../utils/shareCard');
+          return renderTradePnlCardBlob(buildCardParams(lang), mimeType);
+        },
         buildMeta: (lang) => {
           const en = lang === 'en';
           const fallbackText = buildCardText(lang);
@@ -745,6 +746,7 @@ export function useGameActionHandlers({
     }
 
     const cardText = buildCardText(state.lang);
+    const { renderTradePnlCardBlob, trySharePngCardFile } = await import('../utils/shareCard');
 
     if (telegram.isActive()) {
       const jpgBlob = await renderTradePnlCardBlob(buildCardParams(state.lang), 'image/jpeg');
@@ -843,7 +845,10 @@ export function useGameActionHandlers({
         initialLang: state.lang,
         fileName: 'cryptohobo-invite.png',
         startParam: `ref_${code}`,
-        renderBlob: (lang, mimeType) => renderInviteShareCardBlob(buildRefCardParams(lang), mimeType),
+        renderBlob: async (lang, mimeType) => {
+          const { renderInviteShareCardBlob } = await import('../utils/shareCard');
+          return renderInviteShareCardBlob(buildRefCardParams(lang), mimeType);
+        },
         buildMeta: (lang) => {
           const en = lang === 'en';
           const fallbackText = buildRefText(lang);
@@ -861,6 +866,7 @@ export function useGameActionHandlers({
 
     const text = buildRefText(state.lang);
     const refCardParams = buildRefCardParams(state.lang);
+    const { renderInviteShareCardBlob, trySharePngCardFile } = await import('../utils/shareCard');
     if (telegram.isActive()) {
       const jpgBlob = await renderInviteShareCardBlob(refCardParams, 'image/jpeg');
       const tgRes = await telegram.sharePreparedCard({

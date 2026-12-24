@@ -1,21 +1,8 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LazyErrorBoundary, lazyRetry } from './utils/lazyRetry';
-import { applyCommand, type CommandResult, type GameCommand } from './core/commands';
-import { logEvent } from './core/eventLog';
-import {
-  FEATURE_UNLOCK_ORDER,
-  FEATURE_UNLOCKS,
-  getFeatureUnlockHint,
-  getUnlockedFeatures,
-} from './core/unlocks';
-import {
-  canBindReferralCode,
-  extractIncomingReferralCode,
-  getClaimableReferralCount,
-} from './core/referral';
+import { getClaimableReferralCount } from './core/referral';
 import { useClockMs } from './utils/clockStore';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
-import { BOOST_VAULT_CAPS, normalizeBoostVault } from './core/boostVault';
 import {
   buildBundle,
   isSavingFrozen,
@@ -23,15 +10,10 @@ import {
   type LoadedGame,
   type OfflineRecoveryReport,
 } from './core/save';
-import { PRESTIGE_TIERS } from './core/prestige';
 import {
   CAREER_TIERS,
-  CARS,
   CLOUD_KEY,
-  HOUSING,
   I18N,
-  TUTORIAL_STEP_TARGETS,
-  TUTORIAL_STEPS,
 } from './data/gameData';
 import type { LifestyleUpgradeEvent } from './components/LifestyleUpgradeOverlay';
 import type { TourContextId } from './data/tourData';
@@ -49,29 +31,15 @@ import {
   createInitialCoins,
   createInitialState,
   formatUsd,
-  formatUsdUnit,
   getCareerProgress,
   getClanRoleDef,
   getNetWorth,
   getPlayerClanRoleId,
-  getSpotFeeRate,
   hasClan,
 } from './utils/gameEngine';
 import type { TradeReceiptData } from './components/TradeReceiptCard';
 import type { SharePreviewRequest } from './components/modals/ShareCardPreviewModal';
-import {
-  createPriceAlert,
-  evaluateTriggeredPriceAlerts,
-  loadPriceAlerts,
-  MAX_PRICE_ALERTS,
-  savePriceAlerts,
-  type PriceAlert,
-} from './utils/priceAlerts';
-import {
-  ensureFirstSeenTimestamp,
-  markStoreReviewShown,
-  shouldShowStoreReviewPrompt,
-} from './utils/storeReview';
+import { ensureFirstSeenTimestamp } from './utils/storeReview';
 import { soundFx, type SoundKind } from './utils/soundFx';
 import { persistAndApplyUiTheme } from './utils/uiPrefs';
 import { ThemePreviewBar } from './components/ThemePreviewBar';
@@ -97,12 +65,7 @@ import {
   setLocalSaveOwnerUserId,
   type ServerRegion,
 } from './utils/api/transport';
-import {
-  createPriceAlertRemote,
-  deletePriceAlertRemote,
-  fetchPriceAlertsRemote,
-  notifyGameEvent,
-} from './utils/api/socialApi';
+import { notifyGameEvent } from './utils/api/socialApi';
 import type { MinigamesSummaryResponse } from './utils/api/minigamesSummaryApi';
 import {
   checkForApkUpdate,
@@ -125,13 +88,16 @@ import {
   type BlockedPlayerEntry,
 } from './utils/moderation';
 import { RefreshCw, WifiOff } from 'lucide-react';
+import { useAppCommandDispatch } from './hooks/useAppCommandDispatch';
 import { useBillingActions } from './hooks/useBillingActions';
 import { useGameActionHandlers } from './hooks/useGameActionHandlers';
 import { useModerationAndAccount } from './hooks/useModerationAndAccount';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
+import { usePriceAlerts } from './hooks/usePriceAlerts';
 import { useServerAuthRouting } from './hooks/useServerAuthRouting';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
+import { useTourAndUnlockFlow } from './hooks/useTourAndUnlockFlow';
 import { useMinimizedMinigameRoom } from './hooks/useMinimizedMinigameRoom';
 import { MinimizedRoomBar } from './components/minigames/MinimizedRoomBar';
 import { AppFeedbackOverlays } from './components/AppFeedbackOverlays';
@@ -142,11 +108,10 @@ import { fetchTournaments } from './utils/api/tournamentsApi';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
 import { AppTabRouter } from './components/AppTabRouter';
-import { getNextUnseenStoryChapterId } from './data/storyTriggers';
 import type { StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
-import { readSeenAutoTours, resolveTourContext, writeSeenAutoTours } from './utils/tourHelpers';
+import { resolveTourContext } from './utils/tourHelpers';
 
 // Startup-gate & desktop-sidebar lazy panels + single lazy chunk for all 22 modals/overlays
 const PortfolioSidebar = lazyRetry(() =>
@@ -189,12 +154,10 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>(() => loadPriceAlerts());
   const [welcomeBackReport, setWelcomeBackReport] = useState<OfflineRecoveryReport | null>(
     () => initialData.current?.offlineReport ?? null
   );
   const [storeReviewOpen, setStoreReviewOpen] = useState(false);
-  const storeReviewCheckedRef = useRef(false);
   const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayerEntry[]>(() =>
     readBlockedPlayers()
   );
@@ -318,9 +281,8 @@ export default function App() {
   const celebrationSeqRef = useRef(1);
   const lastBackExitPressMsRef = useRef(0);
   const floaterSeqRef = useRef(1);
-  const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
-  const lastAutoStoryIdRef = useRef<string | null>(null);
   const activeWelcomeKeyRef = useRef<string | null>(null);
+  const openConsumablesShopRef = useRef<() => void>(() => {});
 
   stateRef.current = state;
   coinsRef.current = coins;
@@ -545,64 +507,6 @@ export default function App() {
     ensureFirstSeenTimestamp();
   }, []);
 
-  const handleAddPriceAlert = useCallback((coinId: CoinId, targetPrice: number) => {
-    const curCoin = coinsRef.current.find((c) => c.id === coinId);
-    if (!curCoin) return;
-    setPriceAlerts((prev) => {
-      if (prev.length >= MAX_PRICE_ALERTS) {
-        notify(
-          stateRef.current.lang === 'en'
-            ? `Maximum ${MAX_PRICE_ALERTS} active price alerts`
-            : `Максимум ${MAX_PRICE_ALERTS} активных алерта`
-        );
-        return prev;
-      }
-      const created = createPriceAlert(coinId, curCoin.price, targetPrice);
-      if (!created) return prev;
-      const next = [...prev, created];
-      savePriceAlerts(next);
-      if (hasSession()) {
-        void createPriceAlertRemote(created);
-      }
-      notify(
-        stateRef.current.lang === 'en'
-          ? `Alert set: ${curCoin.name} ${created.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(created.targetPrice)}`
-          : `Алерт создан: ${curCoin.name} ${created.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(created.targetPrice)}`
-      );
-      return next;
-    });
-  }, [notify]);
-
-  const handleRemovePriceAlert = useCallback((alertId: string) => {
-    setPriceAlerts((prev) => {
-      const next = prev.filter((a) => a.id !== alertId);
-      savePriceAlerts(next);
-      return next;
-    });
-    if (hasSession()) {
-      void deletePriceAlertRemote(alertId);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (priceAlerts.length === 0) return;
-    const { triggered, remaining } = evaluateTriggeredPriceAlerts(priceAlerts, coins);
-    if (triggered.length === 0) return;
-    setPriceAlerts(remaining);
-    savePriceAlerts(remaining);
-    playSfx('price_alert');
-    for (const { alert, coin } of triggered) {
-      if (hasSession()) {
-        void deletePriceAlertRemote(alert.id);
-      }
-      notify(
-        stateRef.current.lang === 'en'
-          ? `🔔 ${coin.name} reached ${formatUsdUnit(coin.price)} (target ${alert.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(alert.targetPrice)})`
-          : `🔔 ${coin.name} достиг ${formatUsdUnit(coin.price)} (цель ${alert.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(alert.targetPrice)})`
-      );
-    }
-  }, [coins, priceAlerts, notify, playSfx]);
-
   useEffect(() => {
     updateApkNotificationStateSnapshot({
       lastStreakClaimDate: state.lastStreakClaimDate,
@@ -662,255 +566,23 @@ export default function App() {
     [persist]
   );
 
-  const dispatch = useCallback(
-    (cmd: GameCommand): CommandResult => {
-      const before = stateRef.current;
-      const res = applyCommand(before, cmd, { coins: coinsRef.current });
-      const balanceDelta = res.ok ? Number((res.state.balance - before.balance).toFixed(2)) : 0;
-      logEvent({
-        type: cmd.type,
-        ok: res.ok,
-        error: res.error,
-        balanceDelta: res.ok ? balanceDelta : undefined,
-      });
-      if (res.sfx) {
-        playSfx(res.sfx);
-      }
-      if (res.ok && Math.abs(balanceDelta) >= 0.5) {
-        spawnFloater(
-          `${balanceDelta > 0 ? '+' : '-'}${formatUsd(Math.abs(balanceDelta))}`,
-          balanceDelta > 0 ? 'emerald' : 'rose'
-        );
-      } else if (res.ok && cmd.type === 'buyConsumable') {
-        const fDiff = Math.round(res.state.focus - before.focus);
-        if (fDiff > 0) spawnFloater(`⚡ +${fDiff}`, 'amber');
-      }
-      if (!res.ok && res.error === 'maxStress') {
-        triggerMaxStressEffect();
-      } else if (!res.ok && res.error === 'noFocus' && res.msg) {
-        const en = before.lang === 'en';
-        const vault = normalizeBoostVault(before.boostVault);
-        const vaultCapLeft = Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed);
-        const vaultStep = Math.min(BOOST_VAULT_CAPS.energyUseStep, vault.energyPool, vaultCapLeft);
-        const adSnap = adRecoveryRef.current;
-        const canRecoverWithAd =
-          adSnap.sessionReady && adSnap.adsRemaining > 0 && adSnap.adCooldownSec <= 0 && !adSnap.adBusy;
-        const recoveryAction =
-          vaultStep > 0
-            ? {
-                label: en ? `⚡ +${vaultStep} Vault` : `⚡ +${vaultStep} Склад`,
-                onAction: () => {
-                  const used = applyCommand(stateRef.current, { type: 'useVaultEnergy', nowMs: Date.now() }, { coins: coinsRef.current });
-                  if (used.ok) {
-                    const nextSaved = persist(used.state, coinsRef.current, false);
-                    stateRef.current = nextSaved;
-                    setState(nextSaved);
-                    if (used.sfx) playSfx(used.sfx);
-                    if (used.msg) notify(en ? used.msg.en : used.msg.ru);
-                  } else if (used.msg) {
-                    notify(en ? used.msg.en : used.msg.ru);
-                  }
-                },
-              }
-            : canRecoverWithAd
-              ? {
-                  label: en ? '🎬 +10⚡ +10🧠' : '🎬 +10⚡ +10🧠',
-                  onAction: () => {
-                    adSnap.onWatch();
-                  },
-                }
-              : !before.sleptToday && !before.activeSideJob && before.balance < 15
-                ? {
-                    label: en ? '😴 Sleep' : '😴 Поспать',
-                    onAction: () => {
-                      const slept = applyCommand(stateRef.current, { type: 'sleep' }, { coins: coinsRef.current });
-                      if (slept.ok) {
-                        const nextSaved = persist(slept.state, coinsRef.current, false);
-                        stateRef.current = nextSaved;
-                        setState(nextSaved);
-                        if (slept.sfx) playSfx(slept.sfx);
-                        if (slept.msg) notify(en ? slept.msg.en : slept.msg.ru);
-                      } else if (slept.msg) {
-                        notify(en ? slept.msg.en : slept.msg.ru);
-                      }
-                    },
-                  }
-                : {
-                    label: en ? '🍔 Recover' : '🍔 Восстановиться',
-                    onAction: () => {
-                      setShopJumpRequest((prev) => ({
-                        category: 'consumables',
-                        seq: (prev?.seq ?? 0) + 1,
-                      }));
-                      handleSwitchTab('city', 'shop');
-                    },
-                  };
-        notify(en ? res.msg.en : res.msg.ru, recoveryAction);
-      } else if (res.msg) {
-        notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
-      }
-      if (res.ok) {
-        let nextState = res.state;
-        if (!nextState.tutorialDone && cmd.type === 'spotTrade') {
-          if (nextState.tutorialStep === 0 && cmd.side === 'buy') {
-            nextState = { ...nextState, tutorialStep: 1 };
-            playSfx('reward');
-          } else if (nextState.tutorialStep === 1 && cmd.side === 'sell') {
-            nextState = { ...nextState, tutorialStep: 2 };
-            playSfx('reward');
-          }
-        }
-        const immediateSync =
-          cmd.type === 'createLimitOrder' ||
-          cmd.type === 'cancelLimitOrder' ||
-          cmd.type === 'openFutures' ||
-          cmd.type === 'closeFutures' ||
-          cmd.type === 'updateFuturesTpSl' ||
-          cmd.type === 'openOption' ||
-          cmd.type === 'openStake' ||
-          cmd.type === 'claimStakeReward' ||
-          cmd.type === 'compoundStake' ||
-          cmd.type === 'unstakePosition' ||
-          cmd.type === 'openGridBot' ||
-          cmd.type === 'harvestGridBotProfit' ||
-          cmd.type === 'stopGridBot' ||
-          cmd.type === 'claimSeasonPassTier' ||
-          cmd.type === 'claimAllSeasonPass' ||
-          cmd.type === 'claimTask' ||
-          cmd.type === 'claimWeeklyTask' ||
-          cmd.type === 'claimStreak' ||
-          cmd.type === 'claimInviteeBonus' ||
-          cmd.type === 'claimInviterReward' ||
-          cmd.type === 'claimReferralMilestone' ||
-          cmd.type === 'buyUpgrade' ||
-          cmd.type === 'buyPrestige' ||
-          cmd.type === 'buyHousing' ||
-          cmd.type === 'buyCar' ||
-          cmd.type === 'buyClothing' ||
-          cmd.type === 'equipClothing' ||
-          cmd.type === 'useVaultEnergy' ||
-          cmd.type === 'useVaultAntistress' ||
-          cmd.type === 'useVaultTicket' ||
-          cmd.type === 'markStorySeen' ||
-          cmd.type === 'equipCosmetic' ||
-          cmd.type === 'equipMessageFrame' ||
-          cmd.type === 'equipAvatar' ||
-          cmd.type === 'bindReferralCode';
-        const shouldCelebrate =
-          cmd.type === 'claimSeasonPassTier' ||
-          cmd.type === 'claimAllSeasonPass' ||
-          cmd.type === 'claimStreak' ||
-          cmd.type === 'claimReferralMilestone' ||
-          cmd.type === 'buyHousing' ||
-          cmd.type === 'buyCar' ||
-          cmd.type === 'buyClothing' ||
-          cmd.type === 'buyUpgrade' ||
-          cmd.type === 'buyPrestige' ||
-          ((cmd.type === 'closeFutures' || cmd.type === 'spotTrade') && balanceDelta >= 50);
-        if (shouldCelebrate) {
-          triggerCelebration();
-        }
-        if (cmd.type === 'buyHousing') {
-          const h = HOUSING.find((item) => item.id === cmd.id);
-          if (h) {
-            setLifestyleUpgradeEvent({
-              seq: Date.now(),
-              kind: 'housing',
-              itemId: h.id,
-              icon: h.icon,
-              titleRu: h.ruName,
-              titleEn: h.enName,
-              subtitleRu: 'Новое жильё открыто на главном экране',
-              subtitleEn: 'New home unlocked on your main scene',
-              perkRu: `Аренда: ${formatUsd(h.weeklyUpkeep, 0)}/нед | Лимиток: ${h.maxLimitOrders}`,
-              perkEn: `Upkeep: ${formatUsd(h.weeklyUpkeep, 0)}/wk | Limit slots: ${h.maxLimitOrders}`,
-            });
-          }
-        } else if (cmd.type === 'buyCar') {
-          const car = CARS.find((item) => item.id === cmd.id);
-          if (car) {
-            setLifestyleUpgradeEvent({
-              seq: Date.now(),
-              kind: 'car',
-              itemId: car.id,
-              icon: car.icon,
-              titleRu: car.ruName,
-              titleEn: car.enName,
-              subtitleRu: 'Новый транспорт припаркован у дома',
-              subtitleEn: 'New ride parked at your home scene',
-              perkRu: car.ruDesc || `Содержание: ${formatUsd(car.weeklyUpkeep, 0)}/нед`,
-              perkEn: car.enDesc || `Upkeep: ${formatUsd(car.weeklyUpkeep, 0)}/wk`,
-            });
-          }
-        } else if (cmd.type === 'buyPrestige') {
-          const pt = PRESTIGE_TIERS.find((item) => item.id === cmd.id);
-          if (pt) {
-            setLifestyleUpgradeEvent({
-              seq: Date.now(),
-              kind: 'prestige',
-              itemId: pt.id,
-              icon: pt.icon,
-              titleRu: pt.ruTitle,
-              titleEn: pt.enTitle,
-              subtitleRu: 'Трофей добавлен на витрину и ауру профиля',
-              subtitleEn: 'Trophy added to your showcase & profile aura',
-              perkRu: pt.ruPerk,
-              perkEn: pt.enPerk,
-            });
-          }
-        }
-        if (
-          (cmd.type === 'spotTrade' && cmd.side === 'sell') ||
-          cmd.type === 'closeFutures'
-        ) {
-          const latestHist = nextState.tradeHistory?.[0];
-          if (latestHist && latestHist.id !== lastCelebratedTradeIdRef.current) {
-            lastCelebratedTradeIdRef.current = latestHist.id;
-            const pnlVal = typeof latestHist.pnlUsd === 'number' ? latestHist.pnlUsd : null;
-            if (cmd.type === 'spotTrade') {
-              const entryPx = Number(before.avgEntryPrices[before.selectedCoin] || 0) || null;
-              const costBasis = entryPx ? entryPx * latestHist.qty : Math.max(0.01, latestHist.qty * latestHist.price - (pnlVal ?? 0));
-              setTradeReceipt({
-                id: `rc_man_spot_${latestHist.id}`,
-                kind: 'spot',
-                coinId: latestHist.coinId,
-                side: 'sell',
-                qty: latestHist.qty,
-                entryPrice: entryPx,
-                exitPrice: latestHist.price,
-                feePct: Number((getSpotFeeRate(before) * 100).toFixed(3)),
-                pnlUsd: pnlVal,
-                roiPct: pnlVal !== null && costBasis >= 0.5 ? Math.max(-100, Math.min(9999, (pnlVal / costBasis) * 100)) : null,
-                reasonLabel: before.lang === 'en' ? 'Spot closed' : 'Спот закрыт',
-                historyEntry: latestHist,
-              });
-            } else {
-              const prevPos = before.futuresPos;
-              const margin = prevPos ? Math.max(0.01, prevPos.margin) : 0;
-              setTradeReceipt({
-                id: `rc_man_fut_${latestHist.id}`,
-                kind: 'futures',
-                coinId: latestHist.coinId,
-                side: latestHist.side,
-                qty: latestHist.qty,
-                entryPrice: prevPos ? prevPos.entryPrice : null,
-                exitPrice: latestHist.price,
-                leverage: prevPos?.leverage ?? latestHist.leverage ?? null,
-                feePct: 0.06,
-                pnlUsd: pnlVal,
-                roiPct: pnlVal !== null && margin >= 0.5 ? Math.max(-100, Math.min(9999, (pnlVal / margin) * 100)) : null,
-                reasonLabel: before.lang === 'en' ? 'Position closed' : 'Позиция закрыта',
-                historyEntry: latestHist,
-              });
-            }
-          }
-        }
-        updateAndSave(() => nextState, coinsRef.current, immediateSync);
-      }
-      return res;
-    },
-    [notify, playSfx, spawnFloater, triggerCelebration, triggerMaxStressEffect, updateAndSave]
-  );
+  const dispatch = useAppCommandDispatch({
+    stateRef,
+    coinsRef,
+    adRecoveryRef,
+    lastCelebratedTradeIdRef,
+    openConsumablesShopRef,
+    setState,
+    setLifestyleUpgradeEvent,
+    setTradeReceipt,
+    persist,
+    updateAndSave,
+    notify,
+    playSfx,
+    spawnFloater,
+    triggerCelebration,
+    triggerMaxStressEffect,
+  });
 
   const modalOpenRef = useRef({ chatOpen });
   modalOpenRef.current = { chatOpen };
@@ -1449,42 +1121,14 @@ export default function App() {
     };
   }, [social.sessionReady, moreMenuOpen, state.activeTab]);
 
-  // Sync price alerts with server when authenticated so closed-app pushes match client state
-  useEffect(() => {
-    if (!social.sessionReady) return;
-    let alive = true;
-    void fetchPriceAlertsRemote().then((remote) => {
-      if (!alive || !remote) return;
-      const validRemote: PriceAlert[] = remote.map((r) => ({
-        id: String(r.id),
-        coinId: r.coinId as CoinId,
-        direction: r.direction === 'below' ? 'below' : 'above',
-        targetPrice: Number(r.targetPrice),
-        createdAtMs: Number(r.createdAtMs) || Date.now(),
-      }));
-      setPriceAlerts((prevLocal) => {
-        const seen = new Set(validRemote.map((a) => a.id));
-        const merged = [...validRemote];
-        const localOnlyToPush: PriceAlert[] = [];
-        for (const loc of prevLocal) {
-          if (merged.length >= MAX_PRICE_ALERTS) break;
-          if (!seen.has(loc.id)) {
-            seen.add(loc.id);
-            merged.push(loc);
-            localOnlyToPush.push(loc);
-          }
-        }
-        savePriceAlerts(merged);
-        for (const loc of localOnlyToPush) {
-          void createPriceAlertRemote(loc);
-        }
-        return merged;
-      });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [social.sessionReady]);
+  const { priceAlerts, handleAddPriceAlert, handleRemovePriceAlert } = usePriceAlerts({
+    coins,
+    coinsRef,
+    stateRef,
+    sessionReady: social.sessionReady,
+    notify,
+    playSfx,
+  });
 
   useEffect(() => {
     if (!state.activeSideJob) return;
@@ -1501,113 +1145,37 @@ export default function App() {
     setStoryModalOpen(false);
   }, [state.activeSideJob]);
 
-  const unlockedFeatures = getUnlockedFeatures(state, coins);
-
-  const pendingUnlockId: FeatureUnlockId | null =
-    !tgServerGateActive &&
-    !showStartupAuthGate &&
-    !welcomePlaqueOpen &&
-    !nicknameModalOpen &&
-    state.tutorialDone &&
-    state.sleepSecLeft === 0 &&
-    !state.activeSideJob &&
-    !state.gameOverReason
-      ? FEATURE_UNLOCK_ORDER.find(
-          (id) => unlockedFeatures[id] && !state.seenFeatureTutorials.includes(id)
-        ) ?? null
-      : null;
-
-  const rawPendingStoryId: string | null =
-    !tgServerGateActive &&
-    !showStartupAuthGate &&
-    !welcomePlaqueOpen &&
-    !nicknameModalOpen &&
-    state.sleepSecLeft === 0 &&
-    !state.activeSideJob &&
-    !state.gameOverReason &&
-    !pendingUnlockId
-      ? getNextUnseenStoryChapterId(state)
-      : null;
-
-  // Streamlined first 60 seconds: let brand-new players make their very first trade
-  // before popping the opening Story Intro modal (it stays accessible anytime in Diary).
-  const pendingStoryId: string | null =
-    rawPendingStoryId === 'story_intro' &&
-    state.stats.tradesCount === 0 &&
-    state.day <= 1
-      ? null
-      : rawPendingStoryId;
-
-  const isTutorialOverlayOpen =
-    !tgServerGateActive &&
-    !showStartupAuthGate &&
-    !welcomePlaqueOpen &&
-    !nicknameModalOpen &&
-    !state.tutorialDone &&
-    state.activeTab === 'market' &&
-    !storyModalOpen &&
-    !pendingUnlockId &&
-    !tourContext &&
-    !tourHubOpen;
-
-  const isTourSandbox = isTutorialOverlayOpen || Boolean(tourContext);
-
-  const activeTutorialTourAttr = isTutorialOverlayOpen
-    ? TUTORIAL_STEP_TARGETS[Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep))]?.tour || ''
-    : '';
-  const isMinigameMatchMobile = state.activeTab === 'minigames' && minigameMatchActive;
-  const hideMobileHeaderForTour =
-    (isTourSandbox && activeTutorialTourAttr !== 'header-stats') || isMinigameMatchMobile;
-  const hideMobileNavForTour = isTourSandbox || isMinigameMatchMobile;
-  const tourChromeKey = `${hideMobileHeaderForTour ? '1' : '0'}:${hideMobileNavForTour ? '1' : '0'}`;
-
-  useEffect(() => {
-    if (state.activeTab !== 'minigames' && minigameMatchActive) {
-      setMinigameMatchActive(false);
-    }
-  }, [state.activeTab, minigameMatchActive]);
-
-  const canShowPassiveOverlay =
-    !tgServerGateActive &&
-    !showStartupAuthGate &&
-    !welcomePlaqueOpen &&
-    !nicknameModalOpen &&
-    !storyModalOpen &&
-    !pendingStoryId &&
-    !pendingUnlockId &&
-    !isTutorialOverlayOpen &&
-    !tourContext &&
-    !tourHubOpen &&
-    !state.gameOverReason &&
-    state.sleepSecLeft === 0 &&
-    !state.activeSideJob;
-
-  useEffect(() => {
-    if (storeReviewCheckedRef.current || storeReviewOpen) return;
-    if (!canShowPassiveOverlay || welcomeBackReport) return;
-    if (
-      dailyOpen ||
-      roadmapOpen ||
-      helpOpen ||
-      profileOpen ||
-      settingsOpen ||
-      privacyOpen ||
-      chatOpen ||
-      state.activeTab === 'minigames'
-    ) {
-      return;
-    }
-    const netWorth = getNetWorth(state, coins);
-    if (!shouldShowStoreReviewPrompt(state, netWorth)) return;
-    const timer = window.setTimeout(() => {
-      if (storeReviewCheckedRef.current) return;
-      storeReviewCheckedRef.current = true;
-      markStoreReviewShown();
-      setStoreReviewOpen(true);
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [
+  const {
+    unlockedFeatures,
+    pendingUnlockId,
+    pendingStoryId,
+    isTutorialOverlayOpen,
+    isTourSandbox,
+    isMinigameMatchMobile,
+    hideMobileHeaderForTour,
+    hideMobileNavForTour,
+    tourChromeKey,
     canShowPassiveOverlay,
+    seenAutoToursRef,
+    handleLockedFeature,
+    launchSmartTour,
+    handleSelectTourSection,
+    handleOpenMarketGuideFromHub,
+    handleDismissFeatureUnlock,
+  } = useTourAndUnlockFlow({
+    state,
+    coins,
+    stateRef,
+    coinsRef,
+    activeMinigame,
+    minigameMatchActive,
+    tgServerGateActive,
+    showStartupAuthGate,
+    welcomePlaqueOpen,
+    nicknameModalOpen,
+    storyModalOpen,
+    tourContext,
+    tourHubOpen,
     welcomeBackReport,
     storeReviewOpen,
     dailyOpen,
@@ -1617,291 +1185,31 @@ export default function App() {
     settingsOpen,
     privacyOpen,
     chatOpen,
-    state,
-    coins,
-  ]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (
-      pendingStoryId &&
-      !storyModalOpen &&
-      lastAutoStoryIdRef.current !== pendingStoryId
-    ) {
-      lastAutoStoryIdRef.current = pendingStoryId;
-      void import('./data/storyData')
-        .then(({ STORY_CHAPTERS }) => {
-          if (cancelled) return;
-          const chapter = STORY_CHAPTERS.find((ch) => ch.id === pendingStoryId) || null;
-          if (!chapter) return;
-          setManualStoryChapter(chapter);
-          setStoryModalOpen(true);
-        })
-        .catch(() => {
-          if (!cancelled && lastAutoStoryIdRef.current === pendingStoryId) {
-            lastAutoStoryIdRef.current = null;
-          }
-        });
-    } else if (!pendingStoryId) {
-      lastAutoStoryIdRef.current = null;
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [pendingStoryId, storyModalOpen]);
-
-  useEffect(() => {
-    if (pendingUnlockId && lastAnnouncedUnlockRef.current !== pendingUnlockId) {
-      lastAnnouncedUnlockRef.current = pendingUnlockId;
-      playSfx('reward');
-      telegram.haptic('success');
-    } else if (!pendingUnlockId) {
-      lastAnnouncedUnlockRef.current = null;
-    }
-  }, [pendingUnlockId, playSfx]);
-
-  // Auto-bind incoming referral code (?ref= or Telegram start_param) and handle mafia_CODE / bs_CODE deep links
-  useEffect(() => {
-    const rawStart = telegram.getStartParam();
-    const trimmedStart = rawStart.trim();
-    const mafiaMatch = /^mafia[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
-    const bsMatch = /^bs[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
-    const raceMatch = /^race[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
-    if (mafiaMatch) {
-      setActiveMinigame('mafia');
-      setPendingMafiaCode(mafiaMatch[1].toUpperCase());
-      updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
-    } else if (bsMatch) {
-      setActiveMinigame('battleship');
-      setPendingBattleshipCode(bsMatch[1].toUpperCase());
-      updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
-    } else if (raceMatch) {
-      setActiveMinigame('race');
-      setPendingRaceCode(raceMatch[1].toUpperCase());
-      updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
-    }
-    const incoming = extractIncomingReferralCode(rawStart);
-    if (!incoming) return;
-    const cur = stateRef.current;
-    if (incoming === cur.referral.myCode) return;
-    if (!canBindReferralCode(cur).allowed) return;
-    dispatch({ type: 'bindReferralCode', code: incoming, nowMs: Date.now() });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleLockedFeature = (id: FeatureUnlockId) => {
-    playSfx('error');
-    notify(getFeatureUnlockHint(id, stateRef.current, coinsRef.current));
-  };
-
-  const seenAutoToursRef = useRef<Set<TourContextId>>(readSeenAutoTours(getActiveSaveStorageKey()));
-
-  const markAutoTourSeen = useCallback((ctx: TourContextId) => {
-    const set = seenAutoToursRef.current;
-    if (!set.has(ctx)) {
-      set.add(ctx);
-      writeSeenAutoTours(getActiveSaveStorageKey(), set);
-    }
-  }, []);
-
-  const launchSmartTour = useCallback(
-    (ctx: TourContextId) => {
-      markAutoTourSeen(ctx);
-      if (ctx === 'market:limit') {
-        setRequestedSpotMode((prev) => ({ mode: 'limit', seq: (prev?.seq ?? 0) + 1 }));
-      } else if (ctx === 'market:spot' || ctx === 'market:whales') {
-        setRequestedSpotMode((prev) => ({ mode: 'market', seq: (prev?.seq ?? 0) + 1 }));
-      } else if (ctx === 'market:futures') {
-        setRequestedTpSl((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
-      }
-      setTourContext(ctx);
-    },
-    [markAutoTourSeen]
-  );
-
-  // Clear one-shot Market Mentor Guide open request after player leaves the Market tab
-  useEffect(() => {
-    if (state.activeTab !== 'market' && requestedMarketGuide) {
-      setRequestedMarketGuide(null);
-    }
-  }, [state.activeTab, requestedMarketGuide]);
-
-  const handleSelectTourSection = useCallback(
-    (ctx: TourContextId) => {
-      playSfx('nav');
-      setTourHubOpen(false);
-      setHelpOpen(false);
-      setMoreMenuOpen(false);
-      setOpenNavMenu(null);
-
-      const cur = stateRef.current;
-      const unlocks = getUnlockedFeatures(cur, coinsRef.current);
-
-      if (ctx === 'home') {
-        updateAndSave((s) => ({ ...s, activeTab: 'home' }));
-      } else if (ctx === 'market:spot' || ctx === 'market:whales') {
-        updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'spot' }));
-      } else if (ctx === 'market:limit') {
-        if (unlocks.limit_orders) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'spot' }));
-        }
-      } else if (ctx === 'market:futures') {
-        if (unlocks.futures) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'futures' }));
-        }
-      } else if (ctx === 'market:options') {
-        if (unlocks.options) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'options' }));
-        }
-      } else if (ctx === 'market:listing') {
-        if (unlocks.listing) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'listing' }));
-        }
-      } else if (ctx === 'market:p2p') {
-        if (unlocks.p2p) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'p2p' }));
-        }
-      } else if (ctx === 'market:staking') {
-        if (unlocks.staking) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'staking' }));
-        }
-      } else if (ctx === 'market:grid') {
-        if (unlocks.grid_bot) {
-          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'grid' }));
-        }
-      } else if (ctx === 'city:shop') {
-        updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'shop' }));
-      } else if (ctx === 'city:bank') {
-        if (unlocks.bank) {
-          updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'money' }));
-        }
-      } else if (ctx === 'city:jobs') {
-        updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'jobs' }));
-      } else if (ctx === 'social:top') {
-        if (unlocks.social) {
-          updateAndSave((s) => ({ ...s, activeTab: 'social', socialSubtab: 'top' }));
-        }
-      } else if (ctx === 'social:season') {
-        if (unlocks.social) {
-          updateAndSave((s) => ({ ...s, activeTab: 'social', socialSubtab: 'season' }));
-        }
-      } else if (ctx === 'social:medals') {
-        if (unlocks.social) {
-          updateAndSave((s) => ({ ...s, activeTab: 'social', socialSubtab: 'medals' }));
-        }
-      } else if (ctx === 'clans') {
-        if (unlocks.clans) {
-          updateAndSave((s) => ({ ...s, activeTab: 'clans' }));
-        }
-      } else if (ctx === 'mafia' || ctx === 'battleship' || ctx === 'race') {
-        setActiveMinigame(ctx);
-        updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
-      } else if (ctx === 'donate') {
-        updateAndSave((s) => ({ ...s, activeTab: 'donate' }));
-      } else if (ctx === 'referral') {
-        updateAndSave((s) => ({ ...s, activeTab: 'referral' }));
-      }
-
-      window.setTimeout(() => {
-        launchSmartTour(ctx);
-      }, 90);
-    },
-    [playSfx, updateAndSave, launchSmartTour]
-  );
-
-  const handleOpenMarketGuideFromHub = useCallback(() => {
-    playSfx('nav');
-    setTourHubOpen(false);
-    setHelpOpen(false);
-    setTourContext(null);
-    setMoreMenuOpen(false);
-    setOpenNavMenu(null);
-    updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'spot' }));
-    setRequestedMarketGuide((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
-  }, [playSfx, updateAndSave]);
-
-  // Sync seen auto-tours when switching account save slot & avoid re-running Spot tour right after initial onboarding
-  useEffect(() => {
-    seenAutoToursRef.current = readSeenAutoTours(getActiveSaveStorageKey());
-    if (state.tutorialDone) {
-      markAutoTourSeen('market:spot');
-    }
-  }, [state.tutorialDone, markAutoTourSeen]);
-
-  // Automatically launch interactive tour the very first time player opens any new tab or subtab
-  useEffect(() => {
-    if (
-      !state.tutorialDone ||
-      tgServerGateActive ||
-      showStartupAuthGate ||
-      welcomePlaqueOpen ||
-      nicknameModalOpen ||
-      storyModalOpen ||
-      Boolean(pendingUnlockId) ||
-      helpOpen ||
-      tourHubOpen ||
-      starsTopUpState.open ||
-      dailyOpen ||
-      roadmapOpen ||
-      moreMenuOpen ||
-      Boolean(tourContext)
-    ) {
-      return;
-    }
-    const ctx = resolveTourContext(state, activeMinigame);
-    if (seenAutoToursRef.current.has(ctx)) return;
-    const timer = window.setTimeout(() => {
-      if (seenAutoToursRef.current.has(ctx)) return;
-      launchSmartTour(ctx);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [
-    state.tutorialDone,
-    state.activeTab,
-    state.marketTradeTab,
-    state.citySubtab,
-    state.socialSubtab,
-    activeMinigame,
-    tgServerGateActive,
-    showStartupAuthGate,
-    welcomePlaqueOpen,
-    nicknameModalOpen,
-    storyModalOpen,
-    pendingUnlockId,
-    helpOpen,
-    tourHubOpen,
-    starsTopUpState.open,
-    dailyOpen,
-    roadmapOpen,
     moreMenuOpen,
-    tourContext,
-    launchSmartTour,
-  ]);
-
-  const handleDismissFeatureUnlock = (mode: 'skip' | 'open' | 'tour') => {
-    if (!pendingUnlockId) return;
-    const def = FEATURE_UNLOCKS[pendingUnlockId];
-    setExpandedUnlockModalId(null);
-    playSfx(mode === 'skip' ? 'cancel' : 'nav');
-    setMoreMenuOpen(false);
-    const shouldNavigate = mode === 'open' || mode === 'tour';
-    updateAndSave((s) => ({
-      ...s,
-      seenFeatureTutorials: s.seenFeatureTutorials.includes(pendingUnlockId)
-        ? s.seenFeatureTutorials
-        : [...s.seenFeatureTutorials, pendingUnlockId],
-      ...(shouldNavigate
-        ? {
-            activeTab: def.targetTab,
-            ...(def.targetCitySubtab ? { citySubtab: def.targetCitySubtab } : {}),
-            ...(def.targetMarketTab ? { marketTradeTab: def.targetMarketTab } : {}),
-          }
-        : {}),
-    }));
-    if (mode === 'tour') {
-      window.setTimeout(() => launchSmartTour(def.tourContextId), 90);
-    }
-  };
+    starsTopUpOpen: starsTopUpState.open,
+    requestedMarketGuide,
+    setMinigameMatchActive,
+    setStoreReviewOpen,
+    setManualStoryChapter,
+    setStoryModalOpen,
+    setActiveMinigame,
+    setPendingMafiaCode,
+    setPendingBattleshipCode,
+    setPendingRaceCode,
+    setRequestedSpotMode,
+    setRequestedTpSl,
+    setTourContext,
+    setTourHubOpen,
+    setHelpOpen,
+    setMoreMenuOpen,
+    setOpenNavMenu,
+    setRequestedMarketGuide,
+    setExpandedUnlockModalId,
+    dispatch,
+    updateAndSave,
+    notify,
+    playSfx,
+  });
 
   const actions = useGameActionHandlers({
     state,
@@ -2122,6 +1430,7 @@ export default function App() {
     }));
     handleSwitchTab('city', 'shop');
   }, [handleSwitchTab, playSfx]);
+  openConsumablesShopRef.current = handleOpenConsumablesShop;
   const handleOpenHousingShop = useCallback(() => {
     playSfx('nav');
     setShopJumpRequest((prev) => ({

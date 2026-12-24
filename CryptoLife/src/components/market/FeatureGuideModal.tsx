@@ -39,50 +39,46 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
 
   const gridTerms: TermItem[] = en
     ? [
-        { term: 'Corridor (Range)', desc: 'Lower & upper price bounds where the bot places buy/sell levels.' },
-        { term: 'Grid Levels', desc: '4, 6, or 8 evenly spaced lines inside the corridor. More lines = smaller, more frequent trades.' },
-        { term: 'Maker Fee 0.04%', desc: 'Reduced fee per limit fill and when stopping the bot into USD.' },
-        { term: 'Spread Profit', desc: 'Net difference between buying a lower line and selling the next line up after fees.' },
-        { term: 'Realized Profit', desc: 'Booked spread ready to claim to USD cash without stopping the bot.' },
-        { term: 'Stop-Loss (-8%)', desc: 'Auto-exit below the lower bound that sells all coin into USD to cap crashes.' },
-        { term: 'Whale Wave (:50–:59)', desc: 'Active hourly coin gives +10% extra spread profit on grid sell fills.' },
-        { term: 'Offline 12h', desc: 'Up to 12 hours of missed price swings and Stop-Loss replay automatically on return.' },
+        { term: 'Price range', desc: 'Min and max price where the bot trades.' },
+        { term: 'Lines (4 / 6 / 8)', desc: 'More lines = more frequent trades, smaller profit each.' },
+        { term: 'Fee 0.04%', desc: 'Low bot fee per trade and when closing to USD.' },
+        { term: 'Earned profit', desc: 'Money already made from buy/sell swings — claim anytime.' },
+        { term: 'Stop-Loss (-8%)', desc: 'Auto-sells all coins into USD if price drops 8% below the range.' },
+        { term: 'Whale Wave (:50–:59)', desc: 'Bonus +10% extra profit on sales of the active hour coin.' },
+        { term: 'Offline 12h', desc: 'Bot keeps trading and checking Stop-Loss up to 12 hours while you are away.' },
       ]
     : [
-        { term: 'Коридор (Диапазон)', desc: 'Нижняя и верхняя границы цены, внутри которых работает сетка бота.' },
-        { term: 'Уровни сетки', desc: '4, 6 или 8 линий внутри коридора. Больше линий — чаще сделки, но меньше шаг.' },
-        { term: 'Мейкер-комиссия 0.04%', desc: 'Сниженная комиссия за каждую сделку сетки и при остановке в $.' },
-        { term: 'Спред', desc: 'Чистая разница между покупкой на нижнем уровне и продажей на верхнем после комиссий.' },
-        { term: 'Прибыль сетки', desc: 'Уже заработанный спред — его можно снять в $ без остановки бота.' },
-        { term: 'Стоп-лосс (-8%)', desc: 'Авто-продажа всей монеты в $ при пробое нижней границы на заданный %, чтобы ограничить слив.' },
-        { term: 'Волна китов (:50–:59)', desc: 'Активная монета часа получает +10% бонус к прибыли со спреда на продажах.' },
-        { term: 'Офлайн 12ч', desc: 'Бот честно прокручивает до 12 часов торговли и Стоп-лосс, пока ты вне игры.' },
+        { term: 'Коридор цен', desc: 'От какой до какой цены работает бот.' },
+        { term: 'Линии (4 / 6 / 8)', desc: 'Больше линий — сделки чаще, но прибыль с каждой меньше.' },
+        { term: 'Комиссия 0.04%', desc: 'Льготная комиссия бота (в 10 раз ниже обычной).' },
+        { term: 'Заработано', desc: 'Чистый плюс со сделок — можно забрать в $, не выключая бота.' },
+        { term: 'Стоп-лосс (-8%)', desc: 'Авто-продажа всего в $, если цена упала на 8% ниже коридора.' },
+        { term: 'Волна китов (:50–:59)', desc: '+10% к прибыли с продаж по активной монете часа.' },
+        { term: 'Офлайн 12ч', desc: 'Бот торгует и следит за стоп-лоссом до 12 часов без тебя.' },
       ];
 
   const stakingTerms: TermItem[] = en
     ? [
-        { term: 'Principal', desc: 'The coin amount locked in the pool. Rewards accrue in the same coin units.' },
-        { term: 'Flexible Pool', desc: 'No lock, ×1.0 rate, instant withdrawal with 0% penalty.' },
-        { term: 'Fixed Pool (24h / 72h)', desc: 'Higher yield (×1.4 / ×1.85), but requires unbonding or pays a 2% / 4% early exit fee.' },
-        { term: 'Yield Buffer (24h / 36h)', desc: 'Rewards pause once the buffer fills — claim or compound to resume.' },
-        { term: 'Unbonding (1h / 3h)', desc: 'Cooldown after a fixed lock ends: 0% yield while coin price still moves.' },
-        { term: 'Early Exit Penalty', desc: 'Skipping lock/unbonding burns 2% (24h) or 4% (72h) of principal (+ unclaimed yield if locked).' },
-        { term: 'Compound', desc: 'Adds pending yield into principal AND refreshes the rate to the current 6h pool.' },
-        { term: 'Price PnL', desc: 'USD gain or loss caused solely by live coin price changes since you staked.' },
-        { term: 'Hot Pool / 6h Epoch', desc: 'Pool demand shifts from -0.25% to +0.45%/day every 6 hours.' },
-        { term: 'Streak Bonus', desc: 'Claiming or compounding on consecutive days adds +0.05%/day (up to +0.35%/day).' },
+        { term: 'Stake', desc: 'Coins placed on deposit. Interest is paid in the same coin.' },
+        { term: 'No lock', desc: 'Lower rate, withdraw anytime with 0% fee.' },
+        { term: '24h / 72h lock', desc: '1.4× / 1.85× higher rate, but coins are locked for the term.' },
+        { term: 'Reward cap (24h / 36h)', desc: 'Rewards pause once full — claim or add to stake to keep earning.' },
+        { term: 'Withdraw wait (1h / 3h)', desc: 'After a 24h / 72h lock ends, withdrawal takes 1h / 3h at 0% interest.' },
+        { term: 'Instant exit fee (2% / 4%)', desc: 'Skip the lock or wait for a 2% (24h) or 4% (72h) fee.' },
+        { term: 'Add to stake', desc: 'Adds earned coins to your deposit and updates the rate to today’s pool.' },
+        { term: 'Price +/-', desc: 'Dollar gain or loss from the coin’s market price moving.' },
+        { term: 'Hot pool', desc: 'Every 6 hours some coins get a rate boost (up to +0.45%/day).' },
       ]
     : [
-        { term: 'Тело вклада', desc: 'Количество монет в пуле. Проценты начисляются в этой же монете, а не в $.' },
-        { term: 'Гибкий пул', desc: 'Без блокировки, ставка ×1.0, мгновенный вывод без штрафа.' },
-        { term: 'Срочный пул (24ч / 72ч)', desc: 'Повышенная ставка (×1.4 / ×1.85), но выход идёт через разморозку или штраф 2% / 4%.' },
-        { term: 'Буфер начислений (24ч / 36ч)', desc: 'Максимум накопления без захода. Если заполнен — проценты встают на паузу.' },
-        { term: 'Разморозка (анбондинг)', desc: 'Ожидание 1ч / 3ч после конца лока: проценты = 0%, но курс монеты продолжает меняться.' },
-        { term: 'Досрочный штраф', desc: 'Мгновенный выход из лока или разморозки списывает 2% (24ч) или 4% (72ч) от тела вклада.' },
-        { term: 'Реинвест', desc: 'Добавляет награды в тело вклада (сложный %) и обновляет ставку под текущий 6ч-пул.' },
-        { term: 'От курса (PnL)', desc: 'Изменение стоимости вложенных монет в $ из-за роста или падения самой монеты.' },
-        { term: 'Горячий пул (6ч)', desc: 'Каждые 6 часов спрос меняет ставку пула от -0.25% до +0.45%/день.' },
-        { term: 'Серия сборов', desc: 'Ежедневный сбор или реинвест даёт +0.05%/день к ставке (макс. +0.35%/день).' },
+        { term: 'Вклад', desc: 'Монеты на депозите. Проценты капают в этой же монете, не в $.' },
+        { term: 'Без срока', desc: 'Обычная ставка, забрать можно сразу и без штрафа.' },
+        { term: 'На 24ч / 72ч', desc: 'Ставка выше в 1.4 и 1.85 раза, но монеты заморожены на срок.' },
+        { term: 'Копилка (24ч / 36ч)', desc: 'Когда заполнится — начисления встают на паузу. Забери, чтобы шли дальше.' },
+        { term: 'Ожидание вывода (1ч / 3ч)', desc: 'После вклада на 24ч/72ч монеты выводятся 1ч/3ч без процентов.' },
+        { term: 'Штраф 2% / 4%', desc: 'Плата, если хочешь забрать срочный вклад мгновенно, не дожидаясь.' },
+        { term: 'Добавить в вклад', desc: 'Прибавляет накопленные проценты к вкладу и обновляет ставку под текущую.' },
+        { term: 'От цены', desc: 'Сколько ты выиграл или потерял в $ из-за роста или падения курса монеты.' },
+        { term: 'Топ пулы', desc: 'Каждые 6 часов у части монет ставка повышается (до +0.45%/день).' },
       ];
 
   const terms = isGrid ? gridTerms : stakingTerms;
@@ -112,16 +108,16 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
               <div className="font-extrabold text-sm text-white truncate">
                 {isGrid
                   ? en
-                    ? 'Spot Grid Bot Guide'
-                    : 'Гайд: Спот Грид-бот'
+                    ? 'Grid Bot — Quick Guide'
+                    : 'Грид-бот: коротко и по делу'
                   : en
-                    ? 'Crypto Staking Guide'
-                    : 'Гайд: Крипто-стейкинг'}
+                    ? 'Staking — Quick Guide'
+                    : 'Стейкинг: коротко и по делу'}
               </div>
               <div className="text-[11px] text-slate-400 truncate">
                 {en
-                  ? 'How it works, real risks & terms'
-                  : 'Как работает, риски и словарь терминов'}
+                  ? 'How it works, risks & plain terms'
+                  : 'Как работает, риски и что значат слова'}
               </div>
             </div>
           </div>
@@ -153,7 +149,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
                 <BookOpen className="w-3.5 h-3.5" />
               </span>
               <span className="font-bold text-white flex-1">
-                {en ? '1. How it works' : '1. Как это работает'}
+                {en ? '1. How it works' : '1. Как работает'}
               </span>
               <span
                 className={`px-1.5 py-0.5 rounded border text-[11px] font-mono-num font-bold shrink-0 ${
@@ -170,51 +166,46 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
               <ul className="text-[11px] text-slate-300 space-y-1 leading-snug list-disc pl-4">
                 <li>
                   {en
-                    ? 'Splits your USD budget 50/50: half stays in USD to buy dips, half buys the coin to sell bounces (0.04% maker fee).'
-                    : 'Бюджет делится 50/50: половина в $ для покупок на просадках, половина в монете для продаж на отскоках (комиссия мейкера 0.04%).'}
+                    ? 'Splits your budget 50/50: half buys the coin, half stays in USD.'
+                    : 'Делит твои деньги пополам: на половину берёт монету, вторая остаётся в $.'}
                 </li>
                 <li>
                   {en
-                    ? 'Executes only when price crosses a full grid step (4 / 6 / 8 lines) inside your range (±2% / ±4% / ±8% presets, or 1.5–50% manually).'
-                    : 'Сделки идут только при пересечении полного шага сетки (4 / 6 / 8 уровней) внутри коридора (±2% / ±4% / ±8% или вручную 1.5–50%).'}
+                    ? 'Inside your price range it buys on dips and sells on bounces (0.04% fee).'
+                    : 'Внутри коридора сам покупает дешевле и продаёт дороже (комиссия всего 0.04%).'}
                 </li>
                 <li>
                   {en
-                    ? 'Keeps trading offline for up to 12 hours and sends a Telegram alert if Stop-Loss triggers.'
-                    : 'Продолжает торговать в офлайне до 12 часов и присылает уведомление в Telegram, если сработал Стоп-лосс.'}
+                    ? 'Trades offline up to 12 hours and earns +10% extra profit during Whale Waves (:50–:59).'
+                    : 'Работает в офлайне до 12ч. В Волну китов (:50–:59) даёт +10% к прибыли.'}
                 </li>
                 <li>
                   {en
-                    ? 'During Whale Waves (:50–:59 UTC), grid sells on the active whale coin earn +10% extra spread profit.'
-                    : 'В Волну китов (:50–:59) продажи сетки по активной монете волны дают +10% бонус к прибыли со спреда.'}
-                </li>
-                <li>
-                  {en
-                    ? 'Claim realized grid profit to USD without stopping. When closing, sell to USD (0.04% fee) or keep held coins in wallet.'
-                    : 'Заработанный спред можно снимать в $ без остановки. При закрытии — продать всё в $ (0.04%) или оставить монеты на кошельке.'}
+                    ? 'Claim earned USD anytime without stopping, or close into USD / coins.'
+                    : 'Заработанные $ можно снимать сразу. При остановке — вывести в $ или оставить монеты.'}
                 </li>
               </ul>
             ) : (
               <ul className="text-[11px] text-slate-300 space-y-1 leading-snug list-disc pl-4">
                 <li>
                   {en
-                    ? 'Stake coins you already own ($5 min, 4⚡ to open). Rewards accrue every second in the coin itself.'
-                    : 'Вкладываются уже купленные монеты (от $5, запуск 4⚡). Проценты капают каждую секунду в самой монете.'}
+                    ? 'Deposit coins you already own ($5 min). Interest accrues every second in the same coin.'
+                    : 'Вклад в уже купленных монетах (от $5). Проценты капают каждую секунду в этой же монете.'}
                 </li>
                 <li>
                   {en
-                    ? 'Base daily rates: Blue chips 0.8%, mid alts 1.5%, memes 2.4%. Fixed locks multiply rate ×1.4 (24h) or ×1.85 (72h).'
-                    : 'База в день: фишки 0.8%, средние альты 1.5%, мемы 2.4%. Срочные пулы умножают ставку на ×1.4 (24ч) или ×1.85 (72ч).'}
+                    ? 'Base rate: calm coins 0.8%/d, mid 1.5%/d, memes 2.4%/d. 24h / 72h locks boost it ×1.4 / ×1.85.'
+                    : 'База: спокойные 0.8%/д, средние 1.5%/д, мемы 2.4%/д. Вклад 24ч/72ч даёт ×1.4 и ×1.85.'}
                 </li>
                 <li>
                   {en
-                    ? 'Boost your rate via hot 6h pools (-0.25% to +0.45%/d), daily claim streak (+0.05%/d up to +0.35%), and clan perks (+0.40%/d). Hard cap: 6.0%/day.'
-                    : 'Ставку усиливают горячие 6ч-пулы (-0.25%…+0.45%/д), серия сборов (+0.05%/д, макс. +0.35%) и клан (+0.40%/д). Потолок: 6.0%/день.'}
+                    ? 'Hot pools, daily claim streak, and clan perks raise the rate up to 6%/day.'
+                    : 'Топ пулы (раз в 6ч), серия сборов и клан поднимают ставку до 6%/день.'}
                 </li>
                 <li>
                   {en
-                    ? 'Housing sets your limits: 2–5 active slots and $1,800 to $2.5M total staked cap.'
-                    : 'Жильё задаёт лимиты: от 2 до 5 слотов и от $1 800 до $2 500 000 в работе.'}
+                    ? 'Rewards pause after 24h (36h for 72h lock) until you claim. Better housing = more slots & higher cap.'
+                    : 'Проценты копятся до 24ч (36ч для 72ч), потом пауза — заходи забирать. Жильё расширяет лимит.'}
                 </li>
               </ul>
             )}
@@ -227,7 +218,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
                 <AlertTriangle className="w-3.5 h-3.5" />
               </span>
               <span className="font-bold text-rose-200 flex-1">
-                {en ? '2. Risks to understand' : '2. Какие есть риски'}
+                {en ? '2. Where you can lose' : '2. Какие есть риски'}
               </span>
             </div>
 
@@ -235,62 +226,62 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
               <div className="space-y-1.5 text-[11px] leading-snug text-rose-100/95">
                 <div className="rounded-lg bg-[#070a12]/80 border border-rose-500/25 px-2.5 py-1.5">
                   <strong className="text-rose-200">
-                    {en ? 'Sustained drop:' : 'Затяжное падение:'}
+                    {en ? 'Price keeps falling:' : 'Цена ушла вниз:'}
                   </strong>{' '}
                   {en
-                    ? 'On the way down, the bot buys coin with all your USD. Below the range you hold 100% coin at a loss — spread profit may not cover the drop.'
-                    : 'На падении бот тратит весь $-резерв на докупку. Ниже нижней границы у тебя 100% монеты в просадке — спред может не перекрыть минус.'}
+                    ? 'Bot spends all USD buying on the way down. Below the range you hold only falling coins.'
+                    : 'Бот потратит все $ на докупки. Ниже коридора останутся только монеты в минусе.'}
                 </div>
                 <div className="rounded-lg bg-[#070a12]/80 border border-amber-500/25 px-2.5 py-1.5 text-amber-100/95">
                   <strong className="text-amber-200">
-                    {en ? 'Stop-Loss (-8%) locks loss:' : 'Стоп-лосс (-8%) фиксирует убыток:'}
+                    {en ? 'Stop-Loss (-8%):' : 'Стоп-лосс (-8%):'}
                   </strong>{' '}
                   {en
-                    ? 'Protects against crashes by selling all coin into USD (0.04% fee), locking in the drawdown. Turning it OFF leaves you holding the falling coin indefinitely.'
-                    : 'Спасает от глубокого слива, продавая монету в $ (комиссия 0.04%), но фиксирует просадку. Если выключить стоп — бот просто держит упавшую монету.'}
+                    ? 'Saves you from a crash by selling to USD, but locks in the loss. If OFF, bot just holds the dropped coin.'
+                    : 'Спасёт от обвала, продав всё в $, но зафиксирует минус. Без него бот просто держит упавшую монету.'}
                 </div>
                 <div className="rounded-lg bg-[#070a12]/80 border border-sky-500/25 px-2.5 py-1.5 text-sky-100/95">
                   <strong className="text-sky-200">
-                    {en ? 'Breakout up pauses trading:' : 'Пробой вверх:'}
+                    {en ? 'Price shoots up:' : 'Цена улетела вверх:'}
                   </strong>{' '}
                   {en
-                    ? 'During a sharp pump the bot sells everything into USD and pauses above the range — you miss extra upside unless you relaunch higher.'
-                    : 'На резком пампе бот распродаёт всю монету в $ и встаёт на паузу выше коридора — дальнейший рост проходит мимо.'}
+                    ? 'Bot sells everything into USD and pauses above the range — extra pump goes past you.'
+                    : 'Бот продаст всё в $ и встанет на паузу выше коридора — дальнейший рост пройдёт мимо.'}
                 </div>
               </div>
             ) : (
               <div className="space-y-1.5 text-[11px] leading-snug text-rose-100/95">
                 <div className="rounded-lg bg-[#070a12]/80 border border-rose-500/25 px-2.5 py-1.5">
                   <strong className="text-rose-200">
-                    {en ? 'Price drop risk (main risk):' : 'Курсовой риск (главный):'}
+                    {en ? 'Coin price drop (main risk):' : 'Падение курса (главное):'}
                   </strong>{' '}
                   {en
-                    ? 'Staking pays in coin, not USD. If a meme coin drops -30%, you hold more coins but still lose money in USD (tracked in "Price PnL").'
-                    : 'Монета не застрахована от падения в $. Если курс упадёт на -30%, монет станет больше, но в долларах будет минус (строка «От курса»).'}
+                    ? 'You earn coins, not USD. If the coin drops -30%, you still lose money in dollars.'
+                    : 'Проценты идут в монете, не в $. Если курс упал на -30%, в долларах всё равно будет минус.'}
                 </div>
                 <div className="rounded-lg bg-[#070a12]/80 border border-sky-500/25 px-2.5 py-1.5 text-sky-100/95">
                   <strong className="text-sky-200">
-                    {en ? 'Unbonding wait (1h / 3h):' : 'Риск разморозки (1ч / 3ч):'}
+                    {en ? 'Withdraw wait (1h / 3h):' : 'Ожидание вывода (1ч / 3ч):'}
                   </strong>{' '}
                   {en
-                    ? 'After a 24h / 72h lock ends, unbonding freezes yield at 0% while the market keeps moving — you cannot sell without penalty until the timer hits zero.'
-                    : 'После конца лока 24ч / 72ч при выходе включается ожидание 1ч / 3ч: проценты = 0%, а курс продолжает двигаться — на дампе не выйдешь без штрафа.'}
+                    ? 'After 24h/72h ends, coins take 1h/3h to unlock at 0% interest while price still moves.'
+                    : 'После 24ч/72ч монеты выводятся 1ч/3ч: проценты не капают, а курс продолжает меняться.'}
                 </div>
                 <div className="rounded-lg bg-[#070a12]/80 border border-amber-500/25 px-2.5 py-1.5 text-amber-100/95">
                   <strong className="text-amber-200">
-                    {en ? 'Early exit penalty & buffer cap:' : 'Штрафы и пауза буфера:'}
+                    {en ? 'Early exit fee:' : 'Штраф за спешку:'}
                   </strong>{' '}
                   {en
-                    ? 'Leaving early costs 2% (24h) or 4% (72h) of principal and burns unclaimed yield if still locked. Forgetting past 24h/36h pauses accrual.'
-                    : 'Досрочный/мгновенный выход сжигает 2% (24ч) или 4% (72ч) от тела вклада (из лока теряются и незабранные %). Сверх буфера 24ч/36ч ничего не капает.'}
+                    ? 'Instant exit takes 2% (24h) or 4% (72h) of your deposit, plus unclaimed interest if still locked.'
+                    : 'Забрать срочный вклад сразу стоит 2% (24ч) или 4% (72ч). Если срок не вышел — сгорят и незабранные %.'}
                 </div>
                 <div className="rounded-lg bg-[#070a12]/80 border border-slate-700/80 px-2.5 py-1.5 text-slate-200">
                   <strong className="text-white">
-                    {en ? 'Compound rate refresh & cap:' : 'Пересчёт ставки и лимит:'}
+                    {en ? 'Rate refresh:' : 'Смена ставки:'}
                   </strong>{' '}
                   {en
-                    ? 'Compounding refreshes your rate to the current 6h pool (it can drop if a hot pool cooled off) and pauses if total staked hits your housing cap.'
-                    : 'При реинвесте ставка обновляется под текущий 6ч-пул (если горячий пул остыл — % снизится). При достижении лимита жилья реинвест блокируется.'}
+                    ? 'Adding rewards to stake updates your rate to the current 6h pool (it can go up or down).'
+                    : 'Кнопка «Добавить» обновляет ставку под текущую — если пул остыл, процент станет ниже.'}
                 </div>
               </div>
             )}
@@ -303,7 +294,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
                 {isGrid ? <ShieldCheck className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
               </span>
               <span className="font-bold text-white flex-1">
-                {en ? '3. Terminology & Glossary' : '3. Словарь терминов'}
+                {en ? '3. Plain terms' : '3. Простыми словами'}
               </span>
             </div>
             <div className="divide-y divide-slate-800/75">
@@ -327,7 +318,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
             }}
             className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/70 text-xs font-extrabold text-white transition active:scale-[0.99]"
           >
-            {en ? 'Got it, back to tab' : 'Понятно, вернуться'}
+            {en ? 'Got it' : 'Понятно'}
           </button>
         </div>
       </SwipeSheet>

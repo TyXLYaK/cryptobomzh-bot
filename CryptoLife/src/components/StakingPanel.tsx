@@ -73,7 +73,7 @@ interface StakingPanelProps {
   onGoToExchange?: () => void;
 }
 
-export const StakingPanel: React.FC<StakingPanelProps> = ({
+const StakingPanelInner: React.FC<StakingPanelProps> = ({
   state,
   coins,
   playSfx,
@@ -96,12 +96,14 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const positions = Array.isArray(state.stakingPositions) ? state.stakingPositions : [];
+  const hasActivePositions = positions.length > 0;
+  useEffect(() => {
+    const intervalMs = hasActivePositions ? 1000 : 15_000;
+    const id = window.setInterval(() => setNowMs(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [hasActivePositions]);
+
   const history = Array.isArray(state.stakingHistory) ? state.stakingHistory : [];
   const maxSlots = getStakingMaxSlots(state.housingId);
   const maxTotalUsd = getStakingMaxTotalUsd(state.housingId);
@@ -135,8 +137,11 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
     };
   }, [positions, coinMap, nowMs]);
 
+  const poolEpochIdx = Math.floor(nowMs / STAKING_LIMITS.poolEpochMs);
+
   // Sort selectable coins: held coins first, then hot pools, then alphabetical
   const sortedCoins = useMemo(() => {
+    const epochSampleMs = poolEpochIdx * STAKING_LIMITS.poolEpochMs;
     return [...coins].sort((a, b) => {
       const aUsd = Number(state.holdings[a.id] || 0) * a.price;
       const bUsd = Number(state.holdings[b.id] || 0) * b.price;
@@ -144,19 +149,20 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
       const bHas = bUsd >= STAKING_LIMITS.minStakeUsd ? 1 : 0;
       if (aHas !== bHas) return bHas - aHas;
       if (aHas && bHas) return bUsd - aUsd;
-      const aPool = getPoolDynamicDeltaPct(a.id, nowMs).deltaPct;
-      const bPool = getPoolDynamicDeltaPct(b.id, nowMs).deltaPct;
+      const aPool = getPoolDynamicDeltaPct(a.id, epochSampleMs).deltaPct;
+      const bPool = getPoolDynamicDeltaPct(b.id, epochSampleMs).deltaPct;
       return bPool - aPool;
     });
-  }, [coins, state.holdings, nowMs]);
+  }, [coins, state.holdings, poolEpochIdx]);
 
   const hotPools = useMemo(() => {
+    const epochSampleMs = poolEpochIdx * STAKING_LIMITS.poolEpochMs;
     return coins
-      .map((c) => ({ coin: c, pool: getPoolDynamicDeltaPct(c.id, nowMs) }))
+      .map((c) => ({ coin: c, pool: getPoolDynamicDeltaPct(c.id, epochSampleMs) }))
       .filter((x) => x.pool.isHot)
       .sort((a, b) => b.pool.deltaPct - a.pool.deltaPct)
       .slice(0, 4);
-  }, [coins, nowMs]);
+  }, [coins, poolEpochIdx]);
 
   const selectedCoin = coinMap.get(selectedCoinId) ?? coins[0];
   const heldQty = selectedCoin ? Math.max(0, Number(state.holdings[selectedCoin.id] || 0)) : 0;
@@ -223,18 +229,18 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
   const renderRiskLabel = (tier: 'low' | 'mid' | 'high') => {
     if (tier === 'low') {
       return {
-        text: en ? 'Low swing risk' : 'Низкая волатильность',
+        text: en ? 'Calm coin' : 'Спокойная монета',
         cls: 'text-emerald-300',
       };
     }
     if (tier === 'high') {
       return {
-        text: en ? 'High swing risk' : 'Высокий риск просадки',
+        text: en ? 'Big price swings' : 'Сильные скачки',
         cls: 'text-rose-300',
       };
     }
     return {
-      text: en ? 'Medium swing risk' : 'Средний риск',
+      text: en ? 'Normal swings' : 'Средние скачки',
       cls: 'text-amber-300',
     };
   };
@@ -285,8 +291,8 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
                 <span className={`font-mono-num text-xs ${acc.isUnbonding ? 'text-sky-300' : 'text-emerald-300'}`}>
                   {acc.isUnbonding
                     ? en
-                      ? '0% · Unbonding'
-                      : '0% · Разморозка'
+                      ? '0% · Withdrawing'
+                      : '0% · Вывод'
                     : `${aprPctToDailyPct(pos.aprPct)}%/${en ? 'day' : 'день'}`}
                 </span>
               </div>
@@ -344,16 +350,16 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
           <div className="text-[11px] text-slate-400 leading-snug">
             {acc.isUnbondingReady
               ? en
-                ? 'Unbonding finished — withdraw your coins with 0% penalty.'
-                : 'Разморозка завершена — можно забрать монеты без штрафа.'
+                ? 'Ready — take your coins back with 0% fee.'
+                : 'Готово — забирай монеты без штрафа.'
               : en
-                ? 'No yield accrues during unbonding, but the coin price still moves.'
-                : 'Во время разморозки проценты не капают, но курс монеты продолжает двигаться.'}
+                ? 'Waiting to unlock: 0% interest, coin price still moves.'
+                : 'Идёт вывод: проценты не капают, но курс меняется.'}
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono-num tabular-nums text-slate-400">
             <span>
-              {en ? 'Rate:' : 'Темп:'}{' '}
+              {en ? 'Earns:' : 'Капает:'}{' '}
               <strong className="text-emerald-300">
                 +{formatYieldCoinQty(acc.estDailyQty / 24, pos.coinId)} {coin?.name ?? pos.coinId}/{en ? 'h' : 'ч'}
               </strong>{' '}
@@ -381,19 +387,19 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
             >
               {acc.isUnbondingReady
                 ? en
-                  ? 'Unbonding complete · 100%'
-                  : 'Разморозка готова · 100%'
+                  ? 'Ready to claim · 100%'
+                  : 'Готово к выводу · 100%'
                 : acc.isUnbonding
                   ? en
-                    ? `Unbonding · ${acc.fillPct}%`
-                    : `Разморозка · ${acc.fillPct}%`
+                    ? `Withdrawing · ${acc.fillPct}%`
+                    : `Вывод · ${acc.fillPct}%`
                   : acc.isCapReached
                     ? en
-                      ? 'Buffer full — claim to resume'
-                      : 'Буфер заполнен — забери или реинвест'
+                      ? 'Full — claim to keep earning'
+                      : 'Копилка полна — забери %'
                     : en
-                      ? `Yield buffer · ${acc.fillPct}%`
-                      : `Буфер начислений · ${acc.fillPct}%`}
+                      ? `Reward cap · ${acc.fillPct}%`
+                      : `Копилка · ${acc.fillPct}%`}
             </span>
             {acc.isUnbonding ? (
               <span className="text-slate-300 font-bold">
@@ -434,11 +440,11 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
               <span>
                 {acc.isUnbonding
                   ? en
-                    ? `Instant exit skips the remaining ${formatStakingDuration(acc.unbondingRemainingMs, en)} wait for a ${Math.round(term.earlyPenaltyRate * 100)}% fee (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`
-                    : `Мгновенный вывод пропустит ожидание (${formatStakingDuration(acc.unbondingRemainingMs, en)}), но спишет штраф ${Math.round(term.earlyPenaltyRate * 100)}% (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`
+                    ? `Skip the ${formatStakingDuration(acc.unbondingRemainingMs, en)} wait for a ${Math.round(term.earlyPenaltyRate * 100)}% fee (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`
+                    : `Вывести сразу без ожидания (${formatStakingDuration(acc.unbondingRemainingMs, en)}) — штраф ${Math.round(term.earlyPenaltyRate * 100)}% (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`
                   : en
-                    ? `Early unstake burns unclaimed yield (${formatUsd(acc.accruedUsd)}) and takes a ${Math.round(term.earlyPenaltyRate * 100)}% fee (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`
-                    : `Досрочный выход сожжёт накопленные проценты (${formatUsd(acc.accruedUsd)}) и спишет штраф ${Math.round(term.earlyPenaltyRate * 100)}% (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`}
+                    ? `Early exit burns unclaimed interest (${formatUsd(acc.accruedUsd)}) and takes a ${Math.round(term.earlyPenaltyRate * 100)}% fee (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`
+                    : `Досрочный вывод сожжёт незабранные проценты (${formatUsd(acc.accruedUsd)}) и спишет ${Math.round(term.earlyPenaltyRate * 100)}% (-${formatCoinQty(acc.earlyPenaltyQty, pos.coinId)} ${coin?.name ?? pos.coinId}).`}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -512,7 +518,7 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
               className="min-h-[42px] px-2 rounded-xl bg-sky-500/18 hover:bg-sky-500/28 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40 transition active:scale-95"
             >
               <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-              <span>{en ? 'Compound' : 'Реинвест'}</span>
+              <span>{en ? 'Add +' : 'Добавить'}</span>
             </button>
             <button
               type="button"
@@ -541,10 +547,10 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
               <span>
                 {!acc.isLocked && term.unbondingMs > 0
                   ? en
-                    ? `Unbond ${term.unbondingHours}h`
-                    : `Размор. ${term.unbondingHours}ч`
+                    ? `Wait ${term.unbondingHours}h`
+                    : `Вывод ${term.unbondingHours}ч`
                   : en
-                    ? 'Unstake'
+                    ? 'Withdraw'
                     : 'Вывести'}
               </span>
             </button>
@@ -553,8 +559,8 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
         {!isConfirmingEarly && !acc.isUnbonding && compoundCapBlocked && canClaim && (
           <div className="text-[11px] text-amber-300/90 leading-snug">
             {en
-              ? `Housing cap ($${maxTotalUsd.toLocaleString('en-US')}) reached — compound paused. Claim rewards or upgrade housing.`
-              : `Лимит жилья ($${maxTotalUsd.toLocaleString('en-US')}) заполнен — реинвест на паузе. Забери награду или улучши жильё.`}
+              ? `Housing cap ($${maxTotalUsd.toLocaleString('en-US')}) full — claim rewards or upgrade housing.`
+              : `Лимит жилья ($${maxTotalUsd.toLocaleString('en-US')}) заполнен — забери проценты или улучши жильё.`}
           </div>
         )}
         {!isConfirmingEarly && showCompoundRateShift && (
@@ -564,8 +570,8 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
             }`}
           >
             {en
-              ? `Compound refreshes rate to current pool: ${currentDailyPct}% → ${refreshedCompoundRate}%/day.`
-              : `Реинвест обновит ставку под текущий пул: ${currentDailyPct}% → ${refreshedCompoundRate}%/день.`}
+              ? `Adding to stake updates rate: ${currentDailyPct}% → ${refreshedCompoundRate}%/day.`
+              : `«Добавить» обновит ставку: ${currentDailyPct}% → ${refreshedCompoundRate}%/день.`}
           </div>
         )}
       </div>
@@ -670,10 +676,10 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
               <span className="text-[10px] text-slate-400 whitespace-nowrap">
                 {term.unbondingHours > 0
                   ? en
-                    ? `${term.unbondingHours}h unbond · -${Math.round(term.earlyPenaltyRate * 100)}%`
-                    : `анбонд ${term.unbondingHours}ч · -${Math.round(term.earlyPenaltyRate * 100)}%`
+                    ? `wait ${term.unbondingHours}h · -${Math.round(term.earlyPenaltyRate * 100)}%`
+                    : `вывод ${term.unbondingHours}ч · -${Math.round(term.earlyPenaltyRate * 100)}%`
                   : en
-                    ? 'instant exit'
+                    ? 'withdraw anytime'
                     : 'вывод сразу'}
               </span>
             </button>
@@ -775,7 +781,7 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
         <div className="pt-1.5 border-t border-slate-800/75 space-y-1 text-[11px]">
           <div className="flex items-center justify-between gap-2 font-mono-num tabular-nums">
             <span className="text-slate-400">
-              {en ? `Yield cap (${selectedTerm.harvestCapHours}h)` : `Лимит буфера (${selectedTerm.harvestCapHours}ч)`}
+              {en ? `Max before pause (${selectedTerm.harvestCapHours}h)` : `Копится до паузы (${selectedTerm.harvestCapHours}ч)`}
             </span>
             <span className="text-slate-200 font-semibold">
               ≈{formatYieldUsd(estCapUsd)} ({formatYieldCoinQty(estDailyQty * (selectedTerm.harvestCapHours / 24), selectedCoin.id)} {selectedCoin.name})
@@ -830,8 +836,8 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
         <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
         <span>
           {en
-            ? `At spot ${formatUsdUnit(selectedCoin.price)} (price moves). Yield accrues in coin; fixed pools unbond in 1h/3h.`
-            : `По курсу ${formatUsdUnit(selectedCoin.price)} (курс меняется). Доход в монете; разморозка срочных — 1ч/3ч.`}
+            ? `Interest pays in ${selectedCoin.name} (price still moves). 24h/72h locks take 1h/3h to withdraw.`
+            : `Проценты капают в ${selectedCoin.name} (курс меняется). Вклады 24ч/72ч выводятся 1ч/3ч.`}
         </span>
       </p>
     </div>
@@ -910,7 +916,7 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
               </div>
             </div>
             <div className="px-1 min-w-0">
-              <div className="text-[10px] text-slate-400">{en ? 'Price PnL' : 'От курса'}</div>
+              <div className="text-[10px] text-slate-400">{en ? 'Price +/-' : 'От цены'}</div>
               <div
                 className={`text-sm font-extrabold mt-0.5 truncate ${
                   summary.totalPricePnlUsd > 0
@@ -940,7 +946,7 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
             <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-slate-400">
               <Clock className="w-3 h-3 shrink-0" />
               <span>
-                {en ? 'Rates refresh:' : 'Смена пулов:'} {formatStakingDuration(epochSecLeft * 1000, en)}
+                {en ? 'New rates:' : 'Новые ставки:'} {formatStakingDuration(epochSecLeft * 1000, en)}
               </span>
             </span>
           </div>
@@ -1029,24 +1035,24 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
                 const isPenalty = item.kind === 'early_unstake';
                 const labelRu =
                   item.kind === 'claim'
-                    ? 'Сбор'
+                    ? 'Сбор %'
                     : item.kind === 'compound'
-                      ? 'Реинвест'
+                      ? 'Добавлено в вклад'
                       : item.kind === 'unbond_start'
-                        ? 'Начата разморозка'
+                        ? 'Начат вывод'
                         : item.kind === 'early_unstake'
-                          ? 'Досрочный вывод'
+                          ? 'Срочный вывод'
                           : 'Вывод';
                 const labelEn =
                   item.kind === 'claim'
                     ? 'Claim'
                     : item.kind === 'compound'
-                      ? 'Compound'
+                      ? 'Added to stake'
                       : item.kind === 'unbond_start'
-                        ? 'Unbonding started'
+                        ? 'Withdraw started'
                         : item.kind === 'early_unstake'
-                          ? 'Early exit'
-                          : 'Unstake';
+                          ? 'Instant exit'
+                          : 'Withdraw';
                 return (
                   <div
                     key={item.id}
@@ -1093,3 +1099,43 @@ export const StakingPanel: React.FC<StakingPanelProps> = ({
     </div>
   );
 };
+
+export const StakingPanel = React.memo(StakingPanelInner, (prev, next) => {
+  if (
+    prev.onOpenStake !== next.onOpenStake ||
+    prev.onClaimReward !== next.onClaimReward ||
+    prev.onCompound !== next.onCompound ||
+    prev.onUnstake !== next.onUnstake ||
+    prev.onGoToExchange !== next.onGoToExchange ||
+    prev.playSfx !== next.playSfx
+  ) {
+    return false;
+  }
+  const ps = prev.state;
+  const ns = next.state;
+  if (
+    ps.lang !== ns.lang ||
+    ps.housingId !== ns.housingId ||
+    ps.focus !== ns.focus ||
+    ps.stakingStreak !== ns.stakingStreak ||
+    ps.stakingPositions !== ns.stakingPositions ||
+    ps.stakingHistory !== ns.stakingHistory ||
+    ps.holdings !== ns.holdings ||
+    ps.clanUpgrades !== ns.clanUpgrades ||
+    ps.syndicateId !== ns.syndicateId ||
+    ps.customSyndicate !== ns.customSyndicate ||
+    ps.stress !== ns.stress ||
+    ps.day !== ns.day ||
+    getActionFocusCost(ps, STAKING_LIMITS.openFocusCost) !== getActionFocusCost(ns, STAKING_LIMITS.openFocusCost)
+  ) {
+    return false;
+  }
+  if (prev.coins === next.coins) return true;
+  if (prev.coins.length !== next.coins.length) return false;
+  for (let i = 0; i < prev.coins.length; i += 1) {
+    if (prev.coins[i].id !== next.coins[i].id || prev.coins[i].price !== next.coins[i].price) {
+      return false;
+    }
+  }
+  return true;
+});

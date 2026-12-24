@@ -160,6 +160,10 @@ const readAllServerSources = () =>
   readCombinedFiles([
     './index.ts',
     './extraRoutes.ts',
+    './routes/fcmNotificationRoutes.ts',
+    './routes/shareAndReferralRoutes.ts',
+    './routes/transferRoutes.ts',
+    './routes/authOAuthRoutes.ts',
     './raceRoutes.ts',
     './routes/shared.ts',
     './routes/p2pRoutes.ts',
@@ -178,7 +182,15 @@ const readAllServerSources = () =>
   ]);
 
 const readAllExtraSources = () =>
-  readCombinedFiles(['./extraRoutes.ts', './routes/p2pRoutes.ts', './routes/billingRoutes.ts']);
+  readCombinedFiles([
+    './extraRoutes.ts',
+    './routes/fcmNotificationRoutes.ts',
+    './routes/shareAndReferralRoutes.ts',
+    './routes/transferRoutes.ts',
+    './routes/authOAuthRoutes.ts',
+    './routes/p2pRoutes.ts',
+    './routes/billingRoutes.ts',
+  ]);
 
 const readAllMarketSources = () =>
   readCombinedFiles([
@@ -249,6 +261,9 @@ const readAllAppSources = () =>
     '../src/components/AppGateScreens.tsx',
     '../src/components/AppFeedbackOverlays.tsx',
     '../src/utils/tourHelpers.ts',
+    '../src/hooks/useAppCommandDispatch.ts',
+    '../src/hooks/usePriceAlerts.ts',
+    '../src/hooks/useTourAndUnlockFlow.ts',
     '../src/hooks/useServerAuthRouting.ts',
     '../src/hooks/useBillingActions.ts',
     '../src/hooks/useGameActionHandlers.ts',
@@ -1137,7 +1152,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   test('Online presence heartbeat, 120s window, and Referral/Chat online status stay synchronized across Server and Client', async () => {
     const [serverSrc, extraSrc, apiSrc, socialSyncSrc, refPanelSrc] = await Promise.all([
       readAllServerSources(),
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readAllExtraSources(),
       readAllApiSources(),
       readAllSocialSyncSources(),
       readFile(new URL('../src/components/ReferralPanel.tsx', import.meta.url), 'utf8'),
@@ -1350,7 +1365,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/NextStepCard.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/index.css', import.meta.url), 'utf8'),
+      readCombinedFiles(['../src/index.css', '../src/styles/base.css']),
     ]);
 
     // 1. Mobile scroll-compact HUD
@@ -1427,7 +1442,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(marketSrc.includes('inspectNormX')).toBe(true);
     expect(marketSrc.includes('getNewsAnalysisCost')).toBe(true);
     expect(marketSrc.includes('ВХОД')).toBe(true);
-    expect(marketSrc.includes('Волна китов: что происходит и как понимать')).toBe(true);
+    expect(marketSrc.includes('5. Волна китов')).toBe(true);
     expect(marketSrc.includes('2м | 6с/св')).toBe(true);
     expect(gameDataSrc.includes("'market:whales'")).toBe(true);
     expect(tourOverlaySrc.includes('onOpenTourHub')).toBe(true);
@@ -1488,7 +1503,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('../public/privacy.html', import.meta.url), 'utf8'),
       readFile(new URL('../public/delete-account.html', import.meta.url), 'utf8'),
       readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readAllExtraSources(),
       readAllApiSources(),
       readFile(new URL('../src/utils/moderation.ts', import.meta.url), 'utf8'),
       readAllGameDataSources(),
@@ -1838,7 +1853,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     ] = await Promise.all([
       readFile(serverTransferMigrationUrl, 'utf8'),
       readFile(new URL('./db.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readAllExtraSources(),
       readFile(new URL('./rateLimit.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/utils/api/authApi.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),

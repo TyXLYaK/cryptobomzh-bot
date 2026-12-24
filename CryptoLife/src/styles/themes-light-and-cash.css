@@ -1,0 +1,569 @@
+/* ============================================================
+   FREE BASE 2: Daylight Pro (Soft Matte Paper-Mist — Zero Glare!)
+   ============================================================ */
+html[data-ui-theme='theme_graphite'] {
+  color-scheme: light;
+  --ui-canvas: #dce2eb;
+  --ui-canvas-image: radial-gradient(ellipse 80% 38% at 50% -14%, rgba(5, 150, 105, 0.08), transparent 60%);
+  --ui-surface: #eff2f6;
+  --ui-surface-glass: rgba(239, 242, 246, 0.96);
+  --ui-surface-elevated: #e5eaf1;
+  --ui-surface-deep: #d3dae4;
+  --ui-surface-deep-soft: rgba(211, 218, 228, 0.92);
+  --ui-control: #cbd3df;
+  --ui-control-soft: rgba(203, 211, 223, 0.8);
+  --ui-control-hover: #bcc6d4;
+  --ui-control-active: #acb8c9;
+  --ui-border: rgba(30, 41, 59, 0.16);
+  --ui-border-90: rgba(30, 41, 59, 0.14);
+  --ui-border-80: rgba(30, 41, 59, 0.12);
+  --ui-border-70: rgba(30, 41, 59, 0.1);
+  --ui-border-strong: rgba(30, 41, 59, 0.26);
+  --ui-border-strong-90: rgba(30, 41, 59, 0.22);
+  --ui-border-strong-80: rgba(30, 41, 59, 0.18);
+  --ui-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 14px -8px rgba(15, 23, 42, 0.1);
+  --ui-scroll-thumb: rgba(71, 85, 105, 0.36);
+  --ui-ink: #172030;
+  --ui-ink-muted: #526075;
+  --ui-accent: #047857;
+  --ui-accent-soft: rgba(5, 150, 105, 0.13);
+  --ui-accent-border: rgba(5, 150, 105, 0.4);
+  --ui-seg-active-bg: linear-gradient(180deg, #f5f7fa, #e3e8f0);
+  --ui-seg-active-border: rgba(2, 132, 199, 0.5);
+  --ui-seg-active-ink: #0f172a;
+  --ui-header-bg: rgba(232, 237, 244, 0.96);
+  --ui-header-border: rgba(30, 41, 59, 0.13);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(5, 150, 105, 0.52), rgba(2, 132, 199, 0.35), transparent);
+  --ui-header-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.12);
+  --ui-nav-bg: rgba(232, 237, 244, 0.97);
+  --ui-nav-shadow: 0 -4px 16px -6px rgba(15, 23, 42, 0.12);
+  --ui-chart-grid: rgba(30, 41, 59, 0.09);
+  --ui-chart-up: #047857;
+  --ui-chart-down: #be123c;
+  --ui-chart-up-soft: rgba(4, 120, 87, 0.16);
+  --ui-chart-down-soft: rgba(190, 18, 60, 0.14);
+  --ui-chart-ema: rgba(180, 83, 9, 0.9);
+  --ui-chart-label: rgba(30, 41, 59, 0.78);
+  --ui-chart-label-muted: rgba(71, 85, 105, 0.68);
+  --ui-chart-cur-line: rgba(71, 85, 105, 0.42);
+  --ui-chart-crosshair: rgba(2, 132, 199, 0.72);
+  --ui-chart-accent: #0369a1;
+  --ui-chart-tooltip-bg: rgba(239, 242, 246, 0.97);
+  --ui-chart-tooltip-fg: #172030;
+  --ui-chart-tooltip-sub: #475569;
+  --ui-chart-badge-stroke: #eff2f6;
+  --ui-chart-area-zero: rgba(239, 242, 246, 0);
+}
+
+/* Light-mode inputs & placeholders */
+html[data-ui-theme='theme_graphite'] :is(input, textarea, select) {
+  color: #0f172a;
+}
+html[data-ui-theme='theme_graphite'] :is(.placeholder\:text-slate-500, .placeholder\:text-slate-600)::placeholder {
+  color: #64748b;
+}
+
+/* Light-mode frosted HeaderBar scrim & soft pastel gradient banners */
+html[data-ui-theme='theme_graphite'] [class*="from-[#070910]/95"] {
+  --tw-gradient-from: rgba(255, 255, 255, 0.94);
+}
+html[data-ui-theme='theme_graphite'] [class*="via-[#070910]/82"] {
+  --tw-gradient-via: rgba(248, 250, 252, 0.84);
+}
+html[data-ui-theme='theme_graphite'] [class*="to-[#070910]/55"] {
+  --tw-gradient-to: rgba(241, 245, 249, 0.62);
+}
+html[data-ui-theme='theme_graphite'] [class*="from-emerald-950"] {
+  --tw-gradient-from: rgba(16, 185, 129, 0.14);
+}
+html[data-ui-theme='theme_graphite'] [class*="to-teal-950"] {
+  --tw-gradient-to: rgba(20, 184, 166, 0.12);
+}
+html[data-ui-theme='theme_graphite'] :is([class*="from-amber-950"], [class*="to-amber-950"], [class*="via-amber-950"], [class*="to-yellow-950"]) {
+  --tw-gradient-from: rgba(245, 158, 11, 0.14);
+  --tw-gradient-via: rgba(245, 158, 11, 0.08);
+  --tw-gradient-to: rgba(245, 158, 11, 0.1);
+}
+html[data-ui-theme='theme_graphite'] :is([class*="from-rose-950"], [class*="to-orange-950"]) {
+  --tw-gradient-from: rgba(244, 63, 94, 0.14);
+  --tw-gradient-to: rgba(249, 115, 22, 0.1);
+}
+html[data-ui-theme='theme_graphite'] :is([class*="from-sky-950"], [class*="from-cyan-950"], [class*="via-sky-950"], [class*="to-sky-950"], [class*="to-blue-950"]) {
+  --tw-gradient-from: rgba(14, 165, 233, 0.14);
+  --tw-gradient-via: rgba(14, 165, 233, 0.08);
+  --tw-gradient-to: rgba(14, 165, 233, 0.1);
+}
+html[data-ui-theme='theme_graphite'] :is([class*="from-fuchsia-950"], [class*="from-indigo-950"], [class*="via-indigo-950"], [class*="via-purple-900"], [class*="to-purple-950"], [class*="to-indigo-950"]) {
+  --tw-gradient-from: rgba(139, 92, 246, 0.14);
+  --tw-gradient-via: rgba(139, 92, 246, 0.08);
+  --tw-gradient-to: rgba(99, 102, 241, 0.1);
+}
+/* Dark alert/toast solid tints -> soft matte pastel alerts (zero white glare) */
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-950\/95, .bg-emerald-950\/90, .bg-emerald-950\/60, .bg-emerald-950\/40) {
+  background-color: #dfefe8;
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-amber-950\/95, .bg-amber-950\/90, .bg-amber-950\/40, .bg-amber-950\/30) {
+  background-color: #f3ebd7;
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-rose-950\/95, .bg-rose-950\/90, .bg-rose-950\/40),
+html[data-ui-theme='theme_graphite'] .disabled\:bg-rose-950\/40:disabled {
+  background-color: #f3e0e3;
+}
+html[data-ui-theme='theme_graphite'] .disabled\:bg-rose-950\/40:disabled {
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.35);
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-sky-950\/95, .bg-sky-950\/90, .bg-sky-950\/40) {
+  background-color: #ddeaf5;
+}
+
+/* Season Pass light-mode lane cells (matte tinted, zero blinding white) */
+html[data-ui-theme='theme_graphite'] .bg-\[\#0c261f\] {
+  background-color: #c5e6d8;
+}
+html[data-ui-theme='theme_graphite'] .bg-\[\#091213\] {
+  background-color: #dfefe8;
+}
+html[data-ui-theme='theme_graphite'] .bg-\[\#291d07\] {
+  background-color: #f0dfb5;
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-\[\#141008\], .bg-\[\#120e07\], .bg-\[\#090807\]) {
+  background-color: #f3ebd7;
+}
+
+/* Light-mode translucent washes & hover washes */
+html[data-ui-theme='theme_graphite'] :is(.bg-white\/\[0\.055\], .bg-white\/5, .bg-white\/10),
+html[data-ui-theme='theme_graphite'] :is(.hover\:bg-white\/10, .hover\:bg-white\/\[0\.055\]):hover {
+  background-color: rgba(15, 23, 42, 0.075);
+}
+html[data-ui-theme='theme_graphite'] .hover\:bg-white\/25:hover {
+  background-color: rgba(15, 23, 42, 0.14);
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-black\/35, .bg-black\/40, .bg-black\/50):not(.fixed) {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+html[data-ui-theme='theme_graphite'] .hover\:bg-black\/55:not(.fixed):hover {
+  background-color: rgba(15, 23, 42, 0.14);
+}
+html[data-ui-theme='theme_graphite'] .bg-black\/80 {
+  background-color: rgba(15, 23, 42, 0.45);
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-black\/75, .bg-black\/65) {
+  background-color: rgba(15, 23, 42, 0.4);
+}
+
+/* Complete Light-mode typography & semantic ink scale (-50 through -400) */
+html[data-ui-theme='theme_graphite'] :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
+html[data-ui-theme='theme_graphite'] :is(.hover\:text-white, .hover\:text-slate-100, .hover\:text-slate-200):hover,
+html[data-ui-theme='theme_graphite'] :is(.active\:text-white, .active\:text-slate-200):active,
+html[data-ui-theme='theme_graphite'] .group:hover .group-hover\:text-white,
+html[data-ui-theme='theme_graphite'] .group:hover .group-hover\:text-slate-100 {
+  color: #0f172a;
+}
+html[data-ui-theme='theme_graphite'] .text-slate-300,
+html[data-ui-theme='theme_graphite'] .hover\:text-slate-300:hover {
+  color: #334155;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-slate-400, .text-slate-400\/90),
+html[data-ui-theme='theme_graphite'] .active\:text-slate-400:active {
+  color: #475569;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-slate-500, .text-slate-600) {
+  color: #64748b;
+}
+
+html[data-ui-theme='theme_graphite'] :is(.text-emerald-50, .text-emerald-50\/95, .text-emerald-100, .text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-50, .text-green-100, .text-green-200, .text-green-300, .text-green-400),
+html[data-ui-theme='theme_graphite'] :is(.hover\:text-emerald-200, .hover\:text-emerald-300):hover,
+html[data-ui-theme='theme_graphite'] .active\:text-emerald-300:active {
+  color: #047857;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-teal-50, .text-teal-100, .text-teal-200, .text-teal-300, .text-teal-400) {
+  color: #0f766e;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-amber-50, .text-amber-50\/95, .text-amber-100, .text-amber-200, .text-amber-300, .text-amber-300\/90, .text-amber-400, .text-yellow-50, .text-yellow-100, .text-yellow-200, .text-yellow-300, .text-yellow-400),
+html[data-ui-theme='theme_graphite'] :is(.hover\:text-amber-200, .hover\:text-amber-300):hover {
+  color: #b45309;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-orange-50, .text-orange-100, .text-orange-200, .text-orange-300, .text-orange-400) {
+  color: #c2410c;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-rose-50, .text-rose-100, .text-rose-200, .text-rose-300, .text-rose-400, .text-red-50, .text-red-100, .text-red-200, .text-red-300, .text-red-400),
+html[data-ui-theme='theme_graphite'] :is(.hover\:text-rose-200, .hover\:text-rose-300):hover {
+  color: #be123c;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-pink-50, .text-pink-100, .text-pink-200, .text-pink-300, .text-pink-400) {
+  color: #be185d;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-sky-50, .text-sky-100, .text-sky-200, .text-sky-300, .text-sky-400, .text-blue-50, .text-blue-100, .text-blue-200, .text-blue-300, .text-blue-400),
+html[data-ui-theme='theme_graphite'] :is(.hover\:text-sky-200, .hover\:text-sky-300):hover {
+  color: #0369a1;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-cyan-50, .text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400) {
+  color: #0e7490;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-indigo-50, .text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400) {
+  color: #4338ca;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-violet-50, .text-violet-100, .text-violet-200, .text-violet-300, .text-violet-400, .text-purple-50, .text-purple-100, .text-purple-200, .text-purple-300, .text-purple-400) {
+  color: #6d28d9;
+}
+html[data-ui-theme='theme_graphite'] :is(.text-fuchsia-50, .text-fuchsia-100, .text-fuchsia-200, .text-fuchsia-300, .text-fuchsia-400) {
+  color: #a21caf;
+}
+
+/* Light-mode selected/active tab text over bright accent pills stays sharp dark or crisp semantic */
+html[data-ui-theme='theme_graphite'] .theme-nav-active,
+html[data-ui-theme='theme_graphite'] .theme-nav-active * {
+  color: #047857;
+}
+
+/* Keep crisp white text inside ALL solid saturated buttons (normal, hover, active) — NEVER touch .bg-black/* modal backdrops */
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-600, .bg-green-600, .bg-teal-600, .bg-cyan-600, .bg-amber-600, .bg-rose-500, .bg-rose-600, .bg-red-500, .bg-red-600, .bg-pink-500, .bg-pink-600, .bg-orange-600, .bg-indigo-500, .bg-indigo-600, .bg-violet-500, .bg-violet-600, .bg-purple-500, .bg-purple-600, .bg-fuchsia-600, .bg-sky-600, .bg-blue-600),
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-600, .bg-green-600, .bg-teal-600, .bg-cyan-600, .bg-amber-600, .bg-rose-500, .bg-rose-600, .bg-red-500, .bg-red-600, .bg-pink-500, .bg-pink-600, .bg-orange-600, .bg-indigo-500, .bg-indigo-600, .bg-violet-500, .bg-violet-600, .bg-purple-500, .bg-purple-600, .bg-fuchsia-600, .bg-sky-600, .bg-blue-600) *,
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-600, .bg-rose-500, .bg-rose-600, .bg-indigo-500, .bg-indigo-600, .bg-sky-600):hover,
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-600, .bg-rose-500, .bg-rose-600, .bg-indigo-500, .bg-indigo-600, .bg-sky-600):hover *,
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-600, .bg-rose-500, .bg-rose-600, .bg-indigo-500, .bg-indigo-600):active,
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-600, .bg-rose-500, .bg-rose-600, .bg-indigo-500, .bg-indigo-600):active *,
+html[data-ui-theme='theme_graphite'] .bg-gradient-to-r.from-sky-500.to-indigo-600,
+html[data-ui-theme='theme_graphite'] .bg-gradient-to-r.from-sky-500.to-indigo-600 *,
+html[data-ui-theme='theme_graphite'] .bg-gradient-to-r:is(.from-sky-600, .from-emerald-600, .from-teal-600, .from-cyan-600, .from-amber-600, .from-indigo-600, .from-violet-600, .from-purple-600, .from-rose-500, .from-rose-600),
+html[data-ui-theme='theme_graphite'] .bg-gradient-to-r:is(.from-sky-600, .from-emerald-600, .from-teal-600, .from-cyan-600, .from-amber-600, .from-indigo-600, .from-violet-600, .from-purple-600, .from-rose-500, .from-rose-600) * {
+  color: #ffffff;
+}
+html[data-ui-theme='theme_graphite'] .bg-emerald-500.text-white,
+html[data-ui-theme='theme_graphite'] .bg-sky-500.text-white,
+html[data-ui-theme='theme_graphite'] .bg-amber-500.text-white {
+  color: #0f172a;
+}
+html[data-ui-theme='theme_graphite'] :is(.bg-emerald-500, .bg-emerald-600, .bg-rose-600, .bg-indigo-600, .bg-sky-600):disabled {
+  color: #f8fafc;
+}
+html[data-ui-theme='theme_graphite'] .bg-rose-600.disabled\:bg-rose-950\/40:disabled {
+  background-color: #ffe4e6;
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.35);
+}
+/* Protect bright dark-ink buttons (emerald-500/400, amber-400/500, sky-400) */
+html[data-ui-theme='theme_graphite'] .text-slate-950,
+html[data-ui-theme='theme_graphite'] .text-slate-950 * {
+  color: #0f172a;
+}
+/* Keep white text inside HeaderBar's dark stage/scene image cards */
+html[data-ui-theme='theme_graphite'] .custom-scroll::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.22);
+}
+
+/* ============================================================
+   FREE BASE 3: Stealth OLED (Pure Pitch Black + Raised Matte Charcoal)
+   ============================================================ */
+html[data-ui-theme='theme_amoled'] {
+  color-scheme: dark;
+  --ui-canvas: #000000;
+  --ui-canvas-image: none;
+  --ui-canvas-size: auto;
+  --ui-surface: #121215;
+  --ui-surface-glass: rgba(14, 14, 17, 0.96);
+  --ui-surface-elevated: #1b1b20;
+  --ui-surface-deep: #070709;
+  --ui-surface-deep-soft: rgba(7, 7, 9, 0.92);
+  --ui-control: #26262e;
+  --ui-control-soft: rgba(38, 38, 46, 0.86);
+  --ui-control-hover: #353540;
+  --ui-control-active: #434352;
+  --ui-border: rgba(255, 255, 255, 0.14);
+  --ui-border-90: rgba(255, 255, 255, 0.12);
+  --ui-border-80: rgba(255, 255, 255, 0.1);
+  --ui-border-70: rgba(255, 255, 255, 0.08);
+  --ui-border-strong: rgba(255, 255, 255, 0.24);
+  --ui-border-strong-90: rgba(255, 255, 255, 0.2);
+  --ui-border-strong-80: rgba(255, 255, 255, 0.16);
+  --ui-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --ui-scroll-thumb: rgba(161, 161, 170, 0.48);
+  --ui-ink: #f4f4f5;
+  --ui-ink-muted: #9e9eab;
+  --ui-accent: #f4f4f5;
+  --ui-accent-soft: rgba(244, 244, 245, 0.12);
+  --ui-accent-border: rgba(244, 244, 245, 0.45);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.07));
+  --ui-seg-active-border: rgba(244, 244, 245, 0.56);
+  --ui-seg-active-ink: #ffffff;
+  --ui-header-bg: rgba(0, 0, 0, 0.96);
+  --ui-header-border: rgba(255, 255, 255, 0.14);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  --ui-header-shadow: 0 6px 20px rgba(0, 0, 0, 0.92);
+  --ui-nav-bg: rgba(0, 0, 0, 0.98);
+  --ui-nav-shadow: 0 -4px 20px rgba(0, 0, 0, 0.92);
+  --ui-chart-grid: rgba(255, 255, 255, 0.075);
+  --ui-chart-crosshair: rgba(244, 244, 245, 0.68);
+  --ui-chart-accent: #f4f4f5;
+  --ui-chart-tooltip-bg: rgba(14, 14, 17, 0.96);
+  --ui-chart-badge-stroke: #000000;
+  --ui-radius-card: 8px;
+  --ui-radius-panel: 6px;
+}
+
+/* ============================================================
+   CASH 1: Emerald Bull ($350 — Deep Lagoon Teal-Jade, Smooth Modern Fintech)
+   ============================================================ */
+html[data-ui-theme='theme_forest'] {
+  color-scheme: dark;
+  --ui-canvas: #0b2629;
+  --ui-canvas-image:
+    radial-gradient(ellipse 90% 45% at 15% -12%, rgba(45, 212, 191, 0.2), transparent 60%),
+    radial-gradient(ellipse 65% 38% at 88% 108%, rgba(16, 185, 129, 0.12), transparent 62%);
+  --ui-canvas-size: auto, auto;
+  --ui-surface: #11373b;
+  --ui-surface-glass: rgba(17, 55, 59, 0.96);
+  --ui-surface-elevated: #17464b;
+  --ui-surface-deep: #0c2b2e;
+  --ui-surface-deep-soft: rgba(12, 43, 46, 0.9);
+  --ui-control: #1f575d;
+  --ui-control-soft: rgba(31, 87, 93, 0.86);
+  --ui-control-hover: #296b73;
+  --ui-control-active: #327e87;
+  --ui-border: rgba(94, 196, 192, 0.34);
+  --ui-border-90: rgba(94, 196, 192, 0.29);
+  --ui-border-80: rgba(94, 196, 192, 0.24);
+  --ui-border-70: rgba(94, 196, 192, 0.19);
+  --ui-border-strong: rgba(94, 234, 212, 0.5);
+  --ui-border-strong-90: rgba(94, 234, 212, 0.42);
+  --ui-border-strong-80: rgba(94, 234, 212, 0.35);
+  --ui-card-shadow: inset 0 1px 0 rgba(204, 251, 241, 0.08), 0 4px 14px -8px rgba(0, 0, 0, 0.45);
+  --ui-scroll-thumb: rgba(45, 212, 191, 0.5);
+  --ui-ink: #edf7f6;
+  --ui-ink-muted: #98beba;
+  --ui-accent: #2dd4bf;
+  --ui-accent-soft: rgba(45, 212, 191, 0.17);
+  --ui-accent-border: rgba(45, 212, 191, 0.52);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(45, 212, 191, 0.24), rgba(13, 148, 136, 0.12));
+  --ui-seg-active-border: rgba(94, 234, 212, 0.66);
+  --ui-seg-active-ink: #f0fdfa;
+  --ui-header-bg: rgba(12, 40, 43, 0.96);
+  --ui-header-border: rgba(45, 212, 191, 0.3);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(45, 212, 191, 0.78), transparent);
+  --ui-header-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+  --ui-nav-bg: rgba(9, 32, 35, 0.98);
+  --ui-nav-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5);
+  --ui-chart-grid: rgba(140, 206, 202, 0.095);
+  --ui-chart-label: rgba(182, 218, 214, 0.82);
+  --ui-chart-label-muted: rgba(140, 180, 176, 0.64);
+  --ui-chart-crosshair: rgba(45, 212, 191, 0.76);
+  --ui-chart-accent: #2dd4bf;
+  --ui-chart-tooltip-bg: rgba(12, 43, 46, 0.96);
+  --ui-chart-badge-stroke: #0c2b2e;
+  --ui-radius-card: 14px;
+  --ui-radius-panel: 10px;
+}
+
+/* ============================================================
+   CASH 2: Abyss Ocean ($900 — Brighter Steel-Arctic Nord Slate)
+   ============================================================ */
+html[data-ui-theme='theme_ocean'] {
+  color-scheme: dark;
+  --ui-canvas: #1d2f45;
+  --ui-canvas-image:
+    radial-gradient(ellipse 90% 45% at 50% -10%, rgba(125, 211, 252, 0.2), transparent 62%),
+    radial-gradient(ellipse 65% 38% at 100% 100%, rgba(56, 189, 248, 0.1), transparent 60%);
+  --ui-canvas-size: auto, auto;
+  --ui-surface: #273f5c;
+  --ui-surface-glass: rgba(39, 63, 92, 0.96);
+  --ui-surface-elevated: #304c6e;
+  --ui-surface-deep: #1e3148;
+  --ui-surface-deep-soft: rgba(30, 49, 72, 0.9);
+  --ui-control: #3a5b82;
+  --ui-control-soft: rgba(58, 91, 130, 0.86);
+  --ui-control-hover: #476d99;
+  --ui-control-active: #547fb0;
+  --ui-border: rgba(154, 194, 232, 0.36);
+  --ui-border-90: rgba(154, 194, 232, 0.3);
+  --ui-border-80: rgba(154, 194, 232, 0.25);
+  --ui-border-70: rgba(154, 194, 232, 0.2);
+  --ui-border-strong: rgba(186, 230, 253, 0.54);
+  --ui-border-strong-90: rgba(186, 230, 253, 0.45);
+  --ui-border-strong-80: rgba(186, 230, 253, 0.38);
+  --ui-card-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.1), 0 4px 14px -8px rgba(7, 16, 28, 0.48);
+  --ui-scroll-thumb: rgba(125, 211, 252, 0.54);
+  --ui-ink: #f1f7fc;
+  --ui-ink-muted: #b0c7de;
+  --ui-accent: #7dd3fc;
+  --ui-accent-soft: rgba(125, 211, 252, 0.18);
+  --ui-accent-border: rgba(125, 211, 252, 0.56);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(125, 211, 252, 0.26), rgba(56, 189, 248, 0.12));
+  --ui-seg-active-border: rgba(186, 230, 253, 0.72);
+  --ui-seg-active-ink: #f0f9ff;
+  --ui-header-bg: rgba(29, 47, 69, 0.96);
+  --ui-header-border: rgba(125, 211, 252, 0.32);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.85), transparent);
+  --ui-header-shadow: 0 6px 20px rgba(7, 16, 28, 0.44);
+  --ui-nav-bg: rgba(24, 39, 58, 0.98);
+  --ui-nav-shadow: 0 -4px 20px rgba(7, 16, 28, 0.48);
+  --ui-chart-grid: rgba(186, 216, 244, 0.11);
+  --ui-chart-label: rgba(206, 226, 246, 0.85);
+  --ui-chart-label-muted: rgba(168, 194, 220, 0.66);
+  --ui-chart-crosshair: rgba(125, 211, 252, 0.8);
+  --ui-chart-accent: #7dd3fc;
+  --ui-chart-tooltip-bg: rgba(30, 49, 72, 0.96);
+  --ui-chart-badge-stroke: #1e3148;
+  --ui-radius-card: 14px;
+  --ui-radius-panel: 10px;
+}
+
+/* ============================================================
+   CASH 3: Warm Espresso ($2,200 — Roasted Cocoa & Copper-Orange)
+   ============================================================ */
+html[data-ui-theme='theme_espresso'] {
+  color-scheme: dark;
+  --ui-canvas: #2c1d15;
+  --ui-canvas-image:
+    radial-gradient(ellipse 88% 45% at 50% -10%, rgba(251, 146, 60, 0.2), transparent 62%),
+    radial-gradient(ellipse 60% 35% at 0% 100%, rgba(234, 88, 12, 0.12), transparent 60%);
+  --ui-canvas-size: auto, auto;
+  --ui-surface: #3c281e;
+  --ui-surface-glass: rgba(60, 40, 30, 0.96);
+  --ui-surface-elevated: #4a3226;
+  --ui-surface-deep: #2e1f17;
+  --ui-surface-deep-soft: rgba(46, 31, 23, 0.9);
+  --ui-control: #5c3f30;
+  --ui-control-soft: rgba(92, 63, 48, 0.86);
+  --ui-control-hover: #6f4d3b;
+  --ui-control-active: #825b46;
+  --ui-border: rgba(214, 168, 134, 0.34);
+  --ui-border-90: rgba(214, 168, 134, 0.29);
+  --ui-border-80: rgba(214, 168, 134, 0.24);
+  --ui-border-70: rgba(214, 168, 134, 0.19);
+  --ui-border-strong: rgba(251, 146, 60, 0.5);
+  --ui-border-strong-90: rgba(251, 146, 60, 0.42);
+  --ui-border-strong-80: rgba(251, 146, 60, 0.35);
+  --ui-card-shadow: inset 0 1px 0 rgba(255, 237, 213, 0.08), 0 4px 14px -8px rgba(15, 8, 4, 0.5);
+  --ui-scroll-thumb: rgba(251, 146, 60, 0.52);
+  --ui-ink: #f7efe6;
+  --ui-ink-muted: #c7ad98;
+  --ui-accent: #fb923c;
+  --ui-accent-soft: rgba(251, 146, 60, 0.18);
+  --ui-accent-border: rgba(251, 146, 60, 0.54);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(251, 146, 60, 0.26), rgba(194, 65, 12, 0.12));
+  --ui-seg-active-border: rgba(253, 186, 116, 0.68);
+  --ui-seg-active-ink: #fff7ed;
+  --ui-header-bg: rgba(44, 29, 21, 0.96);
+  --ui-header-border: rgba(251, 146, 60, 0.32);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(251, 146, 60, 0.8), transparent);
+  --ui-header-shadow: 0 6px 20px rgba(15, 8, 4, 0.52);
+  --ui-nav-bg: rgba(36, 23, 17, 0.98);
+  --ui-nav-shadow: 0 -4px 20px rgba(15, 8, 4, 0.54);
+  --ui-chart-grid: rgba(224, 184, 154, 0.1);
+  --ui-chart-label: rgba(228, 198, 172, 0.84);
+  --ui-chart-label-muted: rgba(194, 162, 136, 0.64);
+  --ui-chart-crosshair: rgba(251, 146, 60, 0.78);
+  --ui-chart-accent: #fb923c;
+  --ui-chart-tooltip-bg: rgba(46, 31, 23, 0.96);
+  --ui-chart-badge-stroke: #2e1f17;
+  --ui-radius-card: 14px;
+  --ui-radius-panel: 10px;
+}
+
+/* ============================================================
+   CASH 4: Crimson Scalper ($5,000 — Velvet Wine Burgundy & Ruby)
+   ============================================================ */
+html[data-ui-theme='theme_crimson'] {
+  color-scheme: dark;
+  --ui-canvas: #2a111a;
+  --ui-canvas-image:
+    radial-gradient(ellipse 85% 44% at 50% -10%, rgba(251, 113, 133, 0.2), transparent 62%),
+    radial-gradient(ellipse 55% 35% at 100% 100%, rgba(225, 29, 72, 0.12), transparent 60%);
+  --ui-canvas-size: auto, auto;
+  --ui-surface: #3b1925;
+  --ui-surface-glass: rgba(59, 25, 37, 0.96);
+  --ui-surface-elevated: #4a2130;
+  --ui-surface-deep: #2c121c;
+  --ui-surface-deep-soft: rgba(44, 18, 28, 0.9);
+  --ui-control: #5d2b3d;
+  --ui-control-soft: rgba(93, 43, 61, 0.86);
+  --ui-control-hover: #70354b;
+  --ui-control-active: #843f58;
+  --ui-border: rgba(214, 136, 160, 0.34);
+  --ui-border-90: rgba(214, 136, 160, 0.28);
+  --ui-border-80: rgba(214, 136, 160, 0.23);
+  --ui-border-70: rgba(214, 136, 160, 0.18);
+  --ui-border-strong: rgba(251, 113, 133, 0.52);
+  --ui-border-strong-90: rgba(251, 113, 133, 0.44);
+  --ui-border-strong-80: rgba(251, 113, 133, 0.37);
+  --ui-card-shadow: inset 0 1px 0 rgba(255, 228, 236, 0.08), 0 4px 14px -8px rgba(16, 4, 8, 0.52);
+  --ui-scroll-thumb: rgba(251, 113, 133, 0.52);
+  --ui-ink: #f8eff2;
+  --ui-ink-muted: #c7a2ae;
+  --ui-accent: #fb7185;
+  --ui-accent-soft: rgba(244, 63, 94, 0.2);
+  --ui-accent-border: rgba(251, 113, 133, 0.56);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(244, 63, 94, 0.28), rgba(190, 18, 60, 0.12));
+  --ui-seg-active-border: rgba(253, 164, 175, 0.68);
+  --ui-seg-active-ink: #fff1f2;
+  --ui-header-bg: rgba(42, 17, 26, 0.96);
+  --ui-header-border: rgba(251, 113, 133, 0.32);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(251, 113, 133, 0.8), transparent);
+  --ui-header-shadow: 0 6px 20px rgba(16, 4, 8, 0.54);
+  --ui-nav-bg: rgba(33, 13, 20, 0.98);
+  --ui-nav-shadow: 0 -4px 20px rgba(16, 4, 8, 0.56);
+  --ui-chart-grid: rgba(224, 164, 184, 0.1);
+  --ui-chart-label: rgba(228, 190, 204, 0.84);
+  --ui-chart-label-muted: rgba(196, 154, 168, 0.64);
+  --ui-chart-crosshair: rgba(251, 113, 133, 0.78);
+  --ui-chart-accent: #fb7185;
+  --ui-chart-tooltip-bg: rgba(44, 18, 28, 0.96);
+  --ui-chart-badge-stroke: #2c121c;
+  --ui-radius-card: 8px;
+  --ui-radius-panel: 6px;
+}
+
+/* ============================================================
+   CASH 5: Night Amethyst ($10,000 — Warm Plum & Orchid Magenta)
+   ============================================================ */
+html[data-ui-theme='theme_amethyst'] {
+  color-scheme: dark;
+  --ui-canvas: #241232;
+  --ui-canvas-image:
+    radial-gradient(ellipse 88% 44% at 50% -10%, rgba(232, 121, 249, 0.2), transparent 62%),
+    radial-gradient(ellipse 60% 35% at 15% 105%, rgba(168, 85, 247, 0.14), transparent 60%);
+  --ui-canvas-size: auto, auto;
+  --ui-surface: #331a46;
+  --ui-surface-glass: rgba(51, 26, 70, 0.96);
+  --ui-surface-elevated: #402257;
+  --ui-surface-deep: #261435;
+  --ui-surface-deep-soft: rgba(38, 20, 53, 0.9);
+  --ui-control: #522d6e;
+  --ui-control-soft: rgba(82, 45, 110, 0.86);
+  --ui-control-hover: #643885;
+  --ui-control-active: #76439c;
+  --ui-border: rgba(196, 152, 224, 0.34);
+  --ui-border-90: rgba(196, 152, 224, 0.28);
+  --ui-border-80: rgba(196, 152, 224, 0.23);
+  --ui-border-70: rgba(196, 152, 224, 0.18);
+  --ui-border-strong: rgba(232, 121, 249, 0.54);
+  --ui-border-strong-90: rgba(232, 121, 249, 0.45);
+  --ui-border-strong-80: rgba(232, 121, 249, 0.38);
+  --ui-card-shadow: inset 0 1px 0 rgba(250, 232, 255, 0.08), 0 4px 14px -8px rgba(12, 4, 20, 0.52);
+  --ui-scroll-thumb: rgba(232, 121, 249, 0.52);
+  --ui-ink: #f7effa;
+  --ui-ink-muted: #c2a5d1;
+  --ui-accent: #e879f9;
+  --ui-accent-soft: rgba(232, 121, 249, 0.18);
+  --ui-accent-border: rgba(232, 121, 249, 0.56);
+  --ui-seg-active-bg: linear-gradient(180deg, rgba(232, 121, 249, 0.26), rgba(147, 51, 234, 0.13));
+  --ui-seg-active-border: rgba(240, 171, 252, 0.7);
+  --ui-seg-active-ink: #fdf4ff;
+  --ui-header-bg: rgba(36, 18, 50, 0.96);
+  --ui-header-border: rgba(232, 121, 249, 0.32);
+  --ui-header-line: linear-gradient(90deg, transparent, rgba(232, 121, 249, 0.82), transparent);
+  --ui-header-shadow: 0 6px 20px rgba(12, 4, 20, 0.52);
+  --ui-nav-bg: rgba(29, 14, 41, 0.98);
+  --ui-nav-shadow: 0 -4px 20px rgba(12, 4, 20, 0.54);
+  --ui-chart-grid: rgba(212, 172, 232, 0.1);
+  --ui-chart-label: rgba(220, 192, 238, 0.84);
+  --ui-chart-label-muted: rgba(186, 158, 206, 0.64);
+  --ui-chart-crosshair: rgba(232, 121, 249, 0.78);
+  --ui-chart-accent: #e879f9;
+  --ui-chart-tooltip-bg: rgba(38, 20, 53, 0.96);
+  --ui-chart-badge-stroke: #261435;
+  --ui-radius-card: 16px;
+  --ui-radius-panel: 12px;
+}
+

@@ -45,7 +45,6 @@ import {
   getSeasonRoiPct,
   hasClan,
 } from '../../utils/gameEngine';
-import { shareOrDownloadProfileCard } from '../../utils/shareCard';
 import { useClockMs } from '../../utils/clockStore';
 import { computeTraderStats } from '../../utils/traderStats';
 import { AvatarDisplay } from '../AvatarDisplay';
@@ -217,6 +216,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                 if (cardBusy) return;
                 setCardBusy(true);
                 try {
+                  const { shareOrDownloadProfileCard } = await import('../../utils/shareCard');
                   const status = await shareOrDownloadProfileCard({
                     lang: state.lang,
                     playerName,
