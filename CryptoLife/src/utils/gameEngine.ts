@@ -1302,6 +1302,7 @@ export function formatCoinQty(qty: number, coinId: CoinId): string {
   }
   if (num >= 10) return num.toFixed(2);
   if (num >= 1) return num.toFixed(3);
+  if (num > 0 && num < 0.001) return num.toFixed(6);
   return num.toFixed(5);
 }
 

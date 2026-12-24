@@ -1420,6 +1420,18 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
 
   if (Array.isArray(nextState.spotLimitOrders)) {
     if (nextState.spotLimitOrders.length > 20) flag('invalid_payload_values');
+    const prevLimitCreatedById = new Map<string, number>();
+    if (Array.isArray(existing?.spotLimitOrders)) {
+      for (const prevRaw of existing.spotLimitOrders) {
+        const prevOrd = asObj(prevRaw);
+        if (!prevOrd) continue;
+        const pid = typeof prevOrd.id === 'string' ? prevOrd.id : '';
+        const pCreated = Number(prevOrd.createdAtMs);
+        if (pid && Number.isFinite(pCreated) && pCreated > 0) {
+          prevLimitCreatedById.set(pid, Math.floor(pCreated));
+        }
+      }
+    }
     const cleanLimits: Record<string, unknown>[] = [];
     for (const rawOrd of nextState.spotLimitOrders.slice(0, 20)) {
       const ord = asObj(rawOrd);
@@ -1433,7 +1445,10 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       const oTarget = finiteOrNaN(ord.targetPrice);
       const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
       const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : finiteOrNaN(ord.lockedCoinQty);
-      const oEntry = ord.entryPrice === undefined ? undefined : finiteOrNaN(ord.entryPrice);
+      const oEntry =
+        ord.entryPrice === undefined || ord.entryPrice === null
+          ? undefined
+          : finiteOrNaN(ord.entryPrice);
       const bounds = VALID_COIN_SET.has(oCoin) ? coinBoundsById.get(oCoin as CoinId) : undefined;
       if (
         !bounds ||
@@ -1455,9 +1470,40 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
+        // Never silently burn locked funds when sanitizing an admin save (non-admin syncs reject with 422).
+        if (isAdmin) {
+          if (Number.isFinite(oLocked) && oLocked > 0 && oLocked <= 1_000_000_000) {
+            nextState.balance = Number(
+              clamp((Number(nextState.balance) || 0) + oLocked, 0, 1_000_000_000).toFixed(2)
+            );
+          }
+          if (
+            VALID_COIN_SET.has(oCoin) &&
+            Number.isFinite(oLockedCoin) &&
+            oLockedCoin > 0 &&
+            oLockedCoin <= 1_000_000_000
+          ) {
+            cleanHoldings[oCoin] = Number(
+              clamp((cleanHoldings[oCoin] || 0) + oLockedCoin, 0, 1_000_000_000).toFixed(6)
+            );
+          }
+        }
         continue;
       }
-      cleanLimits.push(ord);
+      const ordId = typeof ord.id === 'string' ? ord.id : '';
+      const rawCreated = Number(ord.createdAtMs);
+      const existingCreated = ordId ? prevLimitCreatedById.get(ordId) : undefined;
+      const safeCreatedAtMs =
+        existingCreated !== undefined
+          ? existingCreated
+          : Number.isFinite(rawCreated) && rawCreated > 0
+            ? Math.floor(clamp(rawCreated, nowMs - 120_000, nowMs))
+            : Math.floor(nowMs);
+      cleanLimits.push({
+        ...ord,
+        ...(oEntry === undefined ? { entryPrice: undefined } : {}),
+        createdAtMs: safeCreatedAtMs,
+      });
     }
     nextState.spotLimitOrders = cleanLimits;
   }

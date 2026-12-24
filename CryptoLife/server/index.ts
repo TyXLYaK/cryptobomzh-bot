@@ -999,7 +999,39 @@ const server = Bun.serve<WsSocketData>({
           snapshotState.tgNotifPrefs && typeof snapshotState.tgNotifPrefs === 'object'
             ? JSON.stringify(normalizeNotifPrefs(snapshotState.tgNotifPrefs))
             : null;
-        await withTransaction(async (tx) => {
+        const txSyncResult = await withTransaction(async (tx) => {
+          const lockedSaveRes = await tx.query<{
+            state: Record<string, unknown> | null;
+            coins: unknown[] | null;
+          }>(`select state, coins from saves where user_id = $1 for update`, [uid]);
+          const lockedRow = lockedSaveRes.rows[0] ?? null;
+          const lockedState =
+            lockedRow?.state && typeof lockedRow.state === 'object' ? lockedRow.state : null;
+          if (lockedState) {
+            const lockedAdminRev = Math.floor(Number(lockedState.adminRevision) || 0);
+            const lockedSaveSeq = Math.max(0, Math.floor(Number(lockedState.saveSeq) || 0));
+            const incomingSaveSeq = Math.max(0, Math.floor(Number(snapshotState.saveSeq) || 0));
+            const lockedDonate =
+              lockedState.donate && typeof lockedState.donate === 'object'
+                ? (lockedState.donate as Record<string, unknown>)
+                : null;
+            const lockedChargeIds = Array.isArray(lockedDonate?.claimedChargeIds)
+              ? lockedDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+              : [];
+            const missingLockedCharge = lockedChargeIds.some((cid) => !clientChargeSet.has(cid));
+            if (
+              lockedAdminRev > clientAdminRev ||
+              missingLockedCharge ||
+              (lockedSaveSeq > incomingSaveSeq && lockedSaveSeq > 0)
+            ) {
+              return {
+                stale: true as const,
+                serverState: lockedState,
+                serverCoins: Array.isArray(lockedRow?.coins) ? lockedRow.coins : [],
+              };
+            }
+          }
+
           await tx.query(
             `insert into saves (user_id, state, coins, updated_at)
              values ($1, $2::jsonb, $3::jsonb, now())
@@ -1119,7 +1151,19 @@ const server = Bun.serve<WsSocketData>({
               }
             }
           }
+          return { stale: false as const };
         });
+
+        if (txSyncResult.stale) {
+          await touchPlayerPresence(uid);
+          return sendJson({
+            ok: true,
+            authoritative: false,
+            skippedStale: true,
+            serverState: txSyncResult.serverState,
+            serverCoins: txSyncResult.serverCoins,
+          });
+        }
 
         // Broadcast ONLY very big verified wins & luxury milestones to global chat (strictly cooldown-gated)
         if (existingState && typeof existingState === 'object') {

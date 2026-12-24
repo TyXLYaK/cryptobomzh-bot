@@ -761,10 +761,19 @@ export default function App() {
           }
         }
         const immediateSync =
+          cmd.type === 'createLimitOrder' ||
+          cmd.type === 'cancelLimitOrder' ||
           cmd.type === 'openFutures' ||
           cmd.type === 'closeFutures' ||
           cmd.type === 'updateFuturesTpSl' ||
           cmd.type === 'openOption' ||
+          cmd.type === 'openStake' ||
+          cmd.type === 'claimStakeReward' ||
+          cmd.type === 'compoundStake' ||
+          cmd.type === 'unstakePosition' ||
+          cmd.type === 'openGridBot' ||
+          cmd.type === 'harvestGridBotProfit' ||
+          cmd.type === 'stopGridBot' ||
           cmd.type === 'claimSeasonPassTier' ||
           cmd.type === 'claimAllSeasonPass' ||
           cmd.type === 'claimTask' ||

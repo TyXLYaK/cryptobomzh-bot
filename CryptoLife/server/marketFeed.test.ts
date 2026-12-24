@@ -937,7 +937,214 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
     expect(isP2PRateWithinCorridor(140_000, btcMarket).ok).toBe(false); // 2x RMT wash
     expect(isP2PRateWithinCorridor(-5, btcMarket).ok).toBe(false);
   });
+
+  test('2-order SOL + BTC scenario: filling SOL never closes or burns an untriggered BTC buy limit (live & offline), dust buy refunds lockedUsd, and out-of-bounds target is rejected', async () => {
+    const t0 = Date.UTC(2026, 11, 22, 10, 0, 0);
+    const coins = createInitialCoins().map((c) => {
+      if (c.id === 'SOL') return { ...c, price: 150, openPrice: 150 };
+      if (c.id === 'BTC') return { ...c, price: 70_000, openPrice: 70_000 };
+      return c;
+    });
+
+    let st = createInitialState();
+    st.balance = 50_000;
+    st.focus = 100;
+    st.upgrades = { ...st.upgrades, prestige_insider: true, prestige_whale_club: true };
+    st.holdings = { ...st.holdings, SOL: 0, BTC: 0 };
+
+    // Out-of-bounds BTC limit target must be rejected before creation (never creating an order that anti-cheat would later drop)
+    st.selectedCoin = 'BTC';
+    const outOfBoundsRes = applyCommand(
+      st,
+      { type: 'createLimitOrder', side: 'buy', qty: 0.01, targetPrice: 1, nowMs: t0 },
+      { coins }
+    );
+    expect(outOfBoundsRes.ok).toBe(false);
+    expect(outOfBoundsRes.state.spotLimitOrders.length).toBe(0);
+    expect(outOfBoundsRes.state.balance).toBe(50_000);
+
+    // 1) Place SOL buy limit at $145 (qty 10)
+    st.selectedCoin = 'SOL';
+    const placedSol = applyCommand(
+      st,
+      { type: 'createLimitOrder', side: 'buy', qty: 10, targetPrice: 145, nowMs: t0 },
+      { coins }
+    );
+    expect(placedSol.ok).toBe(true);
+    expect(placedSol.state.spotLimitOrders.length).toBe(1);
+
+    // 2) Place BTC buy limit at $55,000 (qty 0.2) — far below market
+    const stForBtc = { ...placedSol.state, selectedCoin: 'BTC' };
+    const placedBoth = applyCommand(
+      stForBtc,
+      { type: 'createLimitOrder', side: 'buy', qty: 0.2, targetPrice: 55_000, nowMs: t0 + 1_000 },
+      { coins }
+    );
+    expect(placedBoth.ok).toBe(true);
+    expect(placedBoth.state.spotLimitOrders.length).toBe(2);
+    const solOrd = placedBoth.state.spotLimitOrders.find((o) => o.coinId === 'SOL')!;
+    const btcOrd = placedBoth.state.spotLimitOrders.find((o) => o.coinId === 'BTC')!;
+    expect(solOrd.id).not.toBe(btcOrd.id);
+    expect(btcOrd.lockedUsd).toBeGreaterThan(10_000);
+
+    // 3) Live match: SOL drops to $140 (triggers), BTC stays at $69,500 (does NOT trigger)
+    const liveMatch = matchSpotLimitOrders(
+      placedBoth.state,
+      (ord) => {
+        if (ord.coinId === 'SOL') return { fillPrice: 140, triggeredAtMs: t0 + 5_000 };
+        return null;
+      },
+      t0 + 5_000
+    );
+    expect(liveMatch.filledOrders.length).toBe(1);
+    expect(liveMatch.filledOrders[0].coinId).toBe('SOL');
+    expect(liveMatch.state.holdings.SOL).toBeGreaterThan(9);
+    expect(liveMatch.state.holdings.BTC).toBe(0);
+    // BTC order MUST remain intact with exact frozen funds
+    expect(liveMatch.state.spotLimitOrders.length).toBe(1);
+    expect(liveMatch.state.spotLimitOrders[0].id).toBe(btcOrd.id);
+    expect(liveMatch.state.spotLimitOrders[0].coinId).toBe('BTC');
+    expect(liveMatch.state.spotLimitOrders[0].lockedUsd).toBe(btcOrd.lockedUsd);
+
+    // 4) Dust zero-qty buy fill must refund lockedUsd instead of burning it
+    const dustState = {
+      ...createInitialState(),
+      balance: 100,
+      spotLimitOrders: [
+        {
+          id: 'dust_buy_1',
+          side: 'buy' as const,
+          coinId: 'BTC',
+          qty: 0.00001,
+          targetPrice: 70_000,
+          lockedUsd: 0.01,
+          lockedCoinQty: 0,
+          createdAtMs: t0,
+        },
+      ],
+    };
+    const dustMatch = matchSpotLimitOrders(
+      dustState,
+      () => ({ fillPrice: 500_000, triggeredAtMs: t0 + 1_000 }),
+      t0 + 1_000
+    );
+    expect(dustMatch.filledOrders.length).toBe(0);
+    expect(dustMatch.state.spotLimitOrders.length).toBe(0);
+    expect(dustMatch.state.balance).toBeCloseTo(100.01, 4);
+
+    // 5) Offline settlement via PGlite: SOL fills while BTC far-below-market limit stays intact
+    const pg = new PGlite();
+    await pg.exec(`
+      create table players (
+        user_id bigint primary key,
+        balance double precision not null default 0,
+        net_worth double precision not null default 0,
+        season_points double precision not null default 0,
+        is_banned boolean not null default false,
+        tg_notifications_enabled boolean not null default true,
+        tg_notif_prefs jsonb not null default '{"trading":true,"social":true,"retention":true}'::jsonb,
+        updated_at timestamptz not null default now()
+      );
+      create table saves (
+        user_id bigint primary key,
+        state jsonb not null,
+        coins jsonb not null,
+        updated_at timestamptz not null default now()
+      );
+    `);
+    const adapter: DbAdapter = {
+      async query<T = Record<string, any>>(text: string, params?: unknown[]) {
+        const res = await pg.query<T>(text, params);
+        return { rows: res.rows, rowCount: res.affectedRows ?? res.rows.length };
+      },
+      async exec(sql: string) {
+        await pg.exec(sql);
+      },
+    };
+    const runInTx = async <T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> => {
+      await adapter.exec('BEGIN');
+      try {
+        const out = await fn(adapter);
+        await adapter.exec('COMMIT');
+        return out;
+      } catch (e) {
+        await adapter.exec('ROLLBACK');
+        throw e;
+      }
+    };
+
+    const engine = new ServerMarketEngine();
+    const savedAtMs = Date.UTC(2026, 11, 22, 11, 0, 0);
+    const sweepAtMs = savedAtMs + 5 * 60_000;
+    const snap = engine.getSnapshot(savedAtMs, TEST_SECRET, null);
+    expect(snap.mode).toBe('full');
+    if (snap.mode !== 'full') return;
+    const solNow = snap.coins.find((c) => c.id === 'SOL')!.price;
+    const btcNow = snap.coins.find((c) => c.id === 'BTC')!.price;
+
+    // SOL buy limit slightly above current price triggers immediately in offline scan;
+    // BTC buy limit at 35% of market never triggers, even with skewed client createdAtMs
+    const offlineState = createInitialState();
+    offlineState.balance = 20_000;
+    offlineState.saveSeq = 30;
+    offlineState.adminRevision = 1;
+    offlineState.holdings = { ...offlineState.holdings, SOL: 0, BTC: 0 };
+    offlineState.spotLimitOrders = [
+      {
+        id: 'off_sol_1',
+        side: 'buy',
+        coinId: 'SOL',
+        qty: 5,
+        targetPrice: solNow * 1.15,
+        lockedUsd: solNow * 1.15 * 5 * 1.005,
+        lockedCoinQty: 0,
+        createdAtMs: savedAtMs + 30_000, // skewed future clock must still be clamped & filled
+      },
+      {
+        id: 'off_btc_1',
+        side: 'buy',
+        coinId: 'BTC',
+        qty: 0.1,
+        targetPrice: btcNow * 0.35,
+        lockedUsd: btcNow * 0.35 * 0.1 * 1.005,
+        lockedCoinQty: 0,
+        createdAtMs: savedAtMs - 60_000,
+      },
+    ];
+
+    await adapter.query(
+      `insert into players (user_id, balance, net_worth, season_points, updated_at)
+       values ($1, $2, $3, $4, $5::timestamptz)`,
+      [88, offlineState.balance, 35_000, 0, new Date(savedAtMs).toISOString()]
+    );
+    await adapter.query(
+      `insert into saves (user_id, state, coins, updated_at)
+       values ($1, $2::jsonb, $3::jsonb, $4::timestamptz)`,
+      [88, JSON.stringify(offlineState), JSON.stringify(snap.coins), new Date(savedAtMs).toISOString()]
+    );
+
+    const settled = await settleOfflineSpotLimitOrdersForUser(
+      runInTx,
+      88,
+      engine,
+      TEST_SECRET,
+      sweepAtMs,
+      { botToken: '', sendPush: false }
+    );
+    expect(settled.filledCount).toBe(1);
+    const savedRow = await adapter.query<{ state: Record<string, any> }>(
+      `select state from saves where user_id = 88`
+    );
+    const afterSt = savedRow.rows[0].state;
+    expect(afterSt.holdings.SOL).toBeGreaterThan(4.5);
+    expect(afterSt.holdings.BTC).toBe(0);
+    expect(afterSt.spotLimitOrders.length).toBe(1);
+    expect(afterSt.spotLimitOrders[0].id).toBe('off_btc_1');
+    expect(afterSt.spotLimitOrders[0].coinId).toBe('BTC');
+    expect(afterSt.spotLimitOrders[0].lockedUsd).toBeCloseTo(offlineState.spotLimitOrders[1].lockedUsd, 4);
+  });
 });
+
 
 
 

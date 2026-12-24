@@ -790,7 +790,16 @@ async function postSyncPayload(payload: SyncPayload, keepalive = false): Promise
   if (!activeToken) return false;
   let networkFailed = false;
   const run = (async () => {
-    const body = JSON.stringify(payload);
+    let body = JSON.stringify(payload);
+    if (keepalive && body.length >= 58_000 && Array.isArray(payload.coins)) {
+      body = JSON.stringify({
+        ...payload,
+        coins: payload.coins.map((c) => ({
+          ...c,
+          history: Array.isArray(c.history) ? c.history.slice(-8) : [],
+        })),
+      });
+    }
     const useKeepalive = keepalive && body.length < 60_000;
     try {
       const res = await apiFetch('/sync', {

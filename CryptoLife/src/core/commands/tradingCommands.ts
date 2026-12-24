@@ -32,7 +32,7 @@ import { type GameState } from '../../types/game';
 import { BALANCE } from '../balance';
 import { formatOrderPrice, getLegacySellLimitQty } from '../limitOrders';
 import { type Rng } from '../rng';
-import { rollP2pFillDelayMs } from '../world';
+import { getCoinPriceBounds, rollP2pFillDelayMs } from '../world';
 import {
   getListingMaxStake,
   getListingRoundOutcome,
@@ -308,9 +308,25 @@ export function handleTradingCommand(
           en: 'Set valid qty and target price',
         });
       }
+      const priceBounds = getCoinPriceBounds(coin.id);
+      const minAllowedTarget = Number((priceBounds.floor * 0.1).toFixed(coin.price < 0.01 ? 6 : 4));
+      const maxAllowedTarget = Number((priceBounds.ceiling * 10).toFixed(coin.price < 0.01 ? 6 : 4));
+      if (cleanPrice < minAllowedTarget || cleanPrice > maxAllowedTarget) {
+        return fail(state, 'invalid', {
+          ru: `Целевая цена ${coin.id} должна быть в диапазоне ${formatOrderPrice(minAllowedTarget)} – ${formatOrderPrice(maxAllowedTarget)}`,
+          en: `Target price for ${coin.id} must be between ${formatOrderPrice(minAllowedTarget)} and ${formatOrderPrice(maxAllowedTarget)}`,
+        });
+      }
       const focusCost = getActionFocusCost(state, BALANCE.focusCosts.limitOrder);
       if (state.focus < focusCost) {
         return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
+      const existingLimitIds = new Set(state.spotLimitOrders.map((o) => o.id));
+      let uniqueSuffix = state.spotLimitOrders.length;
+      let orderId = `lim_${cmd.nowMs}_${state.rngCounter}_${uniqueSuffix}`;
+      while (existingLimitIds.has(orderId)) {
+        uniqueSuffix += 1;
+        orderId = `lim_${cmd.nowMs}_${state.rngCounter}_${uniqueSuffix}`;
       }
       if (cmd.side === 'buy') {
         const feeRate = getSpotFeeRate(state);
@@ -337,7 +353,7 @@ export function handleTradingCommand(
             stress: clampStress(state, state.stress - limitStress),
             spotLimitOrders: [
               {
-                id: `lim_${cmd.nowMs}_${state.rngCounter}_${state.spotLimitOrders.length}`,
+                id: orderId,
                 side: 'buy' as const,
                 coinId: coin.id,
                 qty: cleanQty,
@@ -378,7 +394,7 @@ export function handleTradingCommand(
           },
           spotLimitOrders: [
             {
-              id: `lim_${cmd.nowMs}_${state.rngCounter}_${state.spotLimitOrders.length}`,
+              id: orderId,
               side: 'sell' as const,
               coinId: coin.id,
               qty: sellQty,

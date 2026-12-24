@@ -1433,4 +1433,82 @@ describe('server authoritative sync verification', () => {
     expect(legit.verifiedState.unlockedUiThemes).toContain('theme_matrix');
     expect(legit.verifiedState.equippedUiThemeId).toBe('theme_forest');
   });
+
+  test('preserves valid limit orders with null entryPrice, clamps skewed createdAtMs, and refunds lockedUsd if admin submits out-of-bounds order', () => {
+    const nowMs = Date.UTC(2026, 11, 22, 12, 0, 0);
+    const coins = createInitialCoins();
+    const btcPrice = coins.find((c) => c.id === 'BTC')!.price;
+
+    const existing = {
+      ...createInitialState(),
+      balance: 20_000,
+      spotLimitOrders: [],
+    };
+
+    // 1) Valid BTC buy limit with entryPrice: null (JSON roundtrip) + skewed future createdAtMs
+    const lockedUsd = btcPrice * 0.1 * 1.005;
+    const validNullEntry = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...existing,
+        balance: existing.balance - lockedUsd,
+        spotLimitOrders: [
+          {
+            id: 'ord_btc_null_entry',
+            side: 'buy',
+            coinId: 'BTC',
+            qty: 0.1,
+            targetPrice: btcPrice * 0.9,
+            lockedUsd,
+            lockedCoinQty: 0,
+            entryPrice: null,
+            createdAtMs: nowMs + 600_000, // 10 min ahead client clock
+          },
+        ],
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(validNullEntry.ok).toBe(true);
+    const keptOrders = validNullEntry.verifiedState.spotLimitOrders as Array<Record<string, any>>;
+    expect(keptOrders.length).toBe(1);
+    expect(keptOrders[0].id).toBe('ord_btc_null_entry');
+    expect(keptOrders[0].lockedUsd).toBeCloseTo(lockedUsd, 4);
+    expect(keptOrders[0].createdAtMs).toBeLessThanOrEqual(nowMs);
+    expect(keptOrders[0].createdAtMs).toBeGreaterThanOrEqual(nowMs - 120_000);
+
+    // 2) If an admin submits an out-of-bounds limit order with frozen lockedUsd, anti-cheat drops it AND refunds lockedUsd instead of burning it
+    const adminDrop = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...existing,
+        balance: existing.balance - 5_000,
+        spotLimitOrders: [
+          {
+            id: 'ord_btc_oob_admin',
+            side: 'buy',
+            coinId: 'BTC',
+            qty: 0.1,
+            targetPrice: 1, // out of [floor*0.1, ceiling*10] bounds for BTC
+            lockedUsd: 5_000,
+            lockedCoinQty: 0,
+            createdAtMs: nowMs - 1_000,
+          },
+        ],
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      isAdmin: true,
+      nowMs,
+    });
+    expect(adminDrop.ok).toBe(true);
+    expect((adminDrop.verifiedState.spotLimitOrders as unknown[]).length).toBe(0);
+    expect(Number(adminDrop.verifiedState.balance)).toBeCloseTo(existing.balance, 2);
+  });
 });
+

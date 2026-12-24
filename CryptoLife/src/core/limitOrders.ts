@@ -243,6 +243,11 @@ export function matchSpotLimitOrders(
         : fillPrice * (1 + feeRate);
       const maxAffordableQty = effectiveBuyPrice > 0 ? lockedUsd / effectiveBuyPrice : 0;
       const filledQty = Number(Math.min(ord.qty, maxAffordableQty).toFixed(6));
+      if (filledQty <= 0) {
+        // Never burn locked USD on a zero-quantity dust fill: refund locked funds in full.
+        limitCashDelta += Number(lockedUsd.toFixed(2));
+        continue;
+      }
       const actualSpend = Number(Math.min(lockedUsd, filledQty * effectiveBuyPrice).toFixed(2));
       const refund = Math.max(0, Number((lockedUsd - actualSpend).toFixed(2)));
       limitCashDelta += refund;
@@ -285,7 +290,11 @@ export function matchSpotLimitOrders(
         totalUsd: actualSpend,
       });
     } else {
-      const orderUsdEst = ord.qty * fillPrice;
+      const sellQty = Math.max(0, Number(ord.lockedCoinQty || ord.qty) || 0);
+      if (sellQty <= 0) {
+        continue;
+      }
+      const orderUsdEst = sellQty * fillPrice;
       const effectiveSellPrice = isInstantMarketable
         ? getSpotExecutionPrices(
             fillPrice,
@@ -293,7 +302,7 @@ export function matchSpotLimitOrders(
             feeRate
           ).sellPrice
         : fillPrice * (1 - feeRate);
-      const proceeds = Number((ord.qty * effectiveSellPrice).toFixed(2));
+      const proceeds = Number((sellQty * effectiveSellPrice).toFixed(2));
       limitCashDelta += proceeds;
       if (proceeds >= 10) countedLimitTrades += 1;
       const storedEntry =
@@ -301,25 +310,25 @@ export function matchSpotLimitOrders(
           ? ord.entryPrice
           : undefined;
       const avgCost = storedEntry ?? nextAvg[ord.coinId] ?? fillPrice;
-      const realizedPnl = Number((proceeds - ord.qty * avgCost).toFixed(2));
+      const realizedPnl = Number((proceeds - sellQty * avgCost).toFixed(2));
       const roundedPrice = Number(effectiveSellPrice.toFixed(fillPrice < 0.01 ? 6 : 4));
       newTradeLogs.unshift({
         id: `tr_${triggeredAtMs}_${limitFilled}`,
         kind: 'limit',
         side: 'sell',
         coinId: ord.coinId,
-        qty: ord.qty,
+        qty: sellQty,
         price: roundedPrice,
         pnlUsd: realizedPnl,
         day: state.day,
         time: formatShortTime(new Date(triggeredAtMs)),
       });
-      const feeUsd = Number(Math.max(0, ord.qty * fillPrice - proceeds).toFixed(2));
+      const feeUsd = Number(Math.max(0, sellQty * fillPrice - proceeds).toFixed(2));
       filledOrders.push({
         orderId: ord.id,
         coinId: ord.coinId,
         side: 'sell',
-        qty: ord.qty,
+        qty: sellQty,
         fillPrice,
         effectivePrice: roundedPrice,
         pnlUsd: realizedPnl,

@@ -283,7 +283,8 @@ export function useSimulationLoop({
         const limitMatch = matchSpotLimitOrders(
           s,
           (ord) => {
-            const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
+            const coin = nextCoins.find((c) => c.id === ord.coinId);
+            if (!coin || !Number.isFinite(coin.price) || coin.price <= 0) return null;
             const triggered =
               ord.side === 'buy' ? coin.price <= ord.targetPrice : coin.price >= ord.targetPrice;
             return triggered ? { fillPrice: coin.price, triggeredAtMs: tickNowMs } : null;

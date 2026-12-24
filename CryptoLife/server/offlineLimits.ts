@@ -137,8 +137,9 @@ export async function settleOfflineSpotLimitOrdersForUser(
       };
     }
 
-    // Small 10s overlap before savedAtMs handles network latency right as the player closed the app
-    const scanFloorMs = Math.max(0, savedAtMs - 10_000);
+    // Tight 2s overlap before savedAtMs handles network latency right as the player closed the app
+    // without falsely triggering newly placed orders on price wicks from before they existed.
+    const scanFloorMs = Math.max(0, savedAtMs - 2_000);
     let workingState = currentState;
     let filledOrders: FilledLimitOrderSummary[] = [];
     let filledCount = 0;
@@ -147,7 +148,14 @@ export async function settleOfflineSpotLimitOrdersForUser(
       const matched = matchSpotLimitOrders(
         workingState,
         (ord) => {
-          const orderFromMs = Math.max(Number(ord.createdAtMs) || 0, scanFloorMs);
+          const rawCreatedMs = Number(ord.createdAtMs);
+          // Clamp forward-skewed device clocks to savedAtMs so offline fills are never skipped,
+          // and never scan before an order was actually placed.
+          const safeCreatedMs =
+            Number.isFinite(rawCreatedMs) && rawCreatedMs > 0
+              ? Math.min(rawCreatedMs, savedAtMs)
+              : savedAtMs;
+          const orderFromMs = Math.max(safeCreatedMs, scanFloorMs);
           if (orderFromMs > nowMs) return null;
           return market.findLimitOrderTriggerPrice(
             ord.coinId,
