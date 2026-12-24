@@ -63,11 +63,21 @@ function translateTransferError(err: string | undefined, isEn: boolean): string 
       return isEn ? 'Account is banned.' : 'Аккаунт забанен.';
     case 'player_not_found':
       return isEn ? 'Player not found on current server.' : 'Игрок не найден на текущем сервере.';
+    case 'import_failed_rolled_back':
+      return isEn
+        ? 'Import failed on target server — source server changes were automatically rolled back.'
+        : 'Ошибка импорта на целевом сервере — исходный сервер автоматически откатили.';
     case 'forbidden':
       return isEn ? 'Admin access required.' : 'Нужны права администратора.';
     default:
       return `${isEn ? 'Error' : 'Ошибка'}: ${err || 'failed'}`;
   }
+}
+
+function formatProviderTag(p: 'telegram' | 'google' | 'email'): string {
+  if (p === 'telegram') return 'TG';
+  if (p === 'google') return 'Google';
+  return 'Email';
 }
 
 export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
@@ -84,17 +94,21 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
   const [confirmExecute, setConfirmExecute] = useState(false);
   const [confirmResetFlags, setConfirmResetFlags] = useState(false);
 
-  const parsedTargetId = /^\d+$/.test(targetInput.trim()) ? Number(targetInput.trim()) : 0;
-  const validTargetId = Number.isSafeInteger(parsedTargetId) && parsedTargetId > 0;
+  const trimmedInput = targetInput.trim();
+  const isNumericInput = /^\d+$/.test(trimmedInput);
+  const parsedTargetId = isNumericInput ? Number(trimmedInput) : 0;
+  const isEmailInput = !isNumericInput && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedInput);
+  const validQuery = (isNumericInput && Number.isSafeInteger(parsedTargetId) && parsedTargetId > 0) || isEmailInput;
+  const resolvedLocalUserId = status?.local?.userId ?? (parsedTargetId > 0 ? parsedTargetId : 0);
 
   const handleInspect = async () => {
-    if (!validTargetId || loading) return;
+    if (!validQuery || loading) return;
     setLoading(true);
     setConfirmExecute(false);
     setConfirmResetFlags(false);
     onSetFeedback(null);
     try {
-      const res = await fetchAdminTransferStatus(parsedTargetId);
+      const res = await fetchAdminTransferStatus(isNumericInput ? parsedTargetId : trimmedInput);
       if (!res.ok) {
         setStatus(null);
         onSetFeedback({ ok: false, text: translateTransferError(res.error, isEn) });
@@ -107,11 +121,11 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
   };
 
   const handleExecuteTransfer = async () => {
-    if (!validTargetId || !status?.peerRegion || busy) return;
+    if (!resolvedLocalUserId || !status?.peerRegion || busy) return;
     setBusy(true);
     onSetFeedback(null);
     try {
-      const res = await executeAdminTransfer(parsedTargetId, status.peerRegion);
+      const res = await executeAdminTransfer(resolvedLocalUserId, status.peerRegion);
       if (!res.ok) {
         onSetFeedback({ ok: false, text: translateTransferError(res.error, isEn) });
         return;
@@ -123,10 +137,10 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
       onSetFeedback({
         ok: true,
         text: isEn
-          ? `Transferred ID ${parsedTargetId} (${res.migratedFromRegion?.toUpperCase()} → ${res.targetRegion?.toUpperCase()}, Day ${res.day ?? 1}, ⭐ +${res.starsTransferred ?? 0})`
-          : `Перенесён ID ${parsedTargetId} (${res.migratedFromRegion?.toUpperCase()} → ${res.targetRegion?.toUpperCase()}, День ${res.day ?? 1}, ⭐ +${res.starsTransferred ?? 0})`,
+          ? `Transferred ID ${resolvedLocalUserId} (${res.migratedFromRegion?.toUpperCase()} → ${res.targetRegion?.toUpperCase()}, Day ${res.day ?? 1}, ⭐ +${res.starsTransferred ?? 0})`
+          : `Перенесён ID ${resolvedLocalUserId} (${res.migratedFromRegion?.toUpperCase()} → ${res.targetRegion?.toUpperCase()}, День ${res.day ?? 1}, ⭐ +${res.starsTransferred ?? 0})`,
       });
-      const refreshed = await fetchAdminTransferStatus(parsedTargetId);
+      const refreshed = await fetchAdminTransferStatus(resolvedLocalUserId);
       if (refreshed.ok) setStatus(refreshed);
     } finally {
       setBusy(false);
@@ -134,11 +148,11 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
   };
 
   const handleResetFlags = async () => {
-    if (!validTargetId || busy) return;
+    if (!resolvedLocalUserId || busy) return;
     setBusy(true);
     onSetFeedback(null);
     try {
-      const res = await resetAdminTransferFlags(parsedTargetId);
+      const res = await resetAdminTransferFlags(resolvedLocalUserId);
       if (!res.ok) {
         onSetFeedback({ ok: false, text: translateTransferError(res.error, isEn) });
         return;
@@ -147,10 +161,10 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
       onSetFeedback({
         ok: true,
         text: isEn
-          ? `Transfer flags cleared on current server for ID ${parsedTargetId}`
-          : `Флаги переноса сброшены на текущем сервере для ID ${parsedTargetId}`,
+          ? `Transfer flags cleared on current server for ID ${resolvedLocalUserId}`
+          : `Флаги переноса сброшены на текущем сервере для ID ${resolvedLocalUserId}`,
       });
-      const refreshed = await fetchAdminTransferStatus(parsedTargetId);
+      const refreshed = await fetchAdminTransferStatus(resolvedLocalUserId);
       if (refreshed.ok) setStatus(refreshed);
     } finally {
       setBusy(false);
@@ -186,6 +200,12 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
             ID {side.userId}
             {side.email ? ` · ${side.email}` : ''}
           </div>
+          {Array.isArray(side.linkedProviders) && side.linkedProviders.length > 0 && (
+            <div className="text-[10px] font-sans text-sky-300/90 truncate">
+              {isEn ? 'Logins' : 'Входы'}: {side.linkedProviders.map(formatProviderTag).join(' · ')}
+              {side.telegramId && side.telegramId !== side.userId ? ` (TG ${side.telegramId})` : ''}
+            </div>
+          )}
           <div>
             {side.hasSave
               ? `${isEn ? 'Day' : 'День'} ${side.day} · ${formatUsd(side.netWorth)} · ⭐ ${side.starsBalance}`
@@ -227,20 +247,19 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
         <div className="flex gap-1.5">
           <input
             type="text"
-            inputMode="numeric"
             value={targetInput}
             onChange={(e) => {
-              setTargetInput(e.target.value.replace(/[^\d]/g, '').slice(0, 20));
+              setTargetInput(e.target.value.slice(0, 120));
               setConfirmExecute(false);
               setConfirmResetFlags(false);
             }}
             onKeyDown={(e) => e.key === 'Enter' && void handleInspect()}
-            placeholder={isEn ? 'Target player numeric ID...' : 'Числовой ID игрока на этом сервере...'}
+            placeholder={isEn ? 'Player ID or email...' : 'ID игрока или email...'}
             className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono-num text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/60"
           />
           <button
             type="button"
-            disabled={!validTargetId || loading}
+            disabled={!validQuery || loading}
             onClick={() => void handleInspect()}
             className="h-9 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-50"
           >
@@ -266,6 +285,24 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
             )}
           </div>
 
+          {status.local?.exists && status.peer?.exists && (
+            <div
+              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                status.accountsMatch
+                  ? 'bg-emerald-950/35 border border-emerald-500/35 text-emerald-200'
+                  : 'bg-rose-950/35 border border-rose-500/35 text-rose-200'
+              }`}
+            >
+              {status.accountsMatch
+                ? isEn
+                  ? `Owner verified via ${status.matchedBy === 'telegram' ? 'Telegram ID' : status.matchedBy === 'google' ? 'Google' : 'Email'}.`
+                  : `Владелец подтверждён по ${status.matchedBy === 'telegram' ? 'Telegram ID' : status.matchedBy === 'google' ? 'Google' : 'Email'}.`
+                : isEn
+                  ? 'Accounts do not share a matching Telegram ID, Google or Email.'
+                  : 'У аккаунтов нет общего Telegram ID, Google или Email.'}
+            </div>
+          )}
+
           {status.canExecuteImport ? (
             confirmExecute ? (
               <div className="rounded-xl bg-sky-950/35 border border-sky-500/45 p-2.5 space-y-2">
@@ -273,8 +310,8 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
                   <CheckCircle2 className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
                   <span>
                     {isEn
-                      ? `Transfer ID ${parsedTargetId} from ${status.peerRegion?.toUpperCase()} to ${status.currentRegion?.toUpperCase()}? Save, progress and ⭐ Stars will move here; clans and referrals stay per server.`
-                      : `Перенести ID ${parsedTargetId} с ${status.peerRegion?.toUpperCase()} на ${status.currentRegion?.toUpperCase()}? Сейв, прогресс и ⭐ переедут сюда, кланы и рефералы останутся на своих серверах.`}
+                      ? `Transfer ID ${resolvedLocalUserId} from ${status.peerRegion?.toUpperCase()} to ${status.currentRegion?.toUpperCase()}? Save, progress and ⭐ Stars will move here; clans and referrals stay per server.`
+                      : `Перенести ID ${resolvedLocalUserId} с ${status.peerRegion?.toUpperCase()} на ${status.currentRegion?.toUpperCase()}? Сейв, прогресс и ⭐ переедут сюда, кланы и рефералы останутся на своих серверах.`}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -324,9 +361,13 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
                     ? isEn
                       ? 'No transferable save found on the peer server.'
                       : 'На парном сервере нет сохранения для переноса.'
-                    : isEn
-                      ? 'Transfer is blocked because one of the accounts already has a migration flag or ban.'
-                      : 'Перенос заблокирован: уже есть отметка о переносе или бан.'}
+                    : status.accountsMatch === false
+                      ? isEn
+                        ? 'Owner mismatch — link the same Telegram/Google/Email on both servers first.'
+                        : 'Владелец не подтверждён — привяжи общий Telegram/Google/Email на обоих серверах.'
+                      : isEn
+                        ? 'Transfer is blocked because one of the accounts already has a migration flag or ban.'
+                        : 'Перенос заблокирован: уже есть отметка о переносе или бан.'}
             </div>
           )}
 
@@ -338,8 +379,8 @@ export const AdminTransferTab: React.FC<AdminTransferTabProps> = ({
                     <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                     <span>
                       {isEn
-                        ? `Clear migration lock flags on ${status.currentRegion?.toUpperCase()} for ID ${parsedTargetId}?`
-                        : `Сбросить флаги переноса на сервере ${status.currentRegion?.toUpperCase()} для ID ${parsedTargetId}?`}
+                        ? `Clear migration lock flags on ${status.currentRegion?.toUpperCase()} for ID ${resolvedLocalUserId}?`
+                        : `Сбросить флаги переноса на сервере ${status.currentRegion?.toUpperCase()} для ID ${resolvedLocalUserId}?`}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">

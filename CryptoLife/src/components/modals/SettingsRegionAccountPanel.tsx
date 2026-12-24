@@ -19,6 +19,7 @@ import type { GameState, NotificationPrefs } from '../../types/game';
 import { getServerRegionLabel, type ServerRegion } from '../../utils/api/transport';
 import { isNativeApp } from '../../utils/appUpdate';
 import type { BlockedPlayerEntry } from '../../utils/moderation';
+import { AccountLinksCard } from './AccountLinksCard';
 
 interface SettingsRegionAccountPanelProps {
   activePanel: 'region' | 'account';
@@ -287,6 +288,9 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
           </div>
         )}
       </div>
+
+      {/* Linked Login Methods (Telegram <-> Google <-> Email) */}
+      <AccountLinksCard en={en} lang={state.lang} hasOnlineSession={hasOnlineSession} />
 
       {/* Blocked Players */}
       {blockedPlayers.length > 0 && onUnblockPlayer && (

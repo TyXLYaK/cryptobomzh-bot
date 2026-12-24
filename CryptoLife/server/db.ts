@@ -914,6 +914,31 @@ export async function initSchema(): Promise<void> {
     alter table tournament_clan_entries
       add column if not exists member_baselines        jsonb not null default '{}'::jsonb,
       add column if not exists current_exchange_profit double precision not null default 0;
+    create table if not exists account_links (
+      user_id     bigint not null references players(user_id) on delete cascade,
+      provider    text not null check (provider in ('telegram', 'google', 'email')),
+      external_id text not null,
+      label       text not null default '',
+      created_at  timestamptz not null default now(),
+      primary key (provider, external_id),
+      unique (user_id, provider)
+    );
+    create index if not exists account_links_user_idx
+      on account_links (user_id);
+    alter table telegram_auth_links
+      add column if not exists link_to_user_id bigint references players(user_id) on delete cascade;
+    create table if not exists account_link_requests (
+      code_hash    text primary key,
+      user_id      bigint not null references players(user_id) on delete cascade,
+      provider     text not null check (provider in ('google')),
+      status       text not null default 'pending' check (status in ('pending', 'linked', 'conflict', 'consumed')),
+      error_code   text not null default '',
+      linked_label text not null default '',
+      created_at   timestamptz not null default now(),
+      expires_at   timestamptz not null
+    );
+    create index if not exists account_link_requests_user_idx
+      on account_link_requests (user_id, expires_at desc);
   `);
   await db.exec(SCHEMA_INDEX);
   await db.exec(`create index if not exists players_clan_joined_idx on players (syndicate_tag, clan_joined_at asc) where syndicate_tag is not null;`);

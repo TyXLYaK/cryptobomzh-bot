@@ -733,6 +733,9 @@ const server = Bun.serve<WsSocketData>({
         googleClientId: GOOGLE_CLIENT_ID,
         googleClientSecret: GOOGLE_CLIENT_SECRET,
         marketSecret: MARKET_SECRET,
+        resendApiKey: RESEND_API_KEY,
+        authEmailFrom: AUTH_EMAIL_FROM,
+        isProduction: IS_PRODUCTION,
       });
       if (extraRes) return extraRes;
 

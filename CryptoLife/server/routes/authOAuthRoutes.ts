@@ -12,6 +12,12 @@ import { normalizeTrafficSourceTag } from '../../src/core/attribution';
 import { isValidWebEmail, normalizeWebEmail, sanitizeWebDisplayName } from '../webAuth';
 import { generateReferralCode } from './shareAndReferralRoutes';
 import { hasMeaningfulTransferSave, resolveServerRegionTag } from './transferRoutes';
+import {
+  completeGoogleLinkFromCallback,
+  renderGoogleLinkResultPage,
+  resolveUserIdForGoogle,
+  resolveUserIdForTelegram,
+} from './accountLinkRoutes';
 
 const APK_OAUTH_REDIRECT = 'com.cryptobomzh.game://auth-callback';
 
@@ -123,16 +129,20 @@ async function issueTelegramPlayerSession(
   const incomingSource = normalizeTrafficSourceTag(identity.startParam || '');
   const authSeasonNum = getCurrentSeasonNum();
 
+  const primaryUid = await resolveUserIdForTelegram(identity.id);
+  const isLinkedWebPrimary = primaryUid !== identity.id;
+
   const prevRes = await db.query<{
     display_name: string | null;
+    username: string | null;
     nickname_changes: number | null;
     referral_code: string | null;
     is_banned: boolean;
     cheat_reason: string | null;
   }>(
-    `select display_name, nickname_changes, referral_code, is_banned, cheat_reason
+    `select display_name, username, nickname_changes, referral_code, is_banned, cheat_reason
      from players where user_id = $1`,
-    [identity.id]
+    [primaryUid]
   );
   const prev = prevRes.rows[0] || null;
   if (prev?.is_banned) {
@@ -142,42 +152,56 @@ async function issueTelegramPlayerSession(
   const isNewAccount = !prev;
   const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(prev?.nickname_changes) || 0)));
   const effectiveDisplayName =
-    nicknameChanges > 0 && typeof prev?.display_name === 'string' && prev.display_name.trim()
+    isLinkedWebPrimary && typeof prev?.display_name === 'string' && prev.display_name.trim()
       ? prev.display_name.trim()
-      : identity.displayName;
+      : nicknameChanges > 0 && typeof prev?.display_name === 'string' && prev.display_name.trim()
+        ? prev.display_name.trim()
+        : identity.displayName;
   const referralCode =
     typeof prev?.referral_code === 'string' && prev.referral_code
       ? prev.referral_code
-      : generateReferralCode(identity.id, 0);
+      : generateReferralCode(primaryUid, 0);
 
-  const upRes = await db.query<{
-    is_banned: boolean;
-    cheat_reason: string | null;
-    display_name: string;
-    nickname_changes: number;
-    referral_code: string | null;
-  }>(
-    `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
-     values ($1, $2, $3, $4, $5, $6)
-     on conflict (user_id) do update set
-       username = excluded.username,
-       display_name = case
-         when players.nickname_changes > 0 then players.display_name
-         else excluded.display_name
-       end,
-       referral_code = coalesce(players.referral_code, excluded.referral_code),
-       traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
-       updated_at = now()
-     returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
-    [
-      identity.id,
-      identity.username,
-      effectiveDisplayName,
-      referralCode,
-      incomingSource,
-      authSeasonNum,
-    ]
-  );
+  const upRes = isLinkedWebPrimary
+    ? await db.query<{
+        is_banned: boolean;
+        cheat_reason: string | null;
+        display_name: string;
+        nickname_changes: number;
+        referral_code: string | null;
+      }>(
+        `update players set updated_at = now() where user_id = $1
+         returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
+        [primaryUid]
+      )
+    : await db.query<{
+        is_banned: boolean;
+        cheat_reason: string | null;
+        display_name: string;
+        nickname_changes: number;
+        referral_code: string | null;
+      }>(
+        `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (user_id) do update set
+           username = excluded.username,
+           display_name = case
+             when players.nickname_changes > 0 then players.display_name
+             else excluded.display_name
+           end,
+           referral_code = coalesce(players.referral_code, excluded.referral_code),
+           traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
+           updated_at = now()
+         returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
+        [
+          primaryUid,
+          identity.username,
+          effectiveDisplayName,
+          referralCode,
+          incomingSource,
+          authSeasonNum,
+        ]
+      );
   const row = upRes.rows[0];
   if (row?.is_banned) {
     return { ok: false, reason: row.cheat_reason || 'integrity_violation' };
@@ -189,13 +213,17 @@ async function issueTelegramPlayerSession(
 
   return {
     ok: true,
-    token: signToken(identity.id),
-    user: { id: identity.id, username: identity.username, displayName: finalName },
+    token: signToken(primaryUid),
+    user: {
+      id: primaryUid,
+      username: isLinkedWebPrimary ? (prev?.username || '') : identity.username,
+      displayName: finalName,
+    },
     referralCode: finalRefCode,
     nicknameChanges: finalChanges,
     nicknameChangesLeft: Math.max(0, 1 - finalChanges),
     isNewAccount,
-    isAdmin: isAdminUser(identity.id),
+    isAdmin: isAdminUser(primaryUid),
     mode: DEV_MODE ? 'dev' : 'prod',
   };
 }
@@ -480,15 +508,21 @@ export async function handleAuthOAuthRoutes(
       tg_username: string | null;
       tg_display_name: string | null;
       start_param: string;
+      link_to_user_id: string | number | null;
       expires_at: string | Date;
     }>(
-      `select status, tg_user_id, tg_username, tg_display_name, start_param, expires_at
+      `select status, tg_user_id, tg_username, tg_display_name, start_param, link_to_user_id, expires_at
        from telegram_auth_links where code_hash = $1`,
       [codeHash]
     );
     const linkRow = linkRes.rows[0];
     const expMs = linkRow?.expires_at ? Date.parse(String(linkRow.expires_at)) || 0 : 0;
-    if (!linkRow || linkRow.status === 'consumed' || expMs <= Date.now()) {
+    if (
+      !linkRow ||
+      linkRow.status === 'consumed' ||
+      expMs <= Date.now() ||
+      linkRow.link_to_user_id !== null
+    ) {
       return sendJson({ ok: false, status: 'expired' });
     }
     if (linkRow.status === 'pending') {
@@ -503,7 +537,7 @@ export async function handleAuthOAuthRoutes(
     }>(
       `update telegram_auth_links
        set status = 'consumed'
-       where code_hash = $1 and status = 'approved'
+       where code_hash = $1 and status = 'approved' and link_to_user_id is null
        returning tg_user_id, tg_username, tg_display_name, start_param`,
       [codeHash]
     );
@@ -532,7 +566,7 @@ export async function handleAuthOAuthRoutes(
 
     const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
       `select state, coins, updated_at from saves where user_id = $1`,
-      [tgUid]
+      [sessionRes.user.id]
     );
     const saveRow = saveRes.rows[0] ?? null;
     const playerSave =
@@ -592,12 +626,14 @@ export async function handleAuthOAuthRoutes(
     }
     const code = url.searchParams.get('code') || '';
     const stateRaw = url.searchParams.get('state') || '';
-    const stateData = verifyBridgeToken<{ r?: string }>(stateRaw);
+    const stateData = verifyBridgeToken<{ r?: string; linkHash?: string }>(stateRaw);
+    const linkHash = typeof stateData?.linkHash === 'string' ? stateData.linkHash : '';
     const redirectTo = typeof stateData?.r === 'string' ? stateData.r : '';
-    if (!redirectTo || !isAllowedOAuthRedirect(redirectTo, allowedOrigins)) {
+    if (!linkHash && (!redirectTo || !isAllowedOAuthRedirect(redirectTo, allowedOrigins))) {
       return sendJson({ ok: false, error: 'invalid_oauth_state' }, 400);
     }
     if (!code) {
+      if (linkHash) return renderGoogleLinkResultPage(false, 'access_denied');
       return Response.redirect(`${redirectTo}#error=access_denied`, 302);
     }
 
@@ -619,6 +655,7 @@ export async function handleAuthOAuthRoutes(
       access_token?: string;
     } | null;
     if (!tokenRes.ok || !tokenJson?.access_token) {
+      if (linkHash) return renderGoogleLinkResultPage(false, 'google_exchange_failed');
       return Response.redirect(`${redirectTo}#error=google_exchange_failed`, 302);
     }
 
@@ -633,7 +670,17 @@ export async function handleAuthOAuthRoutes(
       name?: string;
     } | null;
     if (!userRes.ok || !gUser?.sub || !gUser?.email || !gUser.email_verified) {
+      if (linkHash) return renderGoogleLinkResultPage(false, 'email_not_verified');
       return Response.redirect(`${redirectTo}#error=email_not_verified`, 302);
+    }
+
+    if (linkHash) {
+      const linkResult = await completeGoogleLinkFromCallback({
+        linkCodeHash: linkHash,
+        subId: String(gUser.sub).slice(0, 64),
+        email: normalizeWebEmail(gUser.email),
+      });
+      return renderGoogleLinkResultPage(linkResult.ok, linkResult.error);
     }
 
     const bridgeToken = signBridgeToken(
@@ -720,45 +767,32 @@ export async function handleAuthOAuthRoutes(
       return sendJson({ ok: false, error: 'invalid_email' }, 400);
     }
 
-    const existingAcc = await db.query<{
-      user_id: string | number;
-      email: string;
-      display_name: string | null;
-      nickname_changes: number | null;
-      referral_code: string | null;
-      is_banned: boolean;
-      cheat_reason: string | null;
-    }>(
-      `select w.user_id, w.email, p.display_name, p.nickname_changes, p.referral_code, p.is_banned, p.cheat_reason
-       from web_accounts w
-       join players p on p.user_id = w.user_id
-       where w.email = $1`,
-      [email]
-    );
-    const existing = existingAcc.rows[0];
+    const existing = await resolveUserIdForGoogle(subId, email);
     if (existing) {
-      if (existing.is_banned) {
+      if (existing.isBanned) {
         return sendJson(
-          { error: 'account_banned', reason: existing.cheat_reason || 'integrity_violation' },
+          { error: 'account_banned', reason: existing.cheatReason || 'integrity_violation' },
           403
         );
       }
-      const uid = Number(existing.user_id);
+      const uid = existing.userId;
       const referralCode =
-        typeof existing.referral_code === 'string' && existing.referral_code
-          ? existing.referral_code
+        typeof existing.referralCode === 'string' && existing.referralCode
+          ? existing.referralCode
           : generateReferralCode(uid, 0);
       const displayName =
-        typeof existing.display_name === 'string' && existing.display_name
-          ? existing.display_name
+        typeof existing.displayName === 'string' && existing.displayName
+          ? existing.displayName
           : sanitizeWebDisplayName(rawMetaName, email);
       const nicknameChanges = Math.max(
         0,
-        Math.min(1, Math.trunc(Number(existing.nickname_changes) || 0))
+        Math.min(1, Math.trunc(Number(existing.nicknameChanges) || 0))
       );
 
       await Promise.all([
-        db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]),
+        existing.source === 'web_account'
+          ? db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid])
+          : Promise.resolve(),
         db.query(`update players set updated_at = now() where user_id = $1`, [uid]),
       ]);
 
@@ -817,6 +851,7 @@ export async function handleAuthOAuthRoutes(
     if (!identity) {
       return sendJson({ ok: false, error: 'invalid_init_data' }, 401);
     }
+    const probeUid = await resolveUserIdForTelegram(identity.id);
     const [playerRes, saveRes] = await Promise.all([
       db.query<{
         display_name: string | null;
@@ -828,11 +863,11 @@ export async function handleAuthOAuthRoutes(
       }>(
         `select display_name, net_worth, balance, stars_balance, migrated_from_region, exported_to_region
          from players where user_id = $1`,
-        [identity.id]
+        [probeUid]
       ),
       db.query<{ state: Record<string, unknown> | null }>(
         `select state from saves where user_id = $1`,
-        [identity.id]
+        [probeUid]
       ),
     ]);
     const p = playerRes.rows[0] || null;

@@ -25,6 +25,7 @@ import {
   resolvePeerServerBaseUrl,
   resolveServerRegionTag,
 } from './routes/transferRoutes';
+import { handleAccountLinkRoutes } from './routes/accountLinkRoutes';
 
 export {
   approveTelegramAuthLinkFromWebhook,
@@ -57,6 +58,9 @@ export interface ExtraRoutesContext {
   googleClientId: string;
   googleClientSecret: string;
   marketSecret?: string;
+  resendApiKey?: string;
+  authEmailFrom?: string;
+  isProduction?: boolean;
 }
 
 export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Response | null> {
@@ -75,6 +79,9 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     googleClientId,
     googleClientSecret,
     marketSecret,
+    resendApiKey,
+    authEmailFrom,
+    isProduction,
   } = ctx;
 
   // --- Rich Share Cards (Bot API 8.0) -------------------------------------
@@ -120,6 +127,25 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     googleClientSecret,
   });
   if (authOAuthResponse) return authOAuthResponse;
+
+  // --- Account Linking (Telegram <-> Google <-> Email on primary user_id) ---
+  const accountLinkResponse = await handleAccountLinkRoutes({
+    req,
+    path,
+    url,
+    sendJson,
+    readJson,
+    authUserId,
+    botToken,
+    resolveTelegramBotUsername,
+    publicBaseUrl,
+    googleClientId,
+    googleClientSecret,
+    resendApiKey,
+    authEmailFrom,
+    isProduction,
+  });
+  if (accountLinkResponse) return accountLinkResponse;
 
   // --- Billing, Stars top-up, Robokassa, Promo codes, Ads -----------------
   const billingResponse = await handleBillingRoutes({

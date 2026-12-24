@@ -108,20 +108,157 @@ interface TransferAccountRow {
   referral_code?: string | null;
 }
 
+export interface TransferIdentityBundle {
+  userId: number | null;
+  telegramId: number | null;
+  googleSub: string | null;
+  emails: string[];
+  linkedProviders: Array<'telegram' | 'google' | 'email'>;
+}
+
+export type TransferMatchReason = 'telegram' | 'google' | 'email';
+
+export function doTransferAccountsMatch(
+  target: Pick<TransferIdentityBundle, 'telegramId' | 'googleSub' | 'emails'>,
+  source: Pick<TransferIdentityBundle, 'telegramId' | 'googleSub' | 'emails'>
+): { matched: true; matchedBy: TransferMatchReason } | { matched: false } {
+  if (
+    target.telegramId &&
+    source.telegramId &&
+    Number.isSafeInteger(target.telegramId) &&
+    target.telegramId === source.telegramId
+  ) {
+    return { matched: true, matchedBy: 'telegram' };
+  }
+  if (target.googleSub && source.googleSub && target.googleSub === source.googleSub) {
+    return { matched: true, matchedBy: 'google' };
+  }
+  const sourceEmailSet = new Set(source.emails.map((e) => normalizeWebEmail(e)).filter(Boolean));
+  for (const e of target.emails) {
+    const norm = normalizeWebEmail(e);
+    if (norm && sourceEmailSet.has(norm)) {
+      return { matched: true, matchedBy: 'email' };
+    }
+  }
+  return { matched: false };
+}
+
+function buildIdentityBundle(
+  uid: number | null,
+  webEmail: string | null,
+  linkRows: Array<{ provider: string; external_id: string; label: string }>
+): TransferIdentityBundle {
+  let telegramId: number | null = uid && uid < 9_000_000_000_000 ? uid : null;
+  let googleSub: string | null = null;
+  const emailSet = new Set<string>();
+  const providerSet = new Set<'telegram' | 'google' | 'email'>();
+
+  if (uid && uid < 9_000_000_000_000) providerSet.add('telegram');
+  if (webEmail) {
+    const norm = normalizeWebEmail(webEmail);
+    if (norm) emailSet.add(norm);
+  }
+  for (const row of linkRows) {
+    if (row.provider === 'telegram') {
+      const n = Number(row.external_id);
+      if (Number.isSafeInteger(n) && n > 0) {
+        telegramId = n;
+        providerSet.add('telegram');
+      }
+    } else if (row.provider === 'google') {
+      const sub = String(row.external_id || '').trim();
+      if (sub) {
+        googleSub = sub;
+        providerSet.add('google');
+      }
+      const norm = normalizeWebEmail(row.label);
+      if (norm) emailSet.add(norm);
+    } else if (row.provider === 'email') {
+      const norm = normalizeWebEmail(row.external_id || row.label);
+      if (norm) {
+        emailSet.add(norm);
+        providerSet.add('email');
+      }
+    }
+  }
+  return {
+    userId: uid,
+    telegramId,
+    googleSub,
+    emails: Array.from(emailSet),
+    linkedProviders: Array.from(providerSet),
+  };
+}
+
 async function loadLocalTransferAccount(params: {
   userId?: number;
+  telegramId?: number;
+  googleSub?: string;
   email?: string;
 }): Promise<{
   player: TransferAccountRow | null;
   state: Record<string, unknown> | null;
   coins: unknown[] | null;
   email: string | null;
+  identities: TransferIdentityBundle;
 }> {
   let resolvedUserId =
     typeof params.userId === 'number' && Number.isSafeInteger(params.userId) && params.userId > 0
       ? params.userId
       : 0;
+  const reqTgId =
+    typeof params.telegramId === 'number' &&
+    Number.isSafeInteger(params.telegramId) &&
+    params.telegramId > 0
+      ? params.telegramId
+      : 0;
+  const reqGoogleSub = typeof params.googleSub === 'string' ? params.googleSub.trim().slice(0, 64) : '';
   let resolvedEmail: string | null = params.email ? normalizeWebEmail(params.email) : null;
+
+  // If a direct userId was requested but is actually linked as a Telegram alias to a web account, follow the link
+  if (resolvedUserId > 0 && resolvedUserId < 9_000_000_000_000) {
+    try {
+      const alias = await db.query<{ user_id: string }>(
+        `select user_id from account_links where provider = 'telegram' and external_id = $1 limit 1`,
+        [String(resolvedUserId)]
+      );
+      if (alias.rows[0]) resolvedUserId = Number(alias.rows[0].user_id);
+    } catch {
+      // ignore if account_links migration not yet applied
+    }
+  }
+
+  // Fallback lookups by linked Telegram ID, Google sub, or email
+  if (!resolvedUserId && reqTgId) {
+    try {
+      const byTgLink = await db.query<{ user_id: string }>(
+        `select user_id from account_links where provider = 'telegram' and external_id = $1 limit 1`,
+        [String(reqTgId)]
+      );
+      if (byTgLink.rows[0]) resolvedUserId = Number(byTgLink.rows[0].user_id);
+    } catch {
+      // ignore
+    }
+    if (!resolvedUserId) {
+      const byTgPlayer = await db.query<{ user_id: string }>(
+        `select user_id from players where user_id = $1 limit 1`,
+        [reqTgId]
+      );
+      if (byTgPlayer.rows[0]) resolvedUserId = Number(byTgPlayer.rows[0].user_id);
+    }
+  }
+
+  if (!resolvedUserId && reqGoogleSub) {
+    try {
+      const byGoogle = await db.query<{ user_id: string }>(
+        `select user_id from account_links where provider = 'google' and external_id = $1 limit 1`,
+        [reqGoogleSub]
+      );
+      if (byGoogle.rows[0]) resolvedUserId = Number(byGoogle.rows[0].user_id);
+    } catch {
+      // ignore
+    }
+  }
 
   if (!resolvedUserId && resolvedEmail) {
     const byEmail = await db.query<{ user_id: string; email: string }>(
@@ -131,14 +268,33 @@ async function loadLocalTransferAccount(params: {
     if (byEmail.rows[0]) {
       resolvedUserId = Number(byEmail.rows[0].user_id);
       resolvedEmail = normalizeWebEmail(byEmail.rows[0].email);
+    } else {
+      try {
+        const byLinkEmail = await db.query<{ user_id: string }>(
+          `select user_id from account_links
+           where (provider = 'email' and lower(external_id) = lower($1))
+              or (provider = 'google' and lower(label) = lower($1))
+           limit 1`,
+          [resolvedEmail]
+        );
+        if (byLinkEmail.rows[0]) resolvedUserId = Number(byLinkEmail.rows[0].user_id);
+      } catch {
+        // ignore
+      }
     }
   }
 
   if (!resolvedUserId || !Number.isSafeInteger(resolvedUserId) || resolvedUserId <= 0) {
-    return { player: null, state: null, coins: null, email: resolvedEmail };
+    return {
+      player: null,
+      state: null,
+      coins: null,
+      email: resolvedEmail,
+      identities: buildIdentityBundle(null, resolvedEmail, []),
+    };
   }
 
-  const [playerRes, saveRes, webRes] = await Promise.all([
+  const [playerRes, saveRes, webRes, linksRes] = await Promise.all([
     db.query<TransferAccountRow>(
       `select user_id, display_name, nickname_changes, net_worth, balance, stars_balance,
               is_banned, migrated_from_region, exported_to_region, referral_code
@@ -149,23 +305,41 @@ async function loadLocalTransferAccount(params: {
       `select state, coins from saves where user_id = $1`,
       [resolvedUserId]
     ),
-    resolvedUserId >= 9_000_000_000_000
-      ? db.query<{ email: string }>(`select email from web_accounts where user_id = $1`, [
-          resolvedUserId,
-        ])
-      : Promise.resolve({ rows: [] as Array<{ email: string }> }),
+    db.query<{ email: string; password_hash: string }>(
+      `select email, password_hash from web_accounts where user_id = $1`,
+      [resolvedUserId]
+    ),
+    db
+      .query<{ provider: string; external_id: string; label: string }>(
+        `select provider, external_id, label from account_links where user_id = $1`,
+        [resolvedUserId]
+      )
+      .catch(() => ({ rows: [] as Array<{ provider: string; external_id: string; label: string }> })),
   ]);
 
   const player = playerRes.rows[0] || null;
-  const email = webRes.rows[0]?.email
-    ? normalizeWebEmail(webRes.rows[0].email)
-    : resolvedEmail;
+  const webRow = webRes.rows[0] || null;
+  const links = [...linksRes.rows];
+  if (webRow) {
+    if (webRow.password_hash.startsWith('oauth:google:')) {
+      const gSub = webRow.password_hash.slice('oauth:google:'.length).trim().slice(0, 64);
+      if (gSub && !links.some((l) => l.provider === 'google')) {
+        links.push({ provider: 'google', external_id: gSub, label: webRow.email });
+      }
+    } else if (!links.some((l) => l.provider === 'email')) {
+      links.push({ provider: 'email', external_id: webRow.email, label: webRow.email });
+    }
+  }
+
+  const identities = buildIdentityBundle(player ? Number(player.user_id) : null, webRow?.email || resolvedEmail, links);
+  const email = identities.emails[0] || null;
 
   return {
     player,
     state: saveRes.rows[0]?.state || null,
     coins: Array.isArray(saveRes.rows[0]?.coins) ? saveRes.rows[0].coins : null,
     email,
+    identities,
   };
 }
 
@@ -180,6 +354,10 @@ function summarizeAccount(
       userId: null,
       provider: null,
       email: loaded.email,
+      emails: loaded.identities.emails,
+      telegramId: loaded.identities.telegramId,
+      googleSub: loaded.identities.googleSub,
+      linkedProviders: loaded.identities.linkedProviders,
       displayName: '',
       hasSave: false,
       day: 0,
@@ -210,6 +388,10 @@ function summarizeAccount(
     userId: uid,
     provider: uid >= 9_000_000_000_000 ? ('web' as const) : ('telegram' as const),
     email: loaded.email,
+    emails: loaded.identities.emails,
+    telegramId: loaded.identities.telegramId,
+    googleSub: loaded.identities.googleSub,
+    linkedProviders: loaded.identities.linkedProviders,
     displayName: loaded.player.display_name || 'CryptoHobo',
     hasSave: summary.hasSave,
     day: summary.day,
@@ -268,25 +450,36 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
     const targetRegion: ServerRegionTag | '' =
       body?.targetRegion === 'ru' ? 'ru' : body?.targetRegion === 'eu' ? 'eu' : '';
     const action =
-      body?.action === 'commit' ? 'commit' : body?.action === 'inspect' ? 'inspect' : 'preview';
+      body?.action === 'commit'
+        ? 'commit'
+        : body?.action === 'rollback'
+          ? 'rollback'
+          : body?.action === 'inspect'
+            ? 'inspect'
+            : 'preview';
 
     const requestedUid = Number(body?.targetUserId || 0);
+    const requestedTgId = Number(body?.telegramId || 0);
+    const requestedGoogleSub =
+      typeof body?.googleSub === 'string' ? body.googleSub.trim().slice(0, 64) : '';
     const requestedEmail =
       typeof body?.email === 'string' && body.email.trim() ? normalizeWebEmail(body.email) : '';
     const lookupUid =
       Number.isSafeInteger(requestedUid) && requestedUid > 0
         ? requestedUid
-        : adminOk && userId
+        : adminOk && userId && !requestedEmail && !requestedTgId && !requestedGoogleSub
           ? userId
           : 0;
 
-    if (!lookupUid && !requestedEmail) {
+    if (!lookupUid && !requestedEmail && !requestedTgId && !requestedGoogleSub) {
       return sendJson({ ok: false, error: 'invalid_target_user_id' }, 400);
     }
 
     if (action === 'inspect') {
       const loaded = await loadLocalTransferAccount({
         userId: lookupUid || undefined,
+        telegramId: Number.isSafeInteger(requestedTgId) && requestedTgId > 0 ? requestedTgId : undefined,
+        googleSub: requestedGoogleSub || undefined,
         email: requestedEmail || undefined,
       });
       return sendJson({ ok: true, ...summarizeAccount(currentServerRegion, loaded) });
@@ -299,9 +492,49 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
 
     const loadedForPreview = await loadLocalTransferAccount({
       userId: lookupUid || undefined,
+      telegramId: Number.isSafeInteger(requestedTgId) && requestedTgId > 0 ? requestedTgId : undefined,
+      googleSub: requestedGoogleSub || undefined,
       email: requestedEmail || undefined,
     });
     const resolvedSourceUid = loadedForPreview.player ? Number(loadedForPreview.player.user_id) : 0;
+
+    if (action === 'rollback') {
+      if (!resolvedSourceUid) return sendJson({ ok: false, error: 'source_save_empty' }, 404);
+      const restoreStars = Math.max(0, Math.floor(Number(body?.starsToRestore) || 0));
+      await withTransaction(async (tx) => {
+        const pRes = await tx.query<{ exported_to_region: string | null; stars_balance: number | null }>(
+          `select exported_to_region, stars_balance from players where user_id = $1 for update`,
+          [resolvedSourceUid]
+        );
+        const p = pRes.rows[0];
+        if (!p || p.exported_to_region !== targetRegion) return;
+        const curStars = Math.max(0, Math.floor(Number(p.stars_balance) || 0));
+        await tx.query(
+          `update players
+           set exported_to_region = null,
+               migrated_at = null,
+               stars_balance = case when $2 = 0 then $3 else stars_balance end,
+               updated_at = now()
+           where user_id = $1`,
+          [resolvedSourceUid, curStars, restoreStars]
+        );
+        const sRes = await tx.query<{ state: Record<string, unknown> | null }>(
+          `select state from saves where user_id = $1 for update`,
+          [resolvedSourceUid]
+        );
+        const st = sRes.rows[0]?.state;
+        if (st && typeof st === 'object' && !Array.isArray(st) && st.exportedToRegion === targetRegion) {
+          const nextSt: Record<string, unknown> = { ...st };
+          delete nextSt.exportedToRegion;
+          delete nextSt.exportedAtMs;
+          await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+            resolvedSourceUid,
+            JSON.stringify(nextSt),
+          ]);
+        }
+      });
+      return sendJson({ ok: true, rolledBack: true });
+    }
 
     if (action === 'preview') {
       const p = loadedForPreview.player;
@@ -328,6 +561,10 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
         userId: resolvedSourceUid,
         provider: resolvedSourceUid >= 9_000_000_000_000 ? 'web' : 'telegram',
         email: loadedForPreview.email,
+        emails: loadedForPreview.identities.emails,
+        telegramId: loadedForPreview.identities.telegramId,
+        googleSub: loadedForPreview.identities.googleSub,
+        linkedProviders: loadedForPreview.identities.linkedProviders,
         displayName: p.display_name || 'CryptoHobo',
         nicknameChanges: Math.max(0, Math.floor(Number(p.nickname_changes) || 0)),
         starsBalance: summary.starsBalance,
@@ -399,6 +636,7 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
         status: 200,
         body: {
           ok: true,
+          sourceUserId: resolvedSourceUid,
           starsTransferred: summary.starsBalance,
           exportedToRegion: targetRegion,
         },
@@ -454,17 +692,33 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
   // Admin: Inspect target player's transfer status on BOTH local and peer servers
   if (path === '/api/admin/transfer/status' && req.method === 'POST') {
     const body = await readJson(req, 4_000);
-    const targetUserId = Number(body?.targetUserId || 0);
-    if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+    const rawTargetUid = Number(body?.targetUserId || 0);
+    const rawEmail = typeof body?.email === 'string' && body.email.trim() ? normalizeWebEmail(body.email) : '';
+    const hasValidUid = Number.isSafeInteger(rawTargetUid) && rawTargetUid > 0;
+    if (!hasValidUid && !rawEmail) {
       return sendJson({ ok: false, error: 'invalid_target_user_id' }, 400);
     }
 
-    const localLoaded = await loadLocalTransferAccount({ userId: targetUserId });
+    const localLoaded = await loadLocalTransferAccount({
+      userId: hasValidUid ? rawTargetUid : undefined,
+      email: rawEmail || undefined,
+    });
     const localSummary = summarizeAccount(currentServerRegion, localLoaded);
-    const peerLookupPayload =
-      localSummary.provider === 'web' && localSummary.email
-        ? { action: 'inspect', email: localSummary.email }
-        : { action: 'inspect', targetUserId };
+    const peerLookupPayload: Record<string, unknown> = {
+      action: 'inspect',
+      ...(localLoaded.identities.telegramId ? { telegramId: localLoaded.identities.telegramId } : {}),
+      ...(localLoaded.identities.googleSub ? { googleSub: localLoaded.identities.googleSub } : {}),
+      ...(localLoaded.identities.emails[0]
+        ? { email: localLoaded.identities.emails[0] }
+        : rawEmail
+          ? { email: rawEmail }
+          : {}),
+      ...(localSummary.userId
+        ? { targetUserId: localSummary.userId }
+        : hasValidUid
+          ? { targetUserId: rawTargetUid }
+          : {}),
+    };
 
     let peerResult: Record<string, unknown> | null = null;
     let peerError: string | null = null;
@@ -481,19 +735,41 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
 
     const peerSummary = peerResult as {
       exists?: boolean;
+      userId?: number | null;
+      telegramId?: number | null;
+      googleSub?: string | null;
+      email?: string | null;
+      emails?: string[];
       hasSave?: boolean;
       canExport?: boolean;
       canImport?: boolean;
-      migratedFromRegion?: string | null;
-      exportedToRegion?: string | null;
     } | null;
+
+    const matchOutcome =
+      localSummary.exists && peerSummary?.exists
+        ? doTransferAccountsMatch(localLoaded.identities, {
+            telegramId:
+              typeof peerSummary.telegramId === 'number'
+                ? peerSummary.telegramId
+                : peerSummary.userId && peerSummary.userId < 9_000_000_000_000
+                  ? peerSummary.userId
+                  : null,
+            googleSub: typeof peerSummary.googleSub === 'string' ? peerSummary.googleSub : null,
+            emails: Array.isArray(peerSummary.emails)
+              ? peerSummary.emails
+              : peerSummary.email
+                ? [peerSummary.email]
+                : [],
+          })
+        : ({ matched: false } as const);
 
     const canExecuteImport = Boolean(
       localSummary.exists &&
         localSummary.canImport &&
         peerSummary?.exists &&
         peerSummary?.hasSave &&
-        peerSummary?.canExport
+        peerSummary?.canExport &&
+        matchOutcome.matched
     );
 
     return sendJson({
@@ -504,6 +780,8 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
       peerError,
       local: localSummary,
       peer: peerResult,
+      accountsMatch: matchOutcome.matched,
+      matchedBy: matchOutcome.matched ? matchOutcome.matchedBy : null,
       canExecuteImport,
     });
   }
@@ -606,12 +884,13 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
       return sendJson({ ok: false, error: 'already_migrated' }, 409);
     }
 
-    const isTargetWeb = targetUserId >= 9_000_000_000_000;
     const targetEmail = targetLoaded.email ? normalizeWebEmail(targetLoaded.email) : '';
-    const peerBaseLookup =
-      isTargetWeb && targetEmail
-        ? { email: targetEmail }
-        : { targetUserId };
+    const peerBaseLookup: Record<string, unknown> = {
+      ...(targetLoaded.identities.telegramId ? { telegramId: targetLoaded.identities.telegramId } : {}),
+      ...(targetLoaded.identities.googleSub ? { googleSub: targetLoaded.identities.googleSub } : {}),
+      ...(targetLoaded.identities.emails[0] ? { email: targetLoaded.identities.emails[0] } : {}),
+      targetUserId: Number(targetPlayer.user_id),
+    };
 
     const previewRes = await callPeerWithSecret(sourceRegion, {
       ...peerBaseLookup,
@@ -626,12 +905,24 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
     const sourceUid = Number(previewData.userId || 0);
     const sourceEmail =
       typeof previewData.email === 'string' ? normalizeWebEmail(previewData.email) : '';
-    const isSourceWeb = sourceUid >= 9_000_000_000_000;
-    if (isTargetWeb) {
-      if (!isSourceWeb || !sourceEmail || !targetEmail || sourceEmail !== targetEmail) {
-        return sendJson({ ok: false, error: 'account_mismatch' }, 403);
-      }
-    } else if (!Number.isSafeInteger(sourceUid) || sourceUid !== targetUserId) {
+    const sourceIdentities: TransferIdentityBundle = {
+      userId: sourceUid || null,
+      telegramId:
+        typeof previewData.telegramId === 'number'
+          ? previewData.telegramId
+          : sourceUid > 0 && sourceUid < 9_000_000_000_000
+            ? sourceUid
+            : null,
+      googleSub: typeof previewData.googleSub === 'string' ? previewData.googleSub : null,
+      emails: Array.isArray(previewData.emails)
+        ? (previewData.emails as string[]).map((e) => normalizeWebEmail(e)).filter(Boolean)
+        : sourceEmail
+          ? [sourceEmail]
+          : [],
+      linkedProviders: [],
+    };
+    const matchRes = doTransferAccountsMatch(targetLoaded.identities, sourceIdentities);
+    if (!matchRes.matched) {
       return sendJson({ ok: false, error: 'account_mismatch' }, 403);
     }
 
@@ -691,6 +982,17 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
     }
     const starsTransferred = Math.max(0, Math.floor(Number(commitRes.data.starsTransferred) || 0));
 
+    const resolvedCommitUid = Number(commitRes.data.sourceUserId || sourceUid || 0);
+    const tryRollbackPeer = async () => {
+      await callPeerWithSecret(sourceRegion, {
+        ...peerBaseLookup,
+        ...(resolvedCommitUid > 0 ? { targetUserId: resolvedCommitUid } : {}),
+        targetRegion: currentServerRegion,
+        starsToRestore: starsTransferred,
+        action: 'rollback',
+      }).catch(() => {});
+    };
+
     const prevTargetRev = Math.max(0, Math.floor(Number(existingTargetState?.adminRevision) || 0));
     const prevTargetSeq = Math.max(0, Math.floor(Number(existingTargetState?.saveSeq) || 0));
     const peerSeq = Math.max(0, Math.floor(Number(clonedState.saveSeq) || 0));
@@ -711,91 +1013,100 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
         : '';
     const sourceNickChanges = Math.max(0, Math.floor(Number(previewData.nicknameChanges) || 0));
 
-    const importTxRes = await withTransaction(async (tx) => {
-      const lockedRes = await tx.query<{
-        stars_balance: number | null;
-        display_name: string | null;
-        nickname_changes: number | null;
-        migrated_from_region: string | null;
-        exported_to_region: string | null;
-      }>(
-        `select stars_balance, display_name, nickname_changes, migrated_from_region, exported_to_region
-         from players where user_id = $1 for update`,
-        [targetUserId]
-      );
-      const locked = lockedRes.rows[0];
-      if (!locked || locked.migrated_from_region || locked.exported_to_region) {
-        return { conflict: true as const };
-      }
-
-      let nextDisplayName = locked.display_name || 'CryptoHobo';
-      let nextNickChanges = Math.max(0, Math.floor(Number(locked.nickname_changes) || 0));
-      if (nextNickChanges === 0 && sourceDisplayName && sourceDisplayName !== nextDisplayName) {
-        const collision = await tx.query<{ user_id: string }>(
-          `select user_id from players where lower(display_name) = lower($1) and user_id <> $2 limit 1`,
-          [sourceDisplayName, targetUserId]
+    let importTxRes:
+      | { conflict: true }
+      | { conflict: false; starsBalance: number; displayName: string };
+    try {
+      importTxRes = await withTransaction(async (tx) => {
+        const lockedRes = await tx.query<{
+          stars_balance: number | null;
+          display_name: string | null;
+          nickname_changes: number | null;
+          migrated_from_region: string | null;
+          exported_to_region: string | null;
+        }>(
+          `select stars_balance, display_name, nickname_changes, migrated_from_region, exported_to_region
+           from players where user_id = $1 for update`,
+          [targetUserId]
         );
-        if (collision.rows.length === 0) {
-          nextDisplayName = sourceDisplayName;
-          nextNickChanges = sourceNickChanges;
+        const locked = lockedRes.rows[0];
+        if (!locked || locked.migrated_from_region || locked.exported_to_region) {
+          return { conflict: true as const };
         }
-      }
 
-      const nextStarsBalance =
-        Math.max(0, Math.floor(Number(locked.stars_balance) || 0)) + starsTransferred;
+        let nextDisplayName = locked.display_name || 'CryptoHobo';
+        let nextNickChanges = Math.max(0, Math.floor(Number(locked.nickname_changes) || 0));
+        if (nextNickChanges === 0 && sourceDisplayName && sourceDisplayName !== nextDisplayName) {
+          const collision = await tx.query<{ user_id: string }>(
+            `select user_id from players where lower(display_name) = lower($1) and user_id <> $2 limit 1`,
+            [sourceDisplayName, targetUserId]
+          );
+          if (collision.rows.length === 0) {
+            nextDisplayName = sourceDisplayName;
+            nextNickChanges = sourceNickChanges;
+          }
+        }
 
-      await tx.query(
-        `insert into saves (user_id, state, coins, updated_at)
-         values ($1, $2::jsonb, $3::jsonb, now())
-         on conflict (user_id) do update set
-           state = excluded.state, coins = excluded.coins, updated_at = now()`,
-        [targetUserId, JSON.stringify(finalState), JSON.stringify(verified.verifiedCoins)]
-      );
+        const nextStarsBalance =
+          Math.max(0, Math.floor(Number(locked.stars_balance) || 0)) + starsTransferred;
 
-      await tx.query(
-        `update players
-         set lang = $2,
-             balance = $3,
-             net_worth = $4,
-             season_points = $5,
-             season_number = $6,
-             league_id = $7,
-             syndicate_tag = '',
-             avatar = coalesce($8, avatar),
-             score_verified = true,
-             first_trades_count = greatest(first_trades_count, $9),
-             stars_balance = $10,
-             display_name = $11,
-             nickname_changes = $12,
-             migrated_from_region = $13,
-             migrated_at = now(),
-             last_verified_at = now(),
-             updated_at = now()
-         where user_id = $1`,
-        [
-          targetUserId,
-          verified.lang,
-          verified.balance,
-          verified.netWorth,
-          verified.seasonPoints,
-          verified.seasonNumber,
-          verified.leagueId,
-          verified.avatar,
-          verified.tradesCount,
-          nextStarsBalance,
-          nextDisplayName,
-          nextNickChanges,
-          sourceRegion,
-        ]
-      );
-      return {
-        conflict: false as const,
-        starsBalance: nextStarsBalance,
-        displayName: nextDisplayName,
-      };
-    });
+        await tx.query(
+          `insert into saves (user_id, state, coins, updated_at)
+           values ($1, $2::jsonb, $3::jsonb, now())
+           on conflict (user_id) do update set
+             state = excluded.state, coins = excluded.coins, updated_at = now()`,
+          [targetUserId, JSON.stringify(finalState), JSON.stringify(verified.verifiedCoins)]
+        );
+
+        await tx.query(
+          `update players
+           set lang = $2,
+               balance = $3,
+               net_worth = $4,
+               season_points = $5,
+               season_number = $6,
+               league_id = $7,
+               syndicate_tag = '',
+               avatar = coalesce($8, avatar),
+               score_verified = true,
+               first_trades_count = greatest(first_trades_count, $9),
+               stars_balance = $10,
+               display_name = $11,
+               nickname_changes = $12,
+               migrated_from_region = $13,
+               migrated_at = now(),
+               last_verified_at = now(),
+               updated_at = now()
+           where user_id = $1`,
+          [
+            targetUserId,
+            verified.lang,
+            verified.balance,
+            verified.netWorth,
+            verified.seasonPoints,
+            verified.seasonNumber,
+            verified.leagueId,
+            verified.avatar,
+            verified.tradesCount,
+            nextStarsBalance,
+            nextDisplayName,
+            nextNickChanges,
+            sourceRegion,
+          ]
+        );
+        return {
+          conflict: false as const,
+          starsBalance: nextStarsBalance,
+          displayName: nextDisplayName,
+        };
+      });
+    } catch {
+      await tryRollbackPeer();
+      return sendJson({ ok: false, error: 'import_failed_rolled_back' }, 500);
+    }
 
     if (importTxRes.conflict) {
+      await tryRollbackPeer();
       return sendJson({ ok: false, error: 'already_migrated' }, 409);
     }
 
@@ -804,6 +1115,7 @@ export async function handleTransferRoutes(ctx: TransferRoutesContext): Promise<
       targetUserId,
       migratedFromRegion: sourceRegion,
       targetRegion: currentServerRegion,
+      matchedBy: matchRes.matchedBy,
       starsTransferred,
       starsBalance: importTxRes.starsBalance,
       displayName: importTxRes.displayName,

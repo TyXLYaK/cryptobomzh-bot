@@ -684,3 +684,251 @@ export async function deleteMyAccount(): Promise<{ ok: boolean; error?: string }
   }
 }
 
+export type AccountLinkProvider = 'telegram' | 'google' | 'email';
+
+export interface AccountLinkMethodInfo {
+  linked: boolean;
+  isPrimary: boolean;
+  label: string;
+  canUnlink: boolean;
+}
+
+export interface AccountLinksSummary {
+  ok: true;
+  userId: number;
+  primaryKind: 'telegram' | 'web';
+  methods: Record<AccountLinkProvider, AccountLinkMethodInfo>;
+  providers: { google: boolean; telegram: boolean; email: boolean };
+}
+
+function authJsonHeaders(): HeadersInit {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${sessionState.token || ''}`,
+  };
+}
+
+export async function fetchAccountLinks(): Promise<{
+  ok: boolean;
+  data?: AccountLinksSummary;
+  error?: string;
+}> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links', {
+      headers: { Authorization: `Bearer ${sessionState.token}` },
+    });
+    const data = (await res.json().catch(() => null)) as
+      | (AccountLinksSummary & { error?: string })
+      | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'load_failed' };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function startTelegramAccountLink(): Promise<{
+  ok: boolean;
+  code?: string;
+  botUrl?: string;
+  error?: string;
+}> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/telegram/start', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      code?: string;
+      botUrl?: string;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !data.code || !data.botUrl) {
+      return { ok: false, error: data?.error || 'tg_link_failed' };
+    }
+    return { ok: true, code: data.code, botUrl: data.botUrl };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function pollTelegramAccountLink(code: string): Promise<{
+  ok: boolean;
+  status: 'pending' | 'linked' | 'conflict' | 'expired' | 'error';
+  data?: AccountLinksSummary;
+  label?: string;
+  error?: string;
+}> {
+  if (!sessionState.token) return { ok: false, status: 'error', error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/telegram/poll', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({ code }),
+    });
+    const data = (await res.json().catch(() => null)) as
+      | (AccountLinksSummary & { status?: string; label?: string; error?: string })
+      | null;
+    if (data?.status === 'pending') return { ok: true, status: 'pending' };
+    if (data?.status === 'linked' && data.ok) {
+      return { ok: true, status: 'linked', data, label: data.label };
+    }
+    if (data?.status === 'conflict') {
+      return { ok: false, status: 'conflict', error: data.error || 'telegram_already_linked' };
+    }
+    if (data?.status === 'expired') return { ok: false, status: 'expired' };
+    return { ok: false, status: 'error', error: data?.error || 'poll_failed' };
+  } catch {
+    return { ok: false, status: 'error', error: 'network_error' };
+  }
+}
+
+export async function startGoogleAccountLink(): Promise<{
+  ok: boolean;
+  code?: string;
+  authUrl?: string;
+  error?: string;
+}> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/google/start', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      code?: string;
+      authUrl?: string;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !data.code || !data.authUrl) {
+      return { ok: false, error: data?.error || 'google_link_failed' };
+    }
+    return { ok: true, code: data.code, authUrl: data.authUrl };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function pollGoogleAccountLink(code: string): Promise<{
+  ok: boolean;
+  status: 'pending' | 'linked' | 'conflict' | 'expired' | 'error';
+  data?: AccountLinksSummary;
+  label?: string;
+  error?: string;
+}> {
+  if (!sessionState.token) return { ok: false, status: 'error', error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/google/poll', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({ code }),
+    });
+    const data = (await res.json().catch(() => null)) as
+      | (AccountLinksSummary & { status?: string; label?: string; error?: string })
+      | null;
+    if (data?.status === 'pending') return { ok: true, status: 'pending' };
+    if (data?.status === 'linked' && data.ok) {
+      return { ok: true, status: 'linked', data, label: data.label };
+    }
+    if (data?.status === 'conflict') {
+      return { ok: false, status: 'conflict', error: data.error || 'google_already_linked' };
+    }
+    if (data?.status === 'expired') return { ok: false, status: 'expired' };
+    return { ok: false, status: 'error', error: data?.error || 'poll_failed' };
+  } catch {
+    return { ok: false, status: 'error', error: 'network_error' };
+  }
+}
+
+export async function sendEmailLinkCode(
+  email: string,
+  lang: 'ru' | 'en'
+): Promise<{ ok: boolean; cooldownSec?: number; retryAfterSec?: number; devCode?: string; error?: string }> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/email/send-code', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({ email, lang }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      cooldownSec?: number;
+      retryAfterSec?: number;
+      devCode?: string;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || 'email_send_failed',
+        retryAfterSec: data?.retryAfterSec,
+      };
+    }
+    return {
+      ok: true,
+      cooldownSec: data.cooldownSec,
+      devCode: data.devCode,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function confirmEmailAccountLink(params: {
+  email: string;
+  code: string;
+  password: string;
+}): Promise<{ ok: boolean; data?: AccountLinksSummary; error?: string }> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/email/confirm', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as
+      | (AccountLinksSummary & { error?: string })
+      | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'email_link_failed' };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function unlinkAccountProvider(provider: AccountLinkProvider): Promise<{
+  ok: boolean;
+  data?: AccountLinksSummary;
+  error?: string;
+}> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/links/unlink', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({ provider }),
+    });
+    const data = (await res.json().catch(() => null)) as
+      | (AccountLinksSummary & { error?: string })
+      | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'unlink_failed' };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+

@@ -103,7 +103,8 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
   if (
     path === '/api/auth/login' ||
     path === '/api/auth/register' ||
-    path === '/api/auth/send-code'
+    path === '/api/auth/send-code' ||
+    path.startsWith('/api/account/links/')
   ) {
     return { bucket: 'auth', limit: 20, windowMs: 60_000, keyBy: 'ip' };
   }

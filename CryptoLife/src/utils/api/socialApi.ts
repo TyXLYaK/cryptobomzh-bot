@@ -665,6 +665,9 @@ export interface AdminTransferAccountSide {
   userId: number | null;
   provider: 'web' | 'telegram' | null;
   email: string | null;
+  emails?: string[];
+  telegramId?: number | null;
+  linkedProviders?: Array<'telegram' | 'google' | 'email'>;
   displayName: string;
   hasSave: boolean;
   day: number;
@@ -686,14 +689,22 @@ export interface AdminTransferStatusResult {
   peerError?: string | null;
   local?: AdminTransferAccountSide;
   peer?: AdminTransferAccountSide | null;
+  accountsMatch?: boolean;
+  matchedBy?: 'telegram' | 'google' | 'email' | null;
   canExecuteImport?: boolean;
   error?: string;
 }
 
 export async function fetchAdminTransferStatus(
-  targetUserId: number
+  target: number | string
 ): Promise<AdminTransferStatusResult> {
   if (!sessionState.token || !sessionState.authIsAdmin) return { ok: false, error: 'forbidden' };
+  const payload =
+    typeof target === 'number'
+      ? { targetUserId: target }
+      : /^\d+$/.test(target.trim())
+        ? { targetUserId: Number(target.trim()) }
+        : { email: target.trim() };
   try {
     const res = await apiFetch('/admin/transfer/status', {
       method: 'POST',
@@ -701,7 +712,7 @@ export async function fetchAdminTransferStatus(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sessionState.token}`,
       },
-      body: JSON.stringify({ targetUserId }),
+      body: JSON.stringify(payload),
     });
     const data = (await res.json().catch(() => null)) as AdminTransferStatusResult | null;
     if (res.ok && data?.ok) return data;

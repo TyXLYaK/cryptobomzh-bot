@@ -9,6 +9,7 @@ import {
 } from '../auth';
 import { generateReferralCode } from '../extraRoutes';
 import { settleOfflineSpotLimitOrdersForUser } from '../offlineLimits';
+import { resolveUserIdForTelegram } from './accountLinkRoutes';
 import { touchPlayerPresence } from './shared';
 import {
   EMAIL_OTP_COOLDOWN_MS,
@@ -121,14 +122,19 @@ export async function handleAuthRoutes(ctx: AuthRouteContext): Promise<Response 
         const authSeasonNum =
           Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
 
+        const primaryUserId = await resolveUserIdForTelegram(identity.id);
+        const isLinkedWebPrimary = primaryUserId !== identity.id;
+
         const prevPlayerRes = await db.query<{
           display_name: string | null;
+          username: string | null;
           nickname_changes: number | null;
+          referral_code: string | null;
           is_banned: boolean;
           cheat_reason: string | null;
         }>(
-          `select display_name, nickname_changes, is_banned, cheat_reason from players where user_id = $1`,
-          [identity.id]
+          `select display_name, username, nickname_changes, referral_code, is_banned, cheat_reason from players where user_id = $1`,
+          [primaryUserId]
         );
         const prevPlayer = prevPlayerRes.rows[0] || null;
         if (prevPlayer?.is_banned) {
@@ -143,32 +149,49 @@ export async function handleAuthRoutes(ctx: AuthRouteContext): Promise<Response 
         const isNewAccount = !prevPlayer;
         const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(prevPlayer?.nickname_changes) || 0)));
         const effectiveDisplayName =
-          nicknameChanges > 0 && typeof prevPlayer?.display_name === 'string' && prevPlayer.display_name.trim()
+          isLinkedWebPrimary && typeof prevPlayer?.display_name === 'string' && prevPlayer.display_name.trim()
             ? prevPlayer.display_name.trim()
-            : identity.displayName;
+            : nicknameChanges > 0 && typeof prevPlayer?.display_name === 'string' && prevPlayer.display_name.trim()
+              ? prevPlayer.display_name.trim()
+              : identity.displayName;
 
-        const referralCode = generateReferralCode(identity.id, 0);
-        const upsertPlayerRes = await db.query<{
-          is_banned: boolean;
-          cheat_reason: string | null;
-          display_name: string;
-          nickname_changes: number;
-          referral_code: string | null;
-        }>(
-          `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
-           values ($1, $2, $3, $4, $5, $6)
-           on conflict (user_id) do update set
-             username = excluded.username,
-             display_name = case
-               when players.nickname_changes > 0 then players.display_name
-               else excluded.display_name
-             end,
-             referral_code = coalesce(nullif(players.referral_code, ''), excluded.referral_code),
-             traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
-             updated_at = now()
-           returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
-          [identity.id, identity.username, effectiveDisplayName, referralCode, incomingSource, authSeasonNum]
-        );
+        const referralCode =
+          isLinkedWebPrimary && prevPlayer?.referral_code
+            ? prevPlayer.referral_code
+            : generateReferralCode(primaryUserId, 0);
+        const upsertPlayerRes = isLinkedWebPrimary
+          ? await db.query<{
+              is_banned: boolean;
+              cheat_reason: string | null;
+              display_name: string;
+              nickname_changes: number;
+              referral_code: string | null;
+            }>(
+              `update players set updated_at = now() where user_id = $1
+               returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
+              [primaryUserId]
+            )
+          : await db.query<{
+              is_banned: boolean;
+              cheat_reason: string | null;
+              display_name: string;
+              nickname_changes: number;
+              referral_code: string | null;
+            }>(
+              `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
+               values ($1, $2, $3, $4, $5, $6)
+               on conflict (user_id) do update set
+                 username = excluded.username,
+                 display_name = case
+                   when players.nickname_changes > 0 then players.display_name
+                   else excluded.display_name
+                 end,
+                 referral_code = coalesce(nullif(players.referral_code, ''), excluded.referral_code),
+                 traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
+                 updated_at = now()
+               returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
+              [primaryUserId, identity.username, effectiveDisplayName, referralCode, incomingSource, authSeasonNum]
+            );
         const finalRow = upsertPlayerRes.rows[0];
         if (finalRow?.is_banned) {
           return sendJson(
@@ -184,7 +207,7 @@ export async function handleAuthRoutes(ctx: AuthRouteContext): Promise<Response 
 
         const settledAuth = await settleOfflineSpotLimitOrdersForUser(
           withTransaction,
-          identity.id,
+          primaryUserId,
           sharedServerMarket,
           MARKET_SECRET,
           Date.now()
@@ -194,7 +217,7 @@ export async function handleAuthRoutes(ctx: AuthRouteContext): Promise<Response 
           : await db
               .query<{ state: unknown; coins: unknown; updated_at: string }>(
                 `select state, coins, updated_at from saves where user_id = $1`,
-                [identity.id]
+                [primaryUserId]
               )
               .then((saveRes) => {
                 const saveRow = saveRes.rows[0] ?? null;
@@ -211,13 +234,18 @@ export async function handleAuthRoutes(ctx: AuthRouteContext): Promise<Response 
               });
 
         return sendJson({
-          token: signToken(identity.id),
-          user: { ...identity, displayName: finalDisplayName },
+          token: signToken(primaryUserId),
+          user: {
+            ...identity,
+            id: primaryUserId,
+            username: isLinkedWebPrimary ? (prevPlayer?.username || '') : identity.username,
+            displayName: finalDisplayName,
+          },
           referralCode: finalRow?.referral_code || referralCode,
           nicknameChanges: finalNicknameChanges,
           nicknameChangesLeft: Math.max(0, 1 - finalNicknameChanges),
           isNewAccount,
-          isAdmin: isAdminUser(identity.id),
+          isAdmin: isAdminUser(primaryUserId),
           mode: DEV_MODE ? 'dev' : 'prod',
           save: playerSave,
           ...(settledAuth && settledAuth.filledCount > 0

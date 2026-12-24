@@ -4,6 +4,7 @@ import { applyAdminGrantToSnapshot } from '../src/core/admin';
 import { BOOST_VAULT_CAPS, BOOST_VAULT_TICKETS } from '../src/core/boostVault';
 import { SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
 import {
+  doTransferAccountsMatch,
   handleTransferRoutes,
   resolveTransferSecret,
   sanitizePeerBaseUrl,
@@ -285,5 +286,129 @@ describe('admin-only cross-server transfer security', () => {
     expect(playersSrc.includes('addStars')).toBe(true);
     expect(tgSelectSrc.toLowerCase().includes('поддержк') || tgSelectSrc.toLowerCase().includes('админ')).toBe(true);
     expect(settingsRegSrc.toLowerCase().includes('поддержк') || settingsRegSrc.toLowerCase().includes('админ')).toBe(true);
+  });
+
+  test('doTransferAccountsMatch matches TG, linked TG↔web, Google sub, and case-insensitive emails, rejecting mismatches', () => {
+    // 1. Direct Telegram match
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: 123456789, googleSub: null, emails: [] },
+        { telegramId: 123456789, googleSub: null, emails: [] }
+      )
+    ).toEqual({ matched: true, matchedBy: 'telegram' });
+
+    // 2. Web-primary account with linked Telegram ↔ Telegram-primary account on peer
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: 123456789, googleSub: 'g-web-1', emails: ['player@example.com'] },
+        { telegramId: 123456789, googleSub: null, emails: [] }
+      )
+    ).toEqual({ matched: true, matchedBy: 'telegram' });
+
+    // 3. Google sub match (e.g. TG-primary with linked Google ↔ Google-primary)
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: 111, googleSub: 'google-sub-abc', emails: [] },
+        { telegramId: null, googleSub: 'google-sub-abc', emails: [] }
+      )
+    ).toEqual({ matched: true, matchedBy: 'google' });
+
+    // 4. Case-insensitive email match across linked email/Google labels
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: 111, googleSub: null, emails: ['User@Example.COM'] },
+        { telegramId: null, googleSub: 'other-sub', emails: ['user@example.com'] }
+      )
+    ).toEqual({ matched: true, matchedBy: 'email' });
+
+    // 5. Priority: telegram wins when multiple identifiers match
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: 555, googleSub: 'sub-555', emails: ['a@b.ru'] },
+        { telegramId: 555, googleSub: 'sub-555', emails: ['a@b.ru'] }
+      )
+    ).toEqual({ matched: true, matchedBy: 'telegram' });
+
+    // 6. Complete mismatch rejected
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: 111, googleSub: 'sub-a', emails: ['a@example.com'] },
+        { telegramId: 222, googleSub: 'sub-b', emails: ['b@example.com'] }
+      )
+    ).toEqual({ matched: false });
+
+    // 7. Empty identities never match
+    expect(
+      doTransferAccountsMatch(
+        { telegramId: null, googleSub: null, emails: [] },
+        { telegramId: null, googleSub: null, emails: [] }
+      )
+    ).toEqual({ matched: false });
+  });
+
+  test('/api/transfer/export-snapshot action=rollback enforces secret/admin auth and validates payload', async () => {
+    const unauth = await handleTransferRoutes(
+      makeTransferCtx({
+        path: '/api/transfer/export-snapshot',
+        userId: null,
+        body: { action: 'rollback' },
+      })
+    );
+    expect(unauth?.status).toBe(401);
+
+    const playerRes = await handleTransferRoutes(
+      makeTransferCtx({
+        path: '/api/transfer/export-snapshot',
+        userId: PLAYER_ID,
+        body: { action: 'rollback' },
+      })
+    );
+    expect(playerRes?.status).toBe(403);
+
+    const wrongSecret = await handleTransferRoutes(
+      makeTransferCtx({
+        path: '/api/transfer/export-snapshot',
+        userId: null,
+        headers: { 'X-Transfer-Secret': 'bad' },
+        body: { action: 'rollback' },
+      })
+    );
+    expect(wrongSecret?.status).toBe(401);
+
+    const validSecret = await handleTransferRoutes(
+      makeTransferCtx({
+        path: '/api/transfer/export-snapshot',
+        userId: null,
+        headers: { 'X-Transfer-Secret': 'test-transfer-secret-xyz' },
+        body: { action: 'rollback' },
+      })
+    );
+    expect(validSecret?.status).toBe(400);
+    const data = (await validSecret?.json()) as { error?: string };
+    expect(data.error).toBe('invalid_target_user_id');
+  });
+
+  test('transferRoutes and AdminTransferTab expose rollback, email lookup, and linked-provider matching', async () => {
+    const [routesSrc, tabSrc, socialApiSrc] = await Promise.all([
+      readFile(new URL('./routes/transferRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/admin/AdminTransferTab.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api/socialApi.ts', import.meta.url), 'utf8'),
+    ]);
+
+    expect(routesSrc.includes("action === 'rollback'")).toBe(true);
+    expect(routesSrc.includes('tryRollbackPeer')).toBe(true);
+    expect(routesSrc.includes('doTransferAccountsMatch')).toBe(true);
+    expect(routesSrc.includes('import_failed_rolled_back')).toBe(true);
+    expect(routesSrc.includes('account_links')).toBe(true);
+
+    expect(tabSrc.includes('accountsMatch')).toBe(true);
+    expect(tabSrc.includes('linkedProviders')).toBe(true);
+    expect(tabSrc.includes('import_failed_rolled_back')).toBe(true);
+    expect(tabSrc.includes('resolvedLocalUserId')).toBe(true);
+    expect(tabSrc.includes('@')).toBe(true);
+
+    expect(socialApiSrc.includes('accountsMatch')).toBe(true);
+    expect(socialApiSrc.includes('matchedBy')).toBe(true);
+    expect(socialApiSrc.includes('linkedProviders')).toBe(true);
   });
 });
