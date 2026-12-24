@@ -5,11 +5,23 @@ import {
   WHALE_DURATION_SEC,
   WHALE_FAIR_PRICES,
 } from '../data/gameData';
-import type { Coin, CoinId, FuturesPosition } from '../types/game';
+import type {
+  Coin,
+  CoinId,
+  FuturesPosition,
+  GridBotHistoryEntry,
+  GridBotPosition,
+} from '../types/game';
 import {
   evaluateFuturesTriggerAtPrice,
   type FuturesCloseReasonCode,
 } from './futuresSettlement';
+import {
+  getActiveWhaleCoinAtMs,
+  getGridLevelPrices,
+  GRID_BOT_LIMITS,
+  stepSingleGridBotAtPrice,
+} from './gridBot';
 import {
   getCoinInternalDecimals,
   getCoinPriceBounds,
@@ -812,6 +824,179 @@ export class ServerMarketEngine {
     }
 
     return null;
+  }
+
+  /**
+   * Replays a single active Spot Grid Bot across the authoritative server price curve
+   * up to `GRID_BOT_LIMITS.maxOfflineReplayMs` (12h) using adaptive stride.
+   */
+  public replayGridBotOffline(
+    bot: GridBotPosition,
+    fromMs: number,
+    toMs: number,
+    day: number,
+    secret: string
+  ): {
+    bot: GridBotPosition | null;
+    changed: boolean;
+    fillsCount: number;
+    stopLoss: { coinId: CoinId; pnlUsd: number; returnedUsd: number } | null;
+    historyEntry: GridBotHistoryEntry | null;
+  } {
+    const batch = this.replayGridBotsOffline([bot], fromMs, toMs, day, secret);
+    return {
+      bot: batch.bots[0] ?? null,
+      changed: batch.changed,
+      fillsCount: batch.fillsCount,
+      stopLoss: batch.stopLosses[0] ?? null,
+      historyEntry: batch.historyEntries[0] ?? null,
+    };
+  }
+
+  /**
+   * Single-pass batched offline replay for all active Spot Grid Bots of a player.
+   * Walks each 15-minute authoritative market window ONCE across all bots (up to 12h),
+   * respecting per-bot `lastEvalAtMs` watermarks for strict idempotency.
+   */
+  public replayGridBotsOffline(
+    bots: GridBotPosition[],
+    savedAtMs: number,
+    toMs: number,
+    day: number,
+    secret: string
+  ): {
+    bots: GridBotPosition[];
+    changed: boolean;
+    fillsCount: number;
+    stopLosses: Array<{ coinId: CoinId; pnlUsd: number; returnedUsd: number }>;
+    historyEntries: GridBotHistoryEntry[];
+  } {
+    if (!Array.isArray(bots) || bots.length === 0) {
+      return { bots: [], changed: false, fillsCount: 0, stopLosses: [], historyEntries: [] };
+    }
+
+    const endMs = Math.max(0, Math.floor(toMs));
+    const endTick = Math.floor(endMs / PRICE_TICK_MS);
+    const maxLookbackFloorMs = Math.max(0, endMs - GRID_BOT_LIMITS.maxOfflineReplayMs);
+
+    interface ActiveReplayItem {
+      bot: GridBotPosition;
+      cIdx: number;
+      startTick: number;
+      levelPrices: number[];
+      stopped: boolean;
+    }
+
+    const items: ActiveReplayItem[] = [];
+    let minStartTick = endTick + 1;
+
+    for (const bot of bots) {
+      const cIdx = COIN_INDEX_BY_ID[bot.coinId];
+      if (cIdx === undefined) {
+        items.push({
+          bot,
+          cIdx: -1,
+          startTick: endTick + 1,
+          levelPrices: [],
+          stopped: false,
+        });
+        continue;
+      }
+      const watermarkMs = Math.max(
+        savedAtMs,
+        Number(bot.startedAtMs) || 0,
+        Number(bot.lastEvalAtMs) || 0
+      );
+      const effectiveFromMs = Math.max(maxLookbackFloorMs, watermarkMs);
+      // Start strictly after the already-evaluated tick to prevent duplicate fills
+      const botStartTick = Math.floor(effectiveFromMs / PRICE_TICK_MS) + 1;
+      if (botStartTick <= endTick && botStartTick < minStartTick) {
+        minStartTick = botStartTick;
+      }
+      const safeLevels = Math.max(2, Math.min(12, Math.floor(bot.levels)));
+      items.push({
+        bot,
+        cIdx,
+        startTick: botStartTick,
+        levelPrices: getGridLevelPrices(bot.lowerPrice, bot.upperPrice, safeLevels),
+        stopped: false,
+      });
+    }
+
+    if (minStartTick > endTick) {
+      return { bots, changed: false, fillsCount: 0, stopLosses: [], historyEntries: [] };
+    }
+
+    const totalTicks = endTick - minStartTick + 1;
+    // Exact 1-tick resolution up to 30m; 4s stride up to 4h; ~9.6s stride up to 12h
+    const stride = totalTicks <= 2250 ? 1 : totalTicks <= 18_000 ? 5 : 12;
+
+    let curWinId = Math.floor(minStartTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+    let changed = false;
+    let fillsCount = 0;
+    const stopLosses: Array<{ coinId: CoinId; pnlUsd: number; returnedUsd: number }> = [];
+    const historyEntries: GridBotHistoryEntry[] = [];
+
+    const evalAtTick = (t: number, tickNowMs: number, isFinal: boolean) => {
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      const localIdx = t - curWinId * MARKET_WINDOW_TICKS;
+      const whaleCoinId = getActiveWhaleCoinAtMs(tickNowMs);
+
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.stopped || it.cIdx < 0 || t < it.startTick) continue;
+        const p = win.prices[it.cIdx][localIdx];
+        const res = stepSingleGridBotAtPrice(it.bot, p, tickNowMs, day, {
+          levelPrices: it.levelPrices,
+          whaleCoinId,
+          stampEvalAtMs: isFinal,
+        });
+        if (res.stopLoss) {
+          it.stopped = true;
+          changed = true;
+          stopLosses.push(res.stopLoss);
+          if (res.historyEntry) historyEntries.unshift(res.historyEntry);
+          continue;
+        }
+        if (res.changed) {
+          changed = true;
+          fillsCount += res.fillsCount;
+        }
+        if (res.bot) {
+          it.bot = res.bot;
+        }
+      }
+    };
+
+    for (let t = minStartTick; t <= endTick; t += stride) {
+      const isFinal = t === endTick;
+      const tickNowMs = isFinal ? endMs : Math.min(endMs, t * PRICE_TICK_MS);
+      evalAtTick(t, tickNowMs, isFinal);
+    }
+
+    if ((endTick - minStartTick) % stride !== 0) {
+      evalAtTick(endTick, endMs, true);
+    }
+
+    const nextBots: GridBotPosition[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (!items[i].stopped) {
+        nextBots.push(items[i].bot);
+      }
+    }
+
+    return {
+      bots: nextBots,
+      changed,
+      fillsCount,
+      stopLosses,
+      historyEntries,
+    };
   }
 }
 

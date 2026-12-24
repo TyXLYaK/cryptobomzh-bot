@@ -112,7 +112,10 @@ import {
   subscribeNativePaymentReturn,
   type ApkUpdateInfo,
 } from './utils/appUpdate';
-import { syncApkNotificationsLifecycle } from './utils/apkNotifications';
+import {
+  syncApkNotificationsLifecycle,
+  updateApkNotificationStateSnapshot,
+} from './utils/apkNotifications';
 import {
   getSafeTelegramCommunityUrl,
   getStoreChannel,
@@ -601,12 +604,21 @@ export default function App() {
   }, [coins, priceAlerts, notify, playSfx]);
 
   useEffect(() => {
+    updateApkNotificationStateSnapshot({
+      lastStreakClaimDate: state.lastStreakClaimDate,
+      focus: state.focus,
+    });
+  }, [state.lastStreakClaimDate, state.focus]);
+
+  useEffect(() => {
     void syncApkNotificationsLifecycle({
       enabled: state.tgNotificationsEnabled !== false,
       lang: state.lang,
       authenticated: hasSession(),
+      lastStreakClaimDate: state.lastStreakClaimDate,
+      focus: stateRef.current.focus,
     });
-  }, [state.tgNotificationsEnabled, state.lang, authProfileTick, serverRegion]);
+  }, [state.tgNotificationsEnabled, state.lang, state.lastStreakClaimDate, authProfileTick, serverRegion]);
 
   const triggerMaxStressEffect = useCallback(() => {
     setStressShakeSeq((prev) => prev + 1);
@@ -1739,6 +1751,14 @@ export default function App() {
       } else if (ctx === 'market:p2p') {
         if (unlocks.p2p) {
           updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'p2p' }));
+        }
+      } else if (ctx === 'market:staking') {
+        if (unlocks.staking) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'staking' }));
+        }
+      } else if (ctx === 'market:grid') {
+        if (unlocks.grid_bot) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'grid' }));
         }
       } else if (ctx === 'city:shop') {
         updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'shop' }));

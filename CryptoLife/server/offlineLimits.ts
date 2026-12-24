@@ -2,6 +2,7 @@ import {
   settleFuturesPositionAtPrice,
   type OfflineFuturesCloseSummary,
 } from '../src/core/futuresSettlement';
+import { GRID_BOT_LIMITS } from '../src/core/gridBot';
 import {
   buildLimitFillNote,
   formatOrderPrice,
@@ -10,24 +11,32 @@ import {
 } from '../src/core/limitOrders';
 import type { ServerMarketEngine } from '../src/core/marketFeed';
 import { hydrateState } from '../src/core/save';
-import type { Coin, GameState } from '../src/types/game';
+import type { Coin, CoinId, GameState, GridBotHistoryEntry } from '../src/types/game';
 import { formatUsd, getNetWorth, getSeasonPoints } from '../src/utils/gameEngine';
 import type { DbAdapter } from './db';
 import { notifyPlayerViaTelegramBot } from './extraRoutes';
 import { parseUpdatedAtMs } from './routes/shared';
+
+export interface OfflineGridStopSummary {
+  coinId: CoinId;
+  pnlUsd: number;
+  returnedUsd: number;
+}
 
 export interface SettleOfflineLimitOrdersResult {
   settled: boolean;
   filledCount: number;
   filledOrders: FilledLimitOrderSummary[];
   futuresClose: OfflineFuturesCloseSummary | null;
+  gridFillsCount?: number;
+  gridStopLosses?: OfflineGridStopSummary[];
   save: { state: GameState; coins: unknown[]; updated_at: string } | null;
 }
 
 /**
- * Atomically checks and settles any spot limit orders AND open futures positions
- * (Take Profit, Stop Loss, Liquidation + Shield) that crossed their target price on the
- * authoritative server market while the player was offline.
+ * Atomically checks and settles any spot limit orders, open futures positions
+ * (Take Profit, Stop Loss, Liquidation + Shield), AND active Spot Grid Bots
+ * that crossed levels or Stop-Loss on the authoritative server market while offline.
  *
  * Uses `FOR UPDATE` on `saves` and bumps both `saveSeq` and `adminRevision` so:
  * - Concurrent background sweep and `/api/state` calls can never double-fill or double-close.
@@ -46,7 +55,15 @@ export async function settleOfflineSpotLimitOrdersForUser(
   }
 ): Promise<SettleOfflineLimitOrdersResult> {
   if (!Number.isSafeInteger(uid) || uid <= 0) {
-    return { settled: false, filledCount: 0, filledOrders: [], futuresClose: null, save: null };
+    return {
+      settled: false,
+      filledCount: 0,
+      filledOrders: [],
+      futuresClose: null,
+      gridFillsCount: 0,
+      gridStopLosses: [],
+      save: null,
+    };
   }
 
   const txResult = await runInTx<SettleOfflineLimitOrdersResult>(async (tx) => {
@@ -56,20 +73,31 @@ export async function settleOfflineSpotLimitOrdersForUser(
     );
     const row = saveRes.rows[0];
     if (!row || !row.state || typeof row.state !== 'object' || Array.isArray(row.state)) {
-      return { settled: false, filledCount: 0, filledOrders: [], futuresClose: null, save: null };
-    }
-
-    const rawState = row.state as Record<string, unknown>;
-    const rawOrders = Array.isArray(rawState.spotLimitOrders) ? rawState.spotLimitOrders : [];
-    const hasRawFutures = Boolean(
-      rawState.futuresPos && typeof rawState.futuresPos === 'object' && !Array.isArray(rawState.futuresPos)
-    );
-    if (rawOrders.length === 0 && !hasRawFutures) {
       return {
         settled: false,
         filledCount: 0,
         filledOrders: [],
         futuresClose: null,
+        gridFillsCount: 0,
+        gridStopLosses: [],
+        save: null,
+      };
+    }
+
+    const rawState = row.state as Record<string, unknown>;
+    const rawOrders = Array.isArray(rawState.spotLimitOrders) ? rawState.spotLimitOrders : [];
+    const rawGridBots = Array.isArray(rawState.gridBots) ? rawState.gridBots : [];
+    const hasRawFutures = Boolean(
+      rawState.futuresPos && typeof rawState.futuresPos === 'object' && !Array.isArray(rawState.futuresPos)
+    );
+    if (rawOrders.length === 0 && !hasRawFutures && rawGridBots.length === 0) {
+      return {
+        settled: false,
+        filledCount: 0,
+        filledOrders: [],
+        futuresClose: null,
+        gridFillsCount: 0,
+        gridStopLosses: [],
         save: {
           state: row.state as GameState,
           coins: Array.isArray(row.coins) ? row.coins : [],
@@ -89,15 +117,18 @@ export async function settleOfflineSpotLimitOrdersForUser(
       savedAtMs
     );
     const currentState = hydrated.state;
+    const activeGridBots = Array.isArray(currentState.gridBots) ? currentState.gridBots : [];
     if (
       currentState.gameOverReason ||
-      (currentState.spotLimitOrders.length === 0 && !currentState.futuresPos)
+      (currentState.spotLimitOrders.length === 0 && !currentState.futuresPos && activeGridBots.length === 0)
     ) {
       return {
         settled: false,
         filledCount: 0,
         filledOrders: [],
         futuresClose: null,
+        gridFillsCount: 0,
+        gridStopLosses: [],
         save: {
           state: row.state as GameState,
           coins: Array.isArray(row.coins) ? row.coins : [],
@@ -157,12 +188,49 @@ export async function settleOfflineSpotLimitOrdersForUser(
       }
     }
 
-    if (filledCount <= 0 && !futuresClose) {
+    let gridFillsCount = 0;
+    let gridChanged = false;
+    const gridStopLosses: OfflineGridStopSummary[] = [];
+    if (activeGridBots.length > 0 && nowMs > savedAtMs + 2_000) {
+      const replayed = market.replayGridBotsOffline(
+        activeGridBots,
+        savedAtMs,
+        nowMs,
+        workingState.day,
+        marketSecret
+      );
+      if (replayed.changed) {
+        gridChanged = true;
+        gridFillsCount = replayed.fillsCount;
+        let slCash = 0;
+        for (const sl of replayed.stopLosses) {
+          slCash += sl.returnedUsd;
+          gridStopLosses.push(sl);
+        }
+        const prevHist: GridBotHistoryEntry[] = Array.isArray(workingState.gridBotHistory)
+          ? workingState.gridBotHistory
+          : [];
+        const nextHist =
+          replayed.historyEntries.length > 0
+            ? [...replayed.historyEntries, ...prevHist].slice(0, GRID_BOT_LIMITS.maxHistoryEntries)
+            : prevHist;
+        workingState = {
+          ...workingState,
+          balance: Number((workingState.balance + slCash).toFixed(2)),
+          gridBots: replayed.bots,
+          gridBotHistory: nextHist,
+        };
+      }
+    }
+
+    if (filledCount <= 0 && !futuresClose && !gridChanged) {
       return {
         settled: false,
         filledCount: 0,
         filledOrders: [],
         futuresClose: null,
+        gridFillsCount: 0,
+        gridStopLosses: [],
         save: {
           state: row.state as GameState,
           coins: Array.isArray(row.coins) ? row.coins : [],
@@ -216,6 +284,8 @@ export async function settleOfflineSpotLimitOrdersForUser(
       filledCount,
       filledOrders,
       futuresClose,
+      gridFillsCount,
+      gridStopLosses,
       save: {
         state: nextState,
         coins: liveCoins,
@@ -266,6 +336,18 @@ export async function settleOfflineSpotLimitOrdersForUser(
         title: en ? `Futures closed (${fc.coinId})` : `Фьючерс закрыт (${fc.coinId})`,
       });
     }
+    if (txResult.gridStopLosses && txResult.gridStopLosses.length > 0) {
+      const firstSl = txResult.gridStopLosses[0];
+      const pnlSign = firstSl.pnlUsd >= 0 ? '+' : '-';
+      const pnlStr = `${pnlSign}${formatUsd(Math.abs(firstSl.pnlUsd), 2)}`;
+      const msg = en
+        ? `Offline Grid Bot Stop-Loss triggered (${firstSl.coinId}): returned ${formatUsd(firstSl.returnedUsd)} (${pnlStr})`
+        : `Стоп-лосс грид-бота в оффлайне (${firstSl.coinId}): возвращено ${formatUsd(firstSl.returnedUsd)} (${pnlStr})`;
+      await notifyPlayerViaTelegramBot(options.botToken, uid, msg, {
+        category: 'limit_filled',
+        title: en ? `Grid Stop-Loss (${firstSl.coinId})` : `Стоп-лосс бота (${firstSl.coinId})`,
+      });
+    }
   }
 
   return txResult;
@@ -273,7 +355,7 @@ export async function settleOfflineSpotLimitOrdersForUser(
 
 /**
  * Lightweight periodic background sweep that checks only offline players (inactive >= 90s)
- * who currently hold active spot limit orders OR an open futures position in their cloud save.
+ * who currently hold active spot limit orders, open futures, OR active Grid Bots in their cloud save.
  */
 export async function runOfflineLimitOrderSweep(
   db: DbAdapter,
@@ -296,6 +378,8 @@ export async function runOfflineLimitOrderSweep(
          (jsonb_typeof(s.state->'spotLimitOrders') = 'array'
           and jsonb_array_length(s.state->'spotLimitOrders') > 0)
          or (s.state ? 'futuresPos' and jsonb_typeof(s.state->'futuresPos') = 'object')
+         or (jsonb_typeof(s.state->'gridBots') = 'array'
+          and jsonb_array_length(s.state->'gridBots') > 0)
        )
      order by s.updated_at asc
      limit 60`
@@ -319,7 +403,10 @@ export async function runOfflineLimitOrderSweep(
           sendPush: row.tg_notifications_enabled !== false,
         }
       );
-      if (res.settled && (res.filledCount > 0 || res.futuresClose)) {
+      if (
+        res.settled &&
+        (res.filledCount > 0 || res.futuresClose || (res.gridFillsCount ?? 0) > 0 || (res.gridStopLosses?.length ?? 0) > 0)
+      ) {
         playersSettled += 1;
         ordersFilled += res.filledCount;
         if (res.futuresClose) futuresClosed += 1;

@@ -13,6 +13,7 @@ import {
   type OptionDurationSec,
   type SideJobId,
   type SpotSide,
+  type StakingTermId,
 } from '../../types/game';
 import { type Rng } from '../rng';
 import { getTradingChallengeWindow } from '../tradingChallenge';
@@ -116,7 +117,23 @@ export type GameCommand =
       game: 'mafia' | 'battleship' | 'battleship_bot' | 'race';
       won: boolean;
       nowMs?: number;
-    };
+    }
+  | { type: 'openStake'; coinId: CoinId; termId: StakingTermId; qty: number; nowMs?: number }
+  | { type: 'claimStakeReward'; positionId: string; nowMs?: number }
+  | { type: 'compoundStake'; positionId: string; nowMs?: number }
+  | { type: 'unstakePosition'; positionId: string; confirmEarly?: boolean; nowMs?: number }
+  | {
+      type: 'openGridBot';
+      coinId: CoinId;
+      lowerPrice: number;
+      upperPrice: number;
+      levels: number;
+      budgetUsd: number;
+      stopLossBelowPct?: number | null;
+      nowMs?: number;
+    }
+  | { type: 'harvestGridBotProfit'; botId: string; nowMs?: number }
+  | { type: 'stopGridBot'; botId: string; keepCoins?: boolean; nowMs?: number };
 
 export type CommandSfx =
   | 'click'

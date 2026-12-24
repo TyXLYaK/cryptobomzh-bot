@@ -567,12 +567,12 @@ describe('save hydration & migration hardening', () => {
     });
     expect(migratedFriends.state.activeTab).toBe('referral');
 
-    // Legacy activeTab='p2p' migrates into Market panel with marketTradeTab='p2p' when unlocked (Stage 4 -> 6 trades)
+    // Legacy activeTab='p2p' migrates into Market panel with marketTradeTab='p2p' when unlocked (Stage 6 -> 7 trades)
     const migratedP2p = hydrateState({
       version: 3,
       state: {
         activeTab: 'p2p',
-        stats: { ...createInitialState().stats, tradesCount: 6 },
+        stats: { ...createInitialState().stats, tradesCount: 7 },
       },
     });
     expect(migratedP2p.state.activeTab).toBe('market');
@@ -1106,8 +1106,8 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
   });
 });
 
-describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => {
-  test('gates all 8 progressive stages strictly sequentially, unlocks Clans early at Stage 4, and blocks windfall mass-unlocks', () => {
+describe('10-stage progressive newbie unlocks & 5-step beginner tutorial', () => {
+  test('gates all 10 progressive stages strictly sequentially, unlocks Clans at Stage 4, Staking at Stage 5, Grid Bot at Stage 8, and blocks windfall mass-unlocks', () => {
     const coins = createInitialCoins();
     const fresh = createInitialState();
     expect(FEATURE_UNLOCK_ORDER).toEqual([
@@ -1115,8 +1115,10 @@ describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => 
       'limit_orders',
       'social',
       'clans',
+      'staking',
       'p2p',
       'options',
+      'grid_bot',
       'listing',
       'futures',
     ]);
@@ -1133,6 +1135,8 @@ describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => 
     );
     expect(windfallOneTrade.bank).toBe(true);
     expect(windfallOneTrade.limit_orders).toBe(false);
+    expect(windfallOneTrade.staking).toBe(false);
+    expect(windfallOneTrade.grid_bot).toBe(false);
     expect(windfallOneTrade.futures).toBe(false);
     expect(windfallOneTrade.clans).toBe(false);
 
@@ -1168,16 +1172,35 @@ describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => 
     expect(stageThree.social).toBe(true);
     expect(stageThree.clans).toBe(false);
 
-    // Early Clans unlock at Stage 4 via 5 trades (or upgrading housing after Stage 3)
+    // Early Clans unlock at Stage 4 via 5 trades; Staking (Stage 5) still locked on starter housing
     const stageFourClans = getUnlockedFeatures(
       { ...fresh, stats: { ...fresh.stats, tradesCount: 5 } },
       coins
     );
     expect(stageFourClans.social).toBe(true);
     expect(stageFourClans.clans).toBe(true);
+    expect(stageFourClans.staking).toBe(false);
     expect(stageFourClans.p2p).toBe(false);
 
-    // Full progressive chain via incremental trades opens all 8 stages by 12 trades
+    // Stage 5 Staking unlocks at 6 trades (or housing upgrade after Clans); Grid Bot stays locked until Stage 8
+    const stageFiveStaking = getUnlockedFeatures(
+      { ...fresh, stats: { ...fresh.stats, tradesCount: 6 } },
+      coins
+    );
+    expect(stageFiveStaking.staking).toBe(true);
+    expect(stageFiveStaking.p2p).toBe(false);
+    expect(stageFiveStaking.grid_bot).toBe(false);
+
+    // Stage 8 Grid Bot unlocks at 10 trades (after Options); Listing stays locked until 11 trades
+    const stageEightGrid = getUnlockedFeatures(
+      { ...fresh, stats: { ...fresh.stats, tradesCount: 10 } },
+      coins
+    );
+    expect(stageEightGrid.options).toBe(true);
+    expect(stageEightGrid.grid_bot).toBe(true);
+    expect(stageEightGrid.listing).toBe(false);
+
+    // Full progressive chain via incremental trades opens all 10 stages by 12 trades
     const allUnlocked = getUnlockedFeatures(
       { ...fresh, stats: { ...fresh.stats, tradesCount: 12 } },
       coins
@@ -1187,7 +1210,7 @@ describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => 
     }
   });
 
-  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 20 screens including Whale Waves', () => {
+  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 22 screens including Staking & Grid Bot', () => {
     expect(TUTORIAL_STEPS).toBe(5);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
@@ -1199,7 +1222,7 @@ describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => 
     expect(TUTORIAL_CONTENT[4].ruTitle).toContain('Склад');
     expect(TUTORIAL_CONTENT[4].enTitle).toContain('Boost Vault');
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(20);
+    expect(contexts.length).toBe(22);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {
@@ -1214,6 +1237,8 @@ describe('8-stage progressive newbie unlocks & 5-step beginner tutorial', () => 
     expect(CONTEXT_TOURS['social:season'].some((s) => s.ruTitle.includes('Склад'))).toBe(true);
     expect(CONTEXT_TOURS['market:whales'].length).toBeGreaterThanOrEqual(3);
     expect(CONTEXT_TOURS['market:whales'].some((s) => s.ruBody.includes(':50'))).toBe(true);
+    expect(CONTEXT_TOURS['market:staking'].length).toBeGreaterThanOrEqual(2);
+    expect(CONTEXT_TOURS['market:grid'].length).toBeGreaterThanOrEqual(2);
     expect(TUTORIAL_CONTENT[0].practiceScenario).toBe('spot');
     expect(CONTEXT_TOURS['market:spot'].some((s) => s.practiceScenario === 'spot')).toBe(true);
     expect(CONTEXT_TOURS['market:limit'].some((s) => s.practiceScenario === 'limit')).toBe(true);

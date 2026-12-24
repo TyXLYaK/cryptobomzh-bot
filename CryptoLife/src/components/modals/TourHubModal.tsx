@@ -38,6 +38,8 @@ export const TourHubModal: React.FC<TourHubModalProps> = ({
     if (!unlockedFeatures) return false;
     if (ctx === 'market:limit') return !unlockedFeatures.limit_orders;
     if (ctx === 'market:options') return !unlockedFeatures.options;
+    if (ctx === 'market:staking') return !unlockedFeatures.staking;
+    if (ctx === 'market:grid') return !unlockedFeatures.grid_bot;
     if (ctx === 'market:futures') return !unlockedFeatures.futures;
     if (ctx === 'market:listing') return !unlockedFeatures.listing;
     if (ctx === 'market:p2p') return !unlockedFeatures.p2p;
@@ -57,10 +59,12 @@ export const TourHubModal: React.FC<TourHubModalProps> = ({
         { ctx: 'market:spot' },
         { ctx: 'market:whales', badge: ':50–:59' },
         { ctx: 'market:limit' },
-        { ctx: 'market:options' },
-        { ctx: 'market:futures' },
-        { ctx: 'market:listing' },
+        { ctx: 'market:staking' },
         { ctx: 'market:p2p' },
+        { ctx: 'market:options' },
+        { ctx: 'market:grid' },
+        { ctx: 'market:listing' },
+        { ctx: 'market:futures' },
       ],
     },
     {

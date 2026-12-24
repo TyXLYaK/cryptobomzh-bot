@@ -18,38 +18,89 @@ const DEVICE_TOKEN_STORAGE_KEY = 'cryptobomzh_fcm_token_v1';
 // Only enable FCM registration when the APK build actually included google-services.json.
 const FCM_PUSH_ENABLED = import.meta.env.VITE_FCM_PUSH_ENABLED === '1';
 
-const REMINDER_DELAY_FIRST_MS = 16 * 3600_000; // 16 hours after leaving
+const REMINDER_DELAY_FIRST_MS = 22 * 3600_000; // 22 hours after leaving (never fires same evening after morning session)
 const REMINDER_DELAY_SECOND_MS = 48 * 3600_000; // 48 hours after leaving
 
-const REMINDER_VARIANTS_RU: Array<{ title: string; body: string }> = [
-  {
-    title: 'Рынок CryptoHobo движется',
-    body: 'Проверь курсы монет, P2P-сделки и ежедневный бонус.',
-  },
-  {
-    title: 'Энергия восстановлена',
-    body: 'Время для новых сделок на бирже или заглянуть в клан.',
-  },
-  {
-    title: 'Портфель ждёт тебя',
-    body: 'Проверь позиции и место в рейтинге сезона.',
-  },
-];
+function getLocalDateKeyForReminder(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
-const REMINDER_VARIANTS_EN: Array<{ title: string; body: string }> = [
-  {
-    title: 'CryptoHobo market is moving',
-    body: 'Check coin prices, P2P offers, and your daily bonus.',
-  },
-  {
-    title: 'Energy restored',
-    body: 'Good time for fresh trades or checking in with your clan.',
-  },
-  {
-    title: 'Portfolio is waiting',
-    body: 'Check open positions and the season leaderboard.',
-  },
-];
+export function shiftOutOfQuietHours(targetMs: number): Date {
+  const dt = new Date(targetMs);
+  const hour = dt.getHours();
+  if (hour >= 23) {
+    dt.setDate(dt.getDate() + 1);
+    dt.setHours(9, 30, 0, 0);
+  } else if (hour < 9) {
+    dt.setHours(9, 30, 0, 0);
+  }
+  return dt;
+}
+
+export function buildComebackReminderCopy(params: {
+  lang: 'ru' | 'en';
+  fireAt: Date;
+  lastStreakClaimDate?: string | null;
+  focus?: number;
+  slot: 1 | 2;
+}): { title: string; body: string } {
+  const en = params.lang === 'en';
+  const fireDateKey = getLocalDateKeyForReminder(params.fireAt);
+  const dailyBonusAvailable =
+    !params.lastStreakClaimDate || params.lastStreakClaimDate < fireDateKey;
+  const energyLowWhenLeft = typeof params.focus === 'number' && Number.isFinite(params.focus) && params.focus < 75;
+
+  if (params.slot === 1) {
+    if (dailyBonusAvailable) {
+      return en
+        ? {
+            title: 'CryptoHobo market is moving',
+            body: 'Check coin prices, P2P offers, and claim your new daily bonus.',
+          }
+        : {
+            title: 'Рынок CryptoHobo движется',
+            body: 'Проверь курсы монет, P2P-сделки и забери новый ежедневный бонус.',
+          };
+    }
+    if (energyLowWhenLeft) {
+      return en
+        ? {
+            title: 'Energy restored',
+            body: 'Good time for fresh trades or checking in with your clan.',
+          }
+        : {
+            title: 'Энергия восстановлена',
+            body: 'Время для новых сделок на бирже или заглянуть в клан.',
+          };
+    }
+    return en
+      ? {
+          title: 'CryptoHobo market is moving',
+          body: 'Check coin prices, open positions, and active P2P offers.',
+        }
+      : {
+          title: 'Рынок CryptoHobo движется',
+          body: 'Проверь курсы монет, открытые позиции и активные P2P-сделки.',
+        };
+  }
+
+  return en
+    ? {
+        title: 'Portfolio is waiting',
+        body: dailyBonusAvailable
+          ? 'Check your positions, season rank, and daily reward.'
+          : 'Check open positions and the season leaderboard.',
+      }
+    : {
+        title: 'Портфель ждёт тебя',
+        body: dailyBonusAvailable
+          ? 'Проверь позиции, место в рейтинге сезона и ежедневную награду.'
+          : 'Проверь позиции и место в рейтинге сезона.',
+      };
+}
 
 function compactShadeText(raw: string, maxLen: number): string {
   const cleaned = String(raw || '')
@@ -82,11 +133,27 @@ let activeConfig: {
   enabled: boolean;
   lang: 'ru' | 'en';
   authenticated: boolean;
+  lastStreakClaimDate: string | null;
+  focus: number;
 } = {
   enabled: true,
   lang: 'ru',
   authenticated: false,
+  lastStreakClaimDate: null,
+  focus: 100,
 };
+
+export function updateApkNotificationStateSnapshot(snapshot: {
+  lastStreakClaimDate?: string | null;
+  focus?: number;
+}): void {
+  if (snapshot.lastStreakClaimDate !== undefined) {
+    activeConfig.lastStreakClaimDate = snapshot.lastStreakClaimDate || null;
+  }
+  if (typeof snapshot.focus === 'number' && Number.isFinite(snapshot.focus)) {
+    activeConfig.focus = snapshot.focus;
+  }
+}
 
 const deliveredLocalIds = new Set<number>();
 
@@ -166,13 +233,28 @@ async function cancelComebackReminders(): Promise<void> {
 export async function rescheduleComebackReminders(): Promise<void> {
   if (!isNativeApp()) return;
   await cancelComebackReminders();
+  if (!activeConfig.enabled) return;
   const ok = await ensureChannelsAndPermissions();
   if (!ok) return;
 
-  const variants = activeConfig.lang === 'en' ? REMINDER_VARIANTS_EN : REMINDER_VARIANTS_RU;
-  const idx = Math.floor(Date.now() / 86_400_000) % variants.length;
-  const first = variants[idx];
-  const second = variants[(idx + 1) % variants.length];
+  const nowMs = Date.now();
+  const firstAt = shiftOutOfQuietHours(nowMs + REMINDER_DELAY_FIRST_MS);
+  const secondAt = shiftOutOfQuietHours(nowMs + REMINDER_DELAY_SECOND_MS);
+
+  const first = buildComebackReminderCopy({
+    lang: activeConfig.lang,
+    fireAt: firstAt,
+    lastStreakClaimDate: activeConfig.lastStreakClaimDate,
+    focus: activeConfig.focus,
+    slot: 1,
+  });
+  const second = buildComebackReminderCopy({
+    lang: activeConfig.lang,
+    fireAt: secondAt,
+    lastStreakClaimDate: activeConfig.lastStreakClaimDate,
+    focus: activeConfig.focus,
+    slot: 2,
+  });
 
   try {
     const { LocalNotifications } = await getLocalNotifications();
@@ -183,7 +265,7 @@ export async function rescheduleComebackReminders(): Promise<void> {
           title: first.title,
           body: first.body,
           channelId: CHANNEL_REMINDERS,
-          schedule: { at: new Date(Date.now() + REMINDER_DELAY_FIRST_MS), allowWhileIdle: true },
+          schedule: { at: firstAt, allowWhileIdle: true },
           autoCancel: true,
         },
         {
@@ -191,7 +273,7 @@ export async function rescheduleComebackReminders(): Promise<void> {
           title: second.title,
           body: second.body,
           channelId: CHANNEL_REMINDERS,
-          schedule: { at: new Date(Date.now() + REMINDER_DELAY_SECOND_MS), allowWhileIdle: true },
+          schedule: { at: secondAt, allowWhileIdle: true },
           autoCancel: true,
         },
       ],
@@ -350,13 +432,27 @@ export async function syncApkNotificationsLifecycle(params: {
   enabled: boolean;
   lang: 'ru' | 'en';
   authenticated: boolean;
+  lastStreakClaimDate?: string | null;
+  focus?: number;
 }): Promise<void> {
-  activeConfig = { ...params };
+  activeConfig = {
+    ...activeConfig,
+    enabled: params.enabled,
+    lang: params.lang,
+    authenticated: params.authenticated,
+    ...(params.lastStreakClaimDate !== undefined
+      ? { lastStreakClaimDate: params.lastStreakClaimDate || null }
+      : {}),
+    ...(typeof params.focus === 'number' && Number.isFinite(params.focus)
+      ? { focus: params.focus }
+      : {}),
+  };
   if (!isNativeApp()) return;
 
   try {
-    await ensureChannelsAndPermissions();
-    // Comeback reminders are always kept active on Android APK
+    if (params.enabled) {
+      await ensureChannelsAndPermissions();
+    }
     await rescheduleComebackReminders();
   } catch {
     // Never block FCM push registration if local notification setup fails on a device

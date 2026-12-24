@@ -39,8 +39,10 @@ export const FEATURE_UNLOCK_ORDER: FeatureUnlockId[] = [
   'limit_orders',
   'social',
   'clans',
+  'staking',
   'p2p',
   'options',
+  'grid_bot',
   'listing',
   'futures',
 ];
@@ -187,9 +189,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Treasury perks cut fees and raise ⚡/🧠 caps to 220; leadership auto-passes to the senior deputy if the leader leaves.',
     ],
     ruTip:
-      'Вступи в клан или сделай 6 сделок, чтобы открыть живой P2P-обменник с игроками!',
+      'Улучши жильё или сделай 6 сделок, чтобы открыть Крипто-стейкинг и получать ежедневный % в монете!',
     enTip:
-      'Join a clan or reach 6 trades to unlock the live player-to-player P2P Exchange next!',
+      'Upgrade housing or reach 6 trades to unlock Crypto Staking and earn daily coin yield!',
     ruCta: 'Открыть Кланы',
     enCta: 'Open Clans',
     targetTab: 'clans',
@@ -205,14 +207,57 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     }),
   },
 
+  staking: {
+    id: 'staking',
+    icon: '🪙',
+    accentClass: 'emerald',
+    ruName: 'Крипто-стейкинг',
+    enName: 'Crypto Staking',
+    ruBadge: 'Этап 5 | Доход в монете',
+    enBadge: 'Stage 5 | Coin Yield',
+    ruSummary:
+      'Вкладывай купленные монеты в пулы под 0.8–2.4%+/день: выбирай гибкий вывод или срочный лок 24ч / 72ч с более высокой ставкой.',
+    enSummary:
+      'Lock held coins into pools earning 0.8–2.4%+/day: pick Flexible instant exit or higher-yield 24h / 72h locks.',
+    ruSteps: [
+      'Открой «Биржа» → «Стейкинг»: выбери монету на балансе и пул (Без лока, 24ч или 72ч).',
+      'Забирай или реинвестируй проценты до заполнения буфера (24ч/36ч), чтобы начисления не встали на паузу и росла серия.',
+      'Срочные пулы после лока размораживаются 1ч / 3ч без процентов (курс продолжает двигаться) — планируй выход заранее.',
+    ],
+    enSteps: [
+      'Open Exchange → Staking: pick a held coin and choose Flexible, 24h, or 72h Pro lock.',
+      'Claim or compound before the 24h/36h yield buffer fills to keep rewards flowing and build your streak bonus.',
+      'Fixed pools have a 1h / 3h unbonding cooldown (0% yield while price still moves) — plan exits ahead of pumps.',
+    ],
+    ruTip:
+      'Открой 1 вклад в Стейкинге, вступи в клан или сделай 7 сделок — сразу откроется P2P-обменник с игроками!',
+    enTip:
+      'Open 1 stake, join a clan, or reach 7 trades to unlock the player-to-player P2P Exchange next!',
+    ruCta: 'Открыть Стейкинг',
+    enCta: 'Open Staking',
+    targetTab: 'market',
+    targetMarketTab: 'staking',
+    tourContextId: 'market:staking',
+    requiresFeature: 'clans',
+    checkOwnCondition: (s) =>
+      s.housingId !== 'home_box' ||
+      (s.stakingPositions?.length || 0) > 0 ||
+      (s.stakingHistory?.length || 0) > 0 ||
+      s.stats.tradesCount >= 6,
+    progressText: (s) => ({
+      ru: `Улучши жильё или сделай 6 сделок (${Math.min(6, s.stats.tradesCount)}/6)`,
+      en: `Upgrade housing or reach 6 trades (${Math.min(6, s.stats.tradesCount)}/6)`,
+    }),
+  },
+
   p2p: {
     id: 'p2p',
     icon: '🤝',
     accentClass: 'indigo',
     ruName: 'P2P-обменник',
     enName: 'P2P Exchange',
-    ruBadge: 'Этап 5 | Живой обмен',
-    enBadge: 'Stage 5 | Player Desk',
+    ruBadge: 'Этап 6 | Живой обмен',
+    enBadge: 'Stage 6 | Player Desk',
     ruSummary:
       'Торговля напрямую с реальными игроками через эскроу: забирай чужие предложения или выставляй свой курс обмена.',
     enSummary:
@@ -236,15 +281,17 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     targetTab: 'market',
     targetMarketTab: 'p2p',
     tourContextId: 'market:p2p',
-    requiresFeature: 'clans',
+    requiresFeature: 'staking',
     checkOwnCondition: (s) =>
       Boolean(s.customSyndicate) ||
+      (s.stakingPositions?.length || 0) > 0 ||
+      (s.stakingHistory?.length || 0) > 0 ||
       s.stats.p2pDealsCount >= 1 ||
       s.userP2pOrders.length > 0 ||
-      s.stats.tradesCount >= 6,
+      s.stats.tradesCount >= 7,
     progressText: (s) => ({
-      ru: `Вступи в клан или сделай 6 сделок (${Math.min(6, s.stats.tradesCount)}/6)`,
-      en: `Join a clan or reach 6 trades (${Math.min(6, s.stats.tradesCount)}/6)`,
+      ru: `Открой вклад в Стейкинге, вступи в клан или сделай 7 сделок (${Math.min(7, s.stats.tradesCount)}/7)`,
+      en: `Open a Stake, join a clan, or reach 7 trades (${Math.min(7, s.stats.tradesCount)}/7)`,
     }),
   },
 
@@ -254,8 +301,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'amber',
     ruName: 'Быстрые опционы (30с / 60с)',
     enName: 'Turbo Options (30s / 60s)',
-    ruBadge: 'Этап 6 | Прогнозы',
-    enBadge: 'Stage 6 | Predictions',
+    ruBadge: 'Этап 7 | Прогнозы',
+    enBadge: 'Stage 7 | Predictions',
     ruSummary:
       'Короткие прогнозы «ВЫШЕ» или «НИЖЕ» цены входа за 30 или 60 секунд с заранее известной выплатой.',
     enSummary:
@@ -271,9 +318,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Finish on the right side of the strike when the timer hits zero to claim the fixed payout!',
     ],
     ruTip:
-      'Сыграй 1 быстрый опцион на $10 (30с) или доведи число сделок до 10 — откроется Листинг новых токенов!',
+      'Сыграй 1 быстрый опцион на $10 (30с) или доведи число сделок до 10 — откроется Спот Грид-бот!',
     enTip:
-      'Complete 1 quick $10 Turbo Option (30s) or reach 10 trades to unlock Token Launchpad next!',
+      'Complete 1 quick $10 Turbo Option (30s) or reach 10 trades to unlock Spot Grid Bot next!',
     ruCta: 'К опционам',
     enCta: 'Try Options',
     targetTab: 'market',
@@ -292,14 +339,57 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     }),
   },
 
+  grid_bot: {
+    id: 'grid_bot',
+    icon: '🤖',
+    accentClass: 'sky',
+    ruName: 'Спот Грид-бот',
+    enName: 'Spot Grid Bot',
+    ruBadge: 'Этап 8 | Авто-сетка',
+    enBadge: 'Stage 8 | Range Bot',
+    ruSummary:
+      'Автоматический бот для боковика и волн: делит бюджет 50/50, торгует даже в офлайне (до 12ч) с комиссией 0.04% и даёт +10% к спреду в Волне китов.',
+    enSummary:
+      'Automated range bot: splits budget 50/50, trades even offline (up to 12h) at 0.04% maker fee, and earns +10% spread during Whale Waves.',
+    ruSteps: [
+      'Открой «Биржа» → «Грид-бот»: выбери монету, ширину коридора (±2% / ±4% / ±8%) и число уровней (4 / 6 / 8).',
+      'Оставь включённым Стоп-лосс (-8% ниже коридора) — на сильном падении он защитит от затяжного удержания монеты в просадке.',
+      'Снимай накопленную прибыль сетки без остановки бота или закрывай его в $ / монету в любой момент.',
+    ],
+    enSteps: [
+      'Open Exchange → Grid Bot: pick a coin, corridor preset (±2% / ±4% / ±8%), and grid levels (4 / 6 / 8).',
+      'Keep Stop-Loss (-8% below lower bound) on so sharp crashes exit to USD instead of leaving you in a deep bag.',
+      'Harvest realized grid profit without stopping, or close into USD / coin anytime.',
+    ],
+    ruTip:
+      'Запусти 1 Грид-бот или сделай 11 сделок — откроется Листинг новых токенов!',
+    enTip:
+      'Launch 1 Grid Bot or reach 11 trades to unlock Token Launchpad Listing next!',
+    ruCta: 'К Грид-боту',
+    enCta: 'Open Grid Bot',
+    targetTab: 'market',
+    targetMarketTab: 'grid',
+    tourContextId: 'market:grid',
+    requiresFeature: 'options',
+    checkOwnCondition: (s) =>
+      s.optionHistory.length >= 1 ||
+      (s.gridBots?.length || 0) > 0 ||
+      (s.gridBotHistory?.length || 0) > 0 ||
+      s.stats.tradesCount >= 10,
+    progressText: (s) => ({
+      ru: `Закрой 1 опцион (${Math.min(1, s.optionHistory.length)}/1) или сделай 10 сделок (${Math.min(10, s.stats.tradesCount)}/10)`,
+      en: `Finish 1 Option (${Math.min(1, s.optionHistory.length)}/1) or reach 10 trades (${Math.min(10, s.stats.tradesCount)}/10)`,
+    }),
+  },
+
   listing: {
     id: 'listing',
     icon: '🚀',
     accentClass: 'indigo',
     ruName: 'Листинг новых токенов',
     enName: 'Token Launchpad Listing',
-    ruBadge: 'Этап 7 | Ранний запуск',
-    enBadge: 'Stage 7 | Launchpad',
+    ruBadge: 'Этап 9 | Ранний запуск',
+    enBadge: 'Stage 9 | Launchpad',
     ruSummary:
       'Покупка новых мемкоинов и токенов до старта публичных торгов: заходи на этапе подписки и продавай на волне иксов.',
     enSummary:
@@ -323,15 +413,16 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     targetTab: 'market',
     targetMarketTab: 'listing',
     tourContextId: 'market:listing',
-    requiresFeature: 'options',
+    requiresFeature: 'grid_bot',
     checkOwnCondition: (s) =>
-      s.optionHistory.length >= 1 ||
+      (s.gridBots?.length || 0) > 0 ||
+      (s.gridBotHistory?.length || 0) > 0 ||
       s.listingHistory.length > 0 ||
       s.activeListing !== null ||
-      s.stats.tradesCount >= 10,
+      s.stats.tradesCount >= 11,
     progressText: (s) => ({
-      ru: `Закрой 1 опцион (${Math.min(1, s.optionHistory.length)}/1) или сделай 10 сделок (${Math.min(10, s.stats.tradesCount)}/10)`,
-      en: `Finish 1 Option (${Math.min(1, s.optionHistory.length)}/1) or reach 10 trades (${Math.min(10, s.stats.tradesCount)}/10)`,
+      ru: `Запусти 1 Грид-бот или сделай 11 сделок (${Math.min(11, s.stats.tradesCount)}/11)`,
+      en: `Launch 1 Grid Bot or reach 11 trades (${Math.min(11, s.stats.tradesCount)}/11)`,
     }),
   },
 
@@ -341,8 +432,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'Фьючерсы и плечи',
     enName: 'Futures & Leverage',
-    ruBadge: 'Этап 8 | Финал прогрессии',
-    enBadge: 'Stage 8 | Pro Endgame',
+    ruBadge: 'Этап 10 | Финал прогрессии',
+    enBadge: 'Stage 10 | Pro Endgame',
     ruSummary:
       'Мощный режим для разгона капитала: можно зарабатывать как на росте (LONG), так и на падении (SHORT) с плечом x2–x50.',
     enSummary:
@@ -358,9 +449,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Always expand TP/SL before opening to auto-lock profit and cap downside.',
     ],
     ruTip:
-      'Все режимы биржи открыты! Комбинируй Фьючерсы с TP/SL, Волны китов и клановые баффы для рывка в Топ-10 сезона.',
+      'Все режимы биржи открыты! Комбинируй Фьючерсы, Стейкинг, Грид-ботов и клановые баффы для рывка в Топ-10 сезона.',
     enTip:
-      'All exchange modes unlocked! Combine Futures with TP/SL, Whale Waves, and clan perks to push into Season Top-10.',
+      'All exchange modes unlocked! Combine Futures, Staking, Grid Bots, and clan perks to push into Season Top-10.',
     ruCta: 'К фьючерсам',
     enCta: 'Try Futures',
     targetTab: 'market',

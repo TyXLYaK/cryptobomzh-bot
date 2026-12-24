@@ -22,6 +22,7 @@ import type {
   MarketNewsSnapshot,
 } from '../core/marketFeed';
 import { getListingRoundState } from '../core/listing';
+import { stepGridBots } from '../core/gridBot';
 import { buildLimitFillNote, formatOrderPrice, matchSpotLimitOrders } from '../core/limitOrders';
 import { settleFuturesPositionAtPrice } from '../core/futuresSettlement';
 import { evaluateAchievements } from '../core/achievements';
@@ -255,6 +256,25 @@ export function useSimulationLoop({
             newsSecLeft: safeSec,
             newsHistory: nextNewsHistory,
           };
+        }
+      }
+
+      // Active spot Grid Bots execution (responds live to 800ms price ticks)
+      if (Array.isArray(s.gridBots) && s.gridBots.length > 0) {
+        const gridRes = stepGridBots(s, nextCoins, tickNowMs);
+        if (gridRes.changed) {
+          s = gridRes.state;
+          shouldPersistNow = true;
+          if (gridRes.stopLosses.length > 0) {
+            const sl = gridRes.stopLosses[0];
+            const coinLabel = nextCoins.find((c) => c.id === sl.coinId)?.name ?? sl.coinId;
+            playSfx('loss');
+            notify(
+              s.lang === 'en'
+                ? `Grid bot ${coinLabel} Stop-Loss hit (${sl.pnlUsd >= 0 ? '+' : ''}$${sl.pnlUsd.toFixed(2)})`
+                : `Грид-бот ${coinLabel}: сработал стоп-лосс (${sl.pnlUsd >= 0 ? '+' : ''}$${sl.pnlUsd.toFixed(2)})`
+            );
+          }
         }
       }
 
@@ -675,6 +695,63 @@ export function useSimulationLoop({
         if (payload.stats) {
           setMarketStats(payload.stats);
         }
+
+        // Background tab-sleep catch-up for active Grid Bots across missed intermediate history ticks
+        const curState = stateRef.current;
+        const activeBots = Array.isArray(curState.gridBots) ? curState.gridBots : [];
+        if (activeBots.length > 0 && !curState.gameOverReason) {
+          let catchUpState = curState;
+          let catchUpChanged = false;
+          const serverNowMs = Number.isFinite(payload.serverTimeMs) ? payload.serverTimeMs : nowMs;
+          const tickMs = Math.max(100, payload.tickMs || PRICE_TICK_MS);
+          const minWatermarkMs = activeBots.reduce(
+            (minMs, b) => Math.min(minMs, Math.max(b.startedAtMs, b.lastEvalAtMs ?? 0)),
+            serverNowMs
+          );
+          const missedTicks = Math.min(
+            PRICE_HISTORY_LIMIT - 1,
+            Math.max(0, Math.floor((serverNowMs - minWatermarkMs) / tickMs))
+          );
+
+          if (missedTicks >= 2) {
+            for (let stepBack = missedTicks - 1; stepBack >= 1; stepBack--) {
+              const stepTimeMs = serverNowMs - stepBack * tickMs;
+              if (stepTimeMs <= minWatermarkMs) continue;
+              const liveBots = catchUpState.gridBots;
+              if (!Array.isArray(liveBots) || liveBots.length === 0) break;
+              const stepCoins = hydratedCoins.map((c) => {
+                const idx = c.history.length - 1 - stepBack;
+                const histPrice = idx >= 0 && idx < c.history.length ? c.history[idx] : c.price;
+                return histPrice > 0 ? { ...c, price: histPrice } : c;
+              });
+              // Only step bots whose watermark is strictly older than this historical tick
+              const eligibleIds = new Set(
+                liveBots
+                  .filter((b) => stepTimeMs > Math.max(b.startedAtMs, b.lastEvalAtMs ?? 0))
+                  .map((b) => b.id)
+              );
+              if (eligibleIds.size === 0) continue;
+              const filteredState = {
+                ...catchUpState,
+                gridBots: liveBots.filter((b) => eligibleIds.has(b.id)),
+              };
+              const stepRes = stepGridBots(filteredState, stepCoins, stepTimeMs);
+              if (stepRes.changed) {
+                catchUpChanged = true;
+                const untouched = liveBots.filter((b) => !eligibleIds.has(b.id));
+                catchUpState = {
+                  ...stepRes.state,
+                  gridBots: [...(stepRes.state.gridBots ?? []), ...untouched],
+                };
+              }
+            }
+            if (catchUpChanged) {
+              stateRef.current = catchUpState;
+              setState(catchUpState);
+            }
+          }
+        }
+
         applyMarketTick(hydratedCoins, payload.tickSeq, nowMs, stateRef.current.rngCounter, payload.news);
         return;
       }

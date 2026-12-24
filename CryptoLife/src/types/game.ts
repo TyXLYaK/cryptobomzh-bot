@@ -28,7 +28,7 @@ export type ClanResearchBranchId = 'trading' | 'mind' | 'p2p' | 'whale' | 'hustl
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
-export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'p2p';
+export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'p2p' | 'staking' | 'grid';
 export type OptionDirection = 'up' | 'down';
 export type OptionDurationSec = 30 | 60;
 export type SpotOrderMode = 'market' | 'limit';
@@ -36,9 +36,11 @@ export type ChartStyle = 'line' | 'candles';
 export type SpotSide = 'buy' | 'sell';
 export type FeatureUnlockId =
   | 'bank'
+  | 'staking'
   | 'p2p'
   | 'limit_orders'
   | 'options'
+  | 'grid_bot'
   | 'social'
   | 'listing'
   | 'futures'
@@ -410,6 +412,45 @@ export interface TradeHistoryEntry {
   time: string;
 }
 
+export type StakingTermId = 'flex' | 'lock_24h' | 'lock_72h';
+
+export interface StakingPosition {
+  id: string;
+  coinId: CoinId;
+  termId: StakingTermId;
+  /** Principal coins locked in staking */
+  principalQty: number;
+  /** Entry coin USD price when staked (for live PnL & risk tracking) */
+  entryPrice: number;
+  /** Locked APR percentage (e.g. 24.5 = 24.5% annual) at stake open / last compound */
+  aprPct: number;
+  /** Timestamp when position was opened */
+  startedAtMs: number;
+  /** Timestamp when lock expires (equals startedAtMs for flex) */
+  unlockAtMs: number;
+  /** Timestamp from which unclaimed rewards are currently accruing */
+  lastClaimAtMs: number;
+  /** Total reward coins already claimed or compounded on this position */
+  totalRewardClaimedQty: number;
+  /** When set, position is in unbonding cooldown (0% yield, price still moves) until this timestamp */
+  unbondingEndsAtMs?: number;
+}
+
+export interface StakingHistoryEntry {
+  id: string;
+  kind: 'claim' | 'compound' | 'unbond_start' | 'unstake' | 'early_unstake';
+  coinId: CoinId;
+  termId: StakingTermId;
+  principalQty: number;
+  rewardQty: number;
+  penaltyQty: number;
+  /** USD value of reward (or net delta) at execution time */
+  rewardUsd: number;
+  penaltyUsd: number;
+  day: number;
+  time: string;
+}
+
 export interface P2PSeller {
   id: string;
   nick: string;
@@ -765,6 +806,12 @@ export interface GameState {
   spotProtections?: Partial<Record<CoinId, SpotProtectionOrder>>;
   tradingChallenge?: TradingChallengeState | null;
   tradeHistory: TradeHistoryEntry[];
+  stakingPositions?: StakingPosition[];
+  stakingHistory?: StakingHistoryEntry[];
+  stakingStreak?: number;
+  lastStakingClaimDate?: string | null;
+  gridBots?: GridBotPosition[];
+  gridBotHistory?: GridBotHistoryEntry[];
   futuresPos: FuturesPosition | null;
   upgrades: Record<string, boolean>;
   userP2pOrders: UserP2POrder[];
@@ -880,4 +927,49 @@ export interface GameState {
     autoSleepMin?: number;
     manualOffline?: boolean;
   };
+}
+
+export type GridBotPresetId = 'narrow' | 'balanced' | 'wide';
+export type GridBotStatus = 'active' | 'out_above' | 'out_below';
+
+export interface GridBotFill {
+  side: 'buy' | 'sell';
+  levelIdx: number;
+  price: number;
+  qty: number;
+  profitUsd: number;
+  time: string;
+}
+
+export interface GridBotPosition {
+  id: string;
+  coinId: CoinId;
+  lowerPrice: number;
+  upperPrice: number;
+  levels: number;
+  initialBudgetUsd: number;
+  entryPrice: number;
+  cashReserveUsd: number;
+  coinQty: number;
+  lastLevelIdx: number;
+  realizedProfitUsd: number;
+  totalProfitHarvestedUsd: number;
+  tradesCount: number;
+  stopLossBelowPct: number | null;
+  startedAtMs: number;
+  lastFillAtMs: number;
+  lastEvalAtMs?: number;
+  recentFills: GridBotFill[];
+}
+
+export interface GridBotHistoryEntry {
+  id: string;
+  coinId: CoinId;
+  reason: 'manual' | 'stop_loss' | 'harvest';
+  initialBudgetUsd: number;
+  returnedUsd: number;
+  pnlUsd: number;
+  tradesCount: number;
+  day: number;
+  time: string;
 }

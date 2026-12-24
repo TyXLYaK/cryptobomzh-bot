@@ -5,6 +5,8 @@ import { I18N } from '../data/gameData';
 import type { StoryChapter } from '../data/storyData';
 import type { TourContextId } from '../data/tourData';
 import type { CoinMarketStats } from '../core/marketFeed';
+import { hasGridBotActionableBadge } from '../core/gridBot';
+import { hasStakingActionableBadge } from '../core/staking';
 import type { CommandResult, GameCommand } from '../core/commands';
 import type {
   ChartStyle,
@@ -43,6 +45,12 @@ const MarketPanel = lazyRetry(() =>
 );
 const ListingPanel = lazyRetry(() =>
   import('./ListingPanel').then((m) => ({ default: m.ListingPanel }))
+);
+const StakingPanel = lazyRetry(() =>
+  import('./StakingPanel').then((m) => ({ default: m.StakingPanel }))
+);
+const GridBotPanel = lazyRetry(() =>
+  import('./GridBotPanel').then((m) => ({ default: m.GridBotPanel }))
 );
 const P2PPanel = lazyRetry(() =>
   import('./P2PPanel').then((m) => ({ default: m.P2PPanel }))
@@ -251,6 +259,14 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   handleLockedFeature('p2p');
                   return;
                 }
+                if (sub === 'staking' && !unlockedFeatures.staking) {
+                  handleLockedFeature('staking');
+                  return;
+                }
+                if (sub === 'grid' && !unlockedFeatures.grid_bot) {
+                  handleLockedFeature('grid_bot');
+                  return;
+                }
                 if (sub === 'futures' && !unlockedFeatures.futures) {
                   handleLockedFeature('futures');
                   return;
@@ -293,12 +309,22 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
 
         {state.activeTab === 'market' && (() => {
           const showMarketServicesSwitcher =
-            unlockedFeatures.p2p || unlockedFeatures.listing;
+            unlockedFeatures.clans ||
+            unlockedFeatures.staking ||
+            unlockedFeatures.p2p ||
+            unlockedFeatures.grid_bot ||
+            unlockedFeatures.listing;
           const isTradingTerminalActive =
             state.marketTradeTab === 'spot' ||
             state.marketTradeTab === 'futures' ||
             state.marketTradeTab === 'options' ||
-            !['p2p', 'listing'].includes(state.marketTradeTab);
+            !['p2p', 'listing', 'staking', 'grid'].includes(state.marketTradeTab) ||
+            (state.marketTradeTab === 'staking' && !unlockedFeatures.staking) ||
+            (state.marketTradeTab === 'grid' && !unlockedFeatures.grid_bot) ||
+            (state.marketTradeTab === 'p2p' && !unlockedFeatures.p2p) ||
+            (state.marketTradeTab === 'listing' && !unlockedFeatures.listing);
+          const stakingBadge = unlockedFeatures.staking && hasStakingActionableBadge(state.stakingPositions);
+          const gridBadge = unlockedFeatures.grid_bot && hasGridBotActionableBadge(state.gridBots, coins);
 
           const allMarketSections = [
             {
@@ -321,6 +347,25 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
               },
             },
             {
+              key: 'staking',
+              active: state.marketTradeTab === 'staking' && unlockedFeatures.staking,
+              unlocked: unlockedFeatures.staking,
+              icon: '🪙',
+              label: state.lang === 'en' ? 'Staking' : 'Стейкинг',
+              subtitle:
+                state.lang === 'en' ? 'Daily coin yield %' : 'Доход % в день',
+              dot: stakingBadge,
+              activeCls: 'bg-teal-500 text-slate-950',
+              onClick: () => {
+                if (!unlockedFeatures.staking) {
+                  handleLockedFeature('staking');
+                  return;
+                }
+                if (state.marketTradeTab !== 'staking') playSfx('nav');
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'staking' }));
+              },
+            },
+            {
               key: 'p2p',
               active: state.marketTradeTab === 'p2p' && unlockedFeatures.p2p,
               unlocked: unlockedFeatures.p2p,
@@ -337,6 +382,25 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 }
                 if (state.marketTradeTab !== 'p2p') playSfx('nav');
                 updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
+              },
+            },
+            {
+              key: 'grid',
+              active: state.marketTradeTab === 'grid' && unlockedFeatures.grid_bot,
+              unlocked: unlockedFeatures.grid_bot,
+              icon: '🤖',
+              label: state.lang === 'en' ? 'Grid Bot' : 'Грид-бот',
+              subtitle:
+                state.lang === 'en' ? 'Auto range grid trading' : 'Авто-сетка во флете',
+              dot: gridBadge,
+              activeCls: 'bg-cyan-400 text-slate-950',
+              onClick: () => {
+                if (!unlockedFeatures.grid_bot) {
+                  handleLockedFeature('grid_bot');
+                  return;
+                }
+                if (state.marketTradeTab !== 'grid') playSfx('nav');
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'grid' }));
               },
             },
             {
@@ -371,6 +435,8 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
           ) : null;
 
           const isSubServiceView =
+            (state.marketTradeTab === 'staking' && unlockedFeatures.staking) ||
+            (state.marketTradeTab === 'grid' && unlockedFeatures.grid_bot) ||
             (state.marketTradeTab === 'p2p' && unlockedFeatures.p2p) ||
             (state.marketTradeTab === 'listing' && unlockedFeatures.listing);
 
@@ -384,7 +450,7 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                       playSfx('nav');
                       updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
                     }}
-                    className="h-7 px-2.5 rounded-lg bg-[#0c101b] hover:bg-slate-800/90 border border-slate-700/80 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 transition active:scale-95"
+                    className="h-8 px-2.5 rounded-lg bg-[#0c101b] hover:bg-slate-800/90 border border-slate-700/80 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 transition active:scale-95"
                   >
                     <span>←</span>
                     <span>{state.lang === 'en' ? 'Exchange' : 'На биржу'}</span>
@@ -393,7 +459,44 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 </div>
               )}
 
-              {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
+              {state.marketTradeTab === 'grid' && unlockedFeatures.grid_bot ? (
+                <GridBotPanel
+                  state={state}
+                  coins={coins}
+                  playSfx={playSfx}
+                  onOpenBot={(params) =>
+                    dispatch({ type: 'openGridBot', ...params, nowMs: Date.now() })
+                  }
+                  onHarvestProfit={(botId) =>
+                    dispatch({ type: 'harvestGridBotProfit', botId, nowMs: Date.now() })
+                  }
+                  onStopBot={(botId, keepCoins) =>
+                    dispatch({ type: 'stopGridBot', botId, keepCoins, nowMs: Date.now() })
+                  }
+                />
+              ) : state.marketTradeTab === 'staking' && unlockedFeatures.staking ? (
+                <StakingPanel
+                  state={state}
+                  coins={coins}
+                  playSfx={playSfx}
+                  onOpenStake={(coinId, termId, qty) =>
+                    dispatch({ type: 'openStake', coinId, termId, qty, nowMs: Date.now() })
+                  }
+                  onClaimReward={(positionId) =>
+                    dispatch({ type: 'claimStakeReward', positionId, nowMs: Date.now() })
+                  }
+                  onCompound={(positionId) =>
+                    dispatch({ type: 'compoundStake', positionId, nowMs: Date.now() })
+                  }
+                  onUnstake={(positionId, confirmEarly) =>
+                    dispatch({ type: 'unstakePosition', positionId, confirmEarly, nowMs: Date.now() })
+                  }
+                  onGoToExchange={() => {
+                    playSfx('nav');
+                    updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                  }}
+                />
+              ) : state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
                 <P2PPanel
                   state={state}
                   coins={coins}
@@ -444,6 +547,14 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                     }
                     if (tab === 'p2p' && !unlockedFeatures.p2p) {
                       handleLockedFeature('p2p');
+                      return;
+                    }
+                    if (tab === 'staking' && !unlockedFeatures.staking) {
+                      handleLockedFeature('staking');
+                      return;
+                    }
+                    if (tab === 'grid' && !unlockedFeatures.grid_bot) {
+                      handleLockedFeature('grid_bot');
                       return;
                     }
                     playSfx('nav');

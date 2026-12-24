@@ -3,6 +3,8 @@ import { createCounterRng, type Rng } from './rng';
 import { handleClanCommand } from './commands/clanCommands';
 import { handleLifeCommand } from './commands/lifeCommands';
 import { handleProgressionCommand } from './commands/progressionCommands';
+import { handleGridBotCommand } from './commands/gridBotCommands';
+import { handleStakingCommand } from './commands/stakingCommands';
 import { handleTradingCommand } from './commands/tradingCommands';
 import {
   fail,
@@ -46,6 +48,13 @@ const TRADING_CASH_COMMANDS = new Set<GameCommand['type']>([
   'settleOption',
   'borrow',
   'repay',
+  'openStake',
+  'claimStakeReward',
+  'compoundStake',
+  'unstakePosition',
+  'openGridBot',
+  'harvestGridBotProfit',
+  'stopGridBot',
   'startTradingChallenge',
   'claimTradingChallenge',
 ]);
@@ -112,6 +121,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     handleLifeCommand(state, cmd, ctx, rng) ??
     handleProgressionCommand(state, cmd, ctx, rng) ??
     handleTradingCommand(state, cmd, ctx, rng) ??
+    handleStakingCommand(state, cmd, ctx) ??
+    handleGridBotCommand(state, cmd, ctx) ??
     handleClanCommand(state, cmd, ctx, rng) ??
     fail(state, 'invalid')
   );

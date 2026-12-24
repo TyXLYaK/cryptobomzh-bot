@@ -66,7 +66,11 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
               ? 'bg-indigo-500/18 border-indigo-400/50 text-indigo-100 hover:bg-indigo-500/25'
               : activeItem.key === 'p2p'
                 ? 'bg-amber-500/18 border-amber-400/50 text-amber-100 hover:bg-amber-500/25'
-                : 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100 hover:bg-emerald-500/22'
+                : activeItem.key === 'staking'
+                  ? 'bg-teal-500/18 border-teal-400/50 text-teal-100 hover:bg-teal-500/25'
+                  : activeItem.key === 'grid'
+                    ? 'bg-cyan-500/18 border-cyan-400/50 text-cyan-100 hover:bg-cyan-500/25'
+                    : 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100 hover:bg-emerald-500/22'
         }`}
       >
         <span className="text-xs leading-none shrink-0">{activeItem.icon}</span>

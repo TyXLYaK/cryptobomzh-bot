@@ -1792,8 +1792,11 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(appUpdateSrc.includes('export function subscribeNativePaymentReturn')).toBe(true);
     expect(appSrc.includes('subscribeNativePaymentReturn')).toBe(true);
 
-    // 4. Cleaner beginner Market screen & modular component extraction
-    expect(appSrc.includes('unlockedFeatures.p2p || unlockedFeatures.listing')).toBe(true);
+    // 4. Cleaner beginner Market screen, progression-gated Staking & Grid Bot in Exchange & modular component extraction
+    expect(appSrc.includes('unlockedFeatures.staking')).toBe(true);
+    expect(appSrc.includes('unlockedFeatures.grid_bot')).toBe(true);
+    expect(appSrc.includes("key: 'staking'")).toBe(true);
+    expect(appSrc.includes("key: 'grid'")).toBe(true);
     expect(appSrc.includes('unlockedFeatures.copy')).toBe(false);
     expect(marketRawSrc.includes('!isRookieMarket')).toBe(true);
     expect(marketRawSrc.includes('futuresUnlocked || optionsUnlocked')).toBe(true);

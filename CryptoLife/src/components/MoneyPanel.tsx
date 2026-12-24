@@ -18,6 +18,8 @@ import {
 import { PrestigeTierIcon } from './PrestigeTierIcon';
 import { STAT_TEXT_CLASS, type StatChipTone } from '../utils/statChips';
 
+type BankSectionTab = 'loans' | 'prestige';
+
 interface MoneyPanelProps {
   state: GameState;
   tourSandboxActive?: boolean;
@@ -34,6 +36,8 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
   onBuyPrestige,
 }) => {
   const t = I18N[state.lang];
+  const en = state.lang === 'en';
+  const [bankTab, setBankTab] = useState<BankSectionTab>('loans');
   const loanCap = getBankLoanLimit(state.housingId, state.p2pTrust);
   const realAvailLoan = getAvailableBankLoan(state.debt, state.housingId, state.p2pTrust);
   const availLoan = tourSandboxActive ? Math.max(realAvailLoan, 200) : realAvailLoan;
@@ -49,7 +53,54 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
+      {/* Bank sub-navigation: Loans | Prestige */}
+      <div className="grid grid-cols-2 border-b border-slate-800/90">
+        {(
+          [
+            {
+              id: 'loans' as const,
+              label: en ? 'Loans' : 'Кредиты',
+              icon: Landmark,
+              activeColor: 'text-sky-300',
+              barColor: 'after:bg-sky-400',
+            },
+            {
+              id: 'prestige' as const,
+              label: en ? 'Prestige' : 'Престиж',
+              icon: Crown,
+              activeColor: 'text-amber-300',
+              barColor: 'after:bg-amber-400',
+            },
+          ] as Array<{
+            id: BankSectionTab;
+            label: string;
+            icon: React.ComponentType<{ className?: string }>;
+            activeColor: string;
+            barColor: string;
+          }>
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = bankTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setBankTab(tab.id)}
+              className={`relative min-h-[42px] px-2 rounded-t-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                active
+                  ? `text-white bg-white/[0.055] after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2.5px] after:rounded-full ${tab.barColor}`
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? tab.activeColor : ''}`} />
+              <span className="whitespace-nowrap truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Bank Loan */}
+      {bankTab === 'loans' && (
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
         <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -261,9 +312,10 @@ const MoneyPanelInner: React.FC<MoneyPanelProps> = ({
         )}
         </div>
       </div>
+      )}
 
       {/* Endgame Cash Sink: Whale Club / Hall of Prestige */}
-      {(() => {
+      {bankTab === 'prestige' && (() => {
         const ownedList = getOwnedPrestigeTiers(state);
         const highest = getHighestPrestigeTier(state);
         const perks = getPrestigeGameplayBonuses(state);
@@ -446,6 +498,7 @@ export const MoneyPanel = React.memo(MoneyPanelInner, (prev, next) => {
     a.lang === b.lang &&
     a.balance === b.balance &&
     a.debt === b.debt &&
+    a.p2pTrust === b.p2pTrust &&
     a.rentDaysLeft === b.rentDaysLeft &&
     a.housingId === b.housingId &&
     a.carId === b.carId &&

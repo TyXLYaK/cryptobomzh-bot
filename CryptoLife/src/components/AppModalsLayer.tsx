@@ -1134,6 +1134,14 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
                   handleLockedFeature('p2p');
                   return;
                 }
+                if (sub === 'staking' && !unlockedFeatures.staking) {
+                  handleLockedFeature('staking');
+                  return;
+                }
+                if (sub === 'grid' && !unlockedFeatures.grid_bot) {
+                  handleLockedFeature('grid_bot');
+                  return;
+                }
                 if (sub === 'futures' && !unlockedFeatures.futures) {
                   handleLockedFeature('futures');
                   return;

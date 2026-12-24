@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { MessageSquare, Wallet, Home, Car, Wrench, ChevronDown, Package } from 'lucide-react';
+import { MessageSquare, Wallet, Home, Car, Wrench, ChevronDown, Package, Coins, Bot } from 'lucide-react';
 import { CARS, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getVaultBadgeCount } from '../core/boostVault';
+import { getGridBotsValueUsd } from '../core/gridBot';
+import { getStakingPositionsValueUsd } from '../core/staking';
 import type { BoostVaultTicketId, Coin, GameState } from '../types/game';
 import {
   formatCoinQty,
@@ -55,6 +57,11 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
 
   const vaultBadgeCount = getVaultBadgeCount(state.boostVault);
   const hasHoldings = coins.some((c) => Number(state.holdings[c.id] || 0) > 0);
+  const effectiveNowMs = propNowMs ?? Date.now();
+  const stakedValueUsd = getStakingPositionsValueUsd(state.stakingPositions, coins, effectiveNowMs);
+  const activeStakesCount = state.stakingPositions?.length ?? 0;
+  const gridBotsValueUsd = getGridBotsValueUsd(state.gridBots, coins);
+  const activeBotsCount = state.gridBots?.length ?? 0;
   const netWorth = getNetWorth(state, coins);
   const grossAssets = getGrossAssets(state, coins);
   const sb = getShopBonuses(state);
@@ -171,6 +178,34 @@ const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
                 </div>
               </div>
             </div>
+
+            {activeStakesCount > 0 && (
+              <div className="rounded-xl bg-[#070a12] border border-emerald-500/25 px-2.5 py-2 flex items-center justify-between gap-2 text-xs font-mono-num">
+                <span className="inline-flex items-center gap-1.5 text-slate-300 font-semibold min-w-0">
+                  <Coins className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    {en ? `Staked (${activeStakesCount})` : `В стейкинге (${activeStakesCount})`}
+                  </span>
+                </span>
+                <span className="font-bold text-emerald-300 shrink-0 tabular-nums">
+                  {formatUsd(stakedValueUsd)}
+                </span>
+              </div>
+            )}
+
+            {activeBotsCount > 0 && (
+              <div className="rounded-xl bg-[#070a12] border border-cyan-500/25 px-2.5 py-2 flex items-center justify-between gap-2 text-xs font-mono-num">
+                <span className="inline-flex items-center gap-1.5 text-slate-300 font-semibold min-w-0">
+                  <Bot className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="truncate">
+                    {en ? `Grid bots (${activeBotsCount})` : `Грид-боты (${activeBotsCount})`}
+                  </span>
+                </span>
+                <span className="font-bold text-cyan-300 shrink-0 tabular-nums">
+                  {formatUsd(gridBotsValueUsd)}
+                </span>
+              </div>
+            )}
 
             {hasHoldings ? (
               <div className="space-y-1.5 pt-1 border-t border-slate-800/80 max-h-56 overflow-y-auto custom-scroll">
@@ -359,6 +394,8 @@ export const PortfolioSidebar = React.memo(PortfolioSidebarInner, (prev, next) =
     a.seasonP2pProfit !== b.seasonP2pProfit ||
     a.boostVault !== b.boostVault ||
     a.holdings !== b.holdings ||
+    a.stakingPositions !== b.stakingPositions ||
+    a.gridBots !== b.gridBots ||
     a.unreadChat !== b.unreadChat ||
     a.stats !== b.stats ||
     a.tutorialDone !== b.tutorialDone

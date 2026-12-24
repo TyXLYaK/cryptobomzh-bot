@@ -13,6 +13,8 @@ import {
 import { applyOfflinePassiveRecovery } from './balance';
 import { normalizeBoostVault } from './boostVault';
 import { sanitizeP2PTrust } from './p2pTrust';
+import { GRID_BOT_LIMITS, sanitizeGridBots } from './gridBot';
+import { sanitizeStakingPositions, STAKING_LIMITS } from './staking';
 import { randomSeed } from './rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
 import { DEFAULT_UI_THEME_ID, FREE_UI_THEME_IDS, isValidUiThemeId, normalizeUnlockedUiThemes } from './uiThemes';
@@ -357,6 +359,23 @@ export function hydrateState(
       };
     })(),
     tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
+    stakingPositions: sanitizeStakingPositions(parsed.state.stakingPositions, validCoinIds, nowMs),
+    stakingHistory: Array.isArray(parsed.state.stakingHistory)
+      ? parsed.state.stakingHistory.slice(0, STAKING_LIMITS.maxHistoryEntries)
+      : [],
+    stakingStreak: Math.max(
+      0,
+      Math.min(STAKING_LIMITS.maxStreakBonusDays, Math.floor(Number(parsed.state.stakingStreak) || 0))
+    ),
+    gridBots: sanitizeGridBots(parsed.state.gridBots, validCoinIds, nowMs),
+    gridBotHistory: Array.isArray(parsed.state.gridBotHistory)
+      ? parsed.state.gridBotHistory.slice(0, GRID_BOT_LIMITS.maxHistoryEntries)
+      : [],
+    lastStakingClaimDate:
+      typeof parsed.state.lastStakingClaimDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(parsed.state.lastStakingClaimDate)
+        ? parsed.state.lastStakingClaimDate
+        : null,
     upgrades: { ...baseState.upgrades, ...(parsed.state.upgrades || {}) },
     musicEnabled:
       typeof parsed.state.musicEnabled === 'boolean'
@@ -477,6 +496,8 @@ export function hydrateState(
             parsed.state.marketTradeTab === 'options' ||
             parsed.state.marketTradeTab === 'listing' ||
             parsed.state.marketTradeTab === 'p2p' ||
+            parsed.state.marketTradeTab === 'staking' ||
+            parsed.state.marketTradeTab === 'grid' ||
             parsed.state.marketTradeTab === 'spot'
           ? parsed.state.marketTradeTab
           : 'spot',
@@ -872,7 +893,9 @@ export function hydrateState(
     (merged.marketTradeTab === 'futures' && !isFeatureUnlocked('futures', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'options' && !isFeatureUnlocked('options', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'listing' && !isFeatureUnlocked('listing', merged, mergedCoins)) ||
-    (merged.marketTradeTab === 'p2p' && !isFeatureUnlocked('p2p', merged, mergedCoins))
+    (merged.marketTradeTab === 'p2p' && !isFeatureUnlocked('p2p', merged, mergedCoins)) ||
+    (merged.marketTradeTab === 'staking' && !isFeatureUnlocked('staking', merged, mergedCoins)) ||
+    (merged.marketTradeTab === 'grid' && !isFeatureUnlocked('grid_bot', merged, mergedCoins))
   ) {
     merged.marketTradeTab = 'spot';
   }

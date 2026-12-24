@@ -189,6 +189,7 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
   recapSent: number;
   totalSent: number;
 }> {
+  const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
   const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
   const nextSeasonStartMs = SEASON_EPOCH_MS + curSeason * SEASON_DAYS * 86_400_000;
   const msLeftInSeason = nextSeasonStartMs - nowMs;
@@ -199,46 +200,55 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
   let seasonSent = 0;
   let recapSent = 0;
 
-  // 1) Daily streak at risk (offline 16..28h, loginStreak >= 1, not notified in last 22h)
-  const streakCandidates = await db.query<{ user_id: string | number; streak: number }>(
+  // 1) Daily streak at risk (offline 20..36h, loginStreak >= 1, daily bonus NOT claimed today UTC, not notified in last 22h)
+  const streakCandidates = await db.query<{ user_id: string | number; streak: number; lang: string | null }>(
     `select p.user_id,
-            coalesce((s.state->>'loginStreak')::int, (s.state->>'dailyStreak')::int, 0) as streak
+            coalesce((s.state->>'loginStreak')::int, (s.state->>'dailyStreak')::int, 0) as streak,
+            coalesce(s.state->>'lang', 'ru') as lang
      from players p
      join saves s on s.user_id = p.user_id
      where p.is_banned = false
        and coalesce(p.tg_notifications_enabled, true) = true
-       and p.updated_at <= now() - interval '16 hours'
-       and p.updated_at >= now() - interval '28 hours'
+       and coalesce(nullif(s.state->>'gameOverReason', ''), '') = ''
+       and p.updated_at <= now() - interval '20 hours'
+       and p.updated_at >= now() - interval '36 hours'
        and coalesce((s.state->>'loginStreak')::int, (s.state->>'dailyStreak')::int, 0) >= 1
+       and coalesce(s.state->>'lastStreakClaimDate', '') < $1
        and not exists (
          select 1 from player_notifications n
          where n.user_id = p.user_id
-           and n.category = 'retention_streak'
+           and n.category in ('retention_streak', 'retention_daily_recap')
            and n.created_at >= now() - interval '22 hours'
        )
      order by p.updated_at asc
-     limit 60`
+     limit 60`,
+    [todayUtc]
   );
   for (const row of streakCandidates.rows) {
     const uid = Number(row.user_id);
     if (!Number.isSafeInteger(uid) || uid <= 0) continue;
     const streakDays = Math.max(1, Math.trunc(Number(row.streak) || 1));
+    const isEn = String(row.lang || '').toLowerCase() === 'en';
     await notifyPlayerViaTelegramBot(
       BOT_TOKEN,
       uid,
-      `🔥 Твой стрик (${streakDays} дн.) скоро сгорит! Зайди в CryptoHobo забрать ежедневную награду и сохранить серию.`,
-      { category: 'retention_streak', title: '🔥 Стрик скоро сгорит' }
+      isEn
+        ? `🔥 Your ${streakDays}d streak is at risk! Open CryptoHobo to claim today's reward and keep it alive.`
+        : `🔥 Твой стрик (${streakDays} дн.) скоро сгорит! Зайди в CryptoHobo забрать ежедневную награду и сохранить серию.`,
+      { category: 'retention_streak', title: isEn ? '🔥 Streak at risk' : '🔥 Стрик скоро сгорит' }
     );
     streakSent += 1;
   }
 
   // 2) Full energy/focus recovered while offline (offline 6..20h, saved focus < 70, not notified in last 24h)
-  const energyCandidates = await db.query<{ user_id: string | number }>(
-    `select p.user_id
+  const energyCandidates = await db.query<{ user_id: string | number; lang: string | null }>(
+    `select p.user_id,
+            coalesce(s.state->>'lang', 'ru') as lang
      from players p
      join saves s on s.user_id = p.user_id
      where p.is_banned = false
        and coalesce(p.tg_notifications_enabled, true) = true
+       and coalesce(nullif(s.state->>'gameOverReason', ''), '') = ''
        and p.updated_at <= now() - interval '6 hours'
        and p.updated_at >= now() - interval '20 hours'
        and coalesce((s.state->>'focus')::double precision, (s.state->>'energy')::double precision, 100) < 70
@@ -254,22 +264,28 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
   for (const row of energyCandidates.rows) {
     const uid = Number(row.user_id);
     if (!Number.isSafeInteger(uid) || uid <= 0) continue;
+    const isEn = String(row.lang || '').toLowerCase() === 'en';
     await notifyPlayerViaTelegramBot(
       BOT_TOKEN,
       uid,
-      '⚡ Энергия и фокус полностью восстановились до 100%! Залетай на биржу CryptoHobo, рынок движется.',
-      { category: 'retention_energy', title: '⚡ Энергия 100%' }
+      isEn
+        ? '⚡ Energy and focus are back to 100%! Jump back into CryptoHobo — the market is moving.'
+        : '⚡ Энергия и фокус полностью восстановились до 100%! Залетай на биржу CryptoHobo, рынок движется.',
+      { category: 'retention_energy', title: isEn ? '⚡ Energy 100%' : '⚡ Энергия 100%' }
     );
     energySent += 1;
   }
 
   // 3) Season ending within 24 hours (once per 48h per active seasonal player)
   if (isSeasonFinal24h) {
-    const seasonCandidates = await db.query<{ user_id: string | number }>(
-      `select p.user_id
+    const seasonCandidates = await db.query<{ user_id: string | number; lang: string | null }>(
+      `select p.user_id,
+              coalesce(s.state->>'lang', 'ru') as lang
        from players p
+       left join saves s on s.user_id = p.user_id
        where p.is_banned = false
          and coalesce(p.tg_notifications_enabled, true) = true
+         and coalesce(nullif(s.state->>'gameOverReason', ''), '') = ''
          and p.season_number = $1
          and p.season_points > 0
          and not exists (
@@ -285,22 +301,30 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     for (const row of seasonCandidates.rows) {
       const uid = Number(row.user_id);
       if (!Number.isSafeInteger(uid) || uid <= 0) continue;
+      const isEn = String(row.lang || '').toLowerCase() === 'en';
       await notifyPlayerViaTelegramBot(
         BOT_TOKEN,
         uid,
-        `🏆 До конца Сезона #${curSeason} осталось меньше 24 часов! Успей подняться в рейтинге и забрать награды пропуска.`,
-        { category: 'retention_season', title: `🏆 Финал Сезона #${curSeason}` }
+        isEn
+          ? `🏆 Less than 24 hours left in Season #${curSeason}! Climb the leaderboard and claim pass rewards.`
+          : `🏆 До конца Сезона #${curSeason} осталось меньше 24 часов! Успей подняться в рейтинге и забрать награды пропуска.`,
+        {
+          category: 'retention_season',
+          title: isEn ? `🏆 Season #${curSeason} Finale` : `🏆 Финал Сезона #${curSeason}`,
+        }
       );
       seasonSent += 1;
     }
   }
 
-  // 4) Daily recap check-in (offline 12h..14d, max 1/day, skips players who just got streak/energy push)
+  // 4) Daily recap check-in (offline 18h..14d, max 1/day, skips players who already got streak/energy push;
+  //    only mentions daily bonus when lastStreakClaimDate < todayUtc)
   const recapCandidates = await db.query<{
     user_id: string | number;
     net_worth: string | number | null;
     streak: number | null;
     limits_count: number | null;
+    last_claim_date: string | null;
     lang: string | null;
   }>(
     `select p.user_id,
@@ -315,12 +339,14 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
               ),
               0
             ) as limits_count,
+            coalesce(s.state->>'lastStreakClaimDate', '') as last_claim_date,
             coalesce(s.state->>'lang', 'ru') as lang
      from players p
      join saves s on s.user_id = p.user_id
      where p.is_banned = false
        and coalesce(p.tg_notifications_enabled, true) = true
-       and p.updated_at <= now() - interval '12 hours'
+       and coalesce(nullif(s.state->>'gameOverReason', ''), '') = ''
+       and p.updated_at <= now() - interval '18 hours'
        and p.updated_at >= now() - interval '14 days'
        and not exists (
          select 1 from player_notifications n
@@ -340,6 +366,8 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     const nwLabel = nw.toLocaleString('en-US');
     const limitsCount = Math.max(0, Math.trunc(Number(row.limits_count) || 0));
     const streakDays = Math.max(0, Math.trunc(Number(row.streak) || 0));
+    const lastClaim = String(row.last_claim_date || '').trim();
+    const dailyBonusAvailable = !lastClaim || lastClaim < todayUtc;
     const isEn = String(row.lang || '').toLowerCase() === 'en';
     const parts: string[] = [isEn ? `Net worth $${nwLabel}` : `Капитал $${nwLabel}`];
     if (limitsCount > 0) {
@@ -348,9 +376,14 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     if (streakDays > 0) {
       parts.push(isEn ? `streak ${streakDays}d` : `серия ${streakDays} дн.`);
     }
-    const body = isEn
-      ? `${parts.join(' · ')}. Claim your daily bonus!`
-      : `${parts.join(' · ')}. Зайди забрать бонус дня!`;
+    const tail = dailyBonusAvailable
+      ? isEn
+        ? 'Claim your daily bonus!'
+        : 'Зайди забрать бонус дня!'
+      : isEn
+        ? 'Check prices and your positions!'
+        : 'Проверь курсы и позиции!';
+    const body = `${parts.join(' · ')}. ${tail}`;
     await notifyPlayerViaTelegramBot(BOT_TOKEN, uid, body, {
       category: 'retention_daily_recap',
       title: isEn ? 'Daily recap' : 'Дневная сводка',

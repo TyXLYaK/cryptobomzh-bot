@@ -121,6 +121,20 @@ export const GLOSSARY: GlossaryEntry[] = [
     ruBody: 'Каждый час с :50 по :59 на 1 монете волатильность ×1.8 и ~30% ложных шипов (стоп-хантов). Профитные сделки дают +10% PnL — бери частями на Спот и не жадничай с плечами.',
     enBody: 'Every hour :50–:59 one coin gets 1.8x volatility & ~30% stop-hunt spikes. Profitable trades earn +10% PnL — scale into Spot dips and keep Futures leverage low.',
   },
+  {
+    id: 'staking',
+    ruTerm: 'Стейкинг',
+    enTerm: 'Staking',
+    ruBody: 'Вклад в купленной монете под 0.8–2.4%+/день (буфер 24ч/36ч). Курс монеты не защищён от падения; срочные пулы 24ч/72ч имеют разморозку 1ч/3ч (0% дохода) или штраф 2%/4% за досрочный выход.',
+    enBody: 'Lock held coins for 0.8–2.4%+/day yield (24h/36h buffer). Coin price still moves; 24h/72h pools require 1h/3h unbonding (0% yield) or a 2%/4% instant-exit penalty.',
+  },
+  {
+    id: 'grid_bot',
+    ruTerm: 'Спот Грид-бот',
+    enTerm: 'Spot Grid Bot',
+    ruBody: 'Авто-бот 50/50 для боковика и волн (до 12ч в офлайне, мейкер 0.04%, +10% к спреду в Волну китов). Ниже коридора держит 100% монеты (если выкл. Стоп-лосс -8%), выше — встаёт в паузу в $.',
+    enBody: '50/50 range bot for swings (up to 12h offline, 0.04% maker fee, +10% Whale Wave spread). Holds 100% coin below range (unless -8% Stop-Loss fires) and pauses in USD above range.',
+  },
 ];
 
 export function getGlossaryBody(id: string, lang: Lang): string {

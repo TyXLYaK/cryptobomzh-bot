@@ -21,6 +21,8 @@ const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en:
   'market:limit': { icon: '🎯', ru: 'Лимитные ордера', en: 'Limit Orders' },
   'market:futures': { icon: '⚡', ru: 'Фьючерсы и плечи', en: 'Futures & Leverage' },
   'market:options': { icon: '⏱️', ru: 'Быстрые опционы', en: 'Turbo Options' },
+  'market:staking': { icon: '🪙', ru: 'Крипто-стейкинг', en: 'Crypto Staking' },
+  'market:grid': { icon: '🤖', ru: 'Спот Грид-бот', en: 'Spot Grid Bot' },
   'market:listing': { icon: '🚀', ru: 'Листинг токенов', en: 'Token Launchpad' },
   'market:p2p': { icon: '🤝', ru: 'P2P-обменник', en: 'P2P Exchange' },
   'market:whales': { icon: '🐋', ru: 'Биржа | Волна китов', en: 'Exchange | Whale Waves' },

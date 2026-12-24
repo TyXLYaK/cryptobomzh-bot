@@ -244,6 +244,8 @@ export const CHEAT_SHEET_META: Record<
   'market:limit': { icon: '🎯', ruTitle: 'Рынок | Лимитные ордера', enTitle: 'Market | Limit Orders' },
   'market:futures': { icon: '⚡', ruTitle: 'Рынок | Фьючерсы', enTitle: 'Market | Futures' },
   'market:options': { icon: '⏱️', ruTitle: 'Рынок | Опционы', enTitle: 'Market | Options' },
+  'market:staking': { icon: '🪙', ruTitle: 'Биржа | Стейкинг', enTitle: 'Exchange | Staking' },
+  'market:grid': { icon: '🤖', ruTitle: 'Биржа | Грид-бот', enTitle: 'Exchange | Grid Bot' },
   'market:listing': { icon: '🚀', ruTitle: 'Рынок | Листинг', enTitle: 'Market | Launchpad' },
   'market:p2p': { icon: '🤝', ruTitle: 'Рынок | P2P-обмен', enTitle: 'Market | P2P Desk' },
   'market:whales': { icon: '🐋', ruTitle: 'Биржа | Волна китов', enTitle: 'Exchange | Whale Waves' },
