@@ -694,11 +694,6 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
             <div className="min-w-0">
               <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
                 <span className="truncate">{en ? 'P2P Exchange' : 'P2P-обменник'}</span>
-                {typeof currentTrust.seasonNumber === 'number' && currentTrust.seasonNumber > 0 && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300">
-                    {en ? `S${currentTrust.seasonNumber}` : `С${currentTrust.seasonNumber}`}
-                  </span>
-                )}
                 {manualOffline && (
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200">
                     😴 {en ? 'Paused' : 'Пауза'}

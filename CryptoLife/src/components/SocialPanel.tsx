@@ -140,23 +140,23 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
     });
   };
 
-  const getTierMedalTitle = (tier: SeasonTopRewardTier, board: 'players' | 'clans', seasonNum: number) => {
+  const getTierMedalTitle = (tier: SeasonTopRewardTier, board: 'players' | 'clans', _seasonNum: number) => {
     if (board === 'players') {
       if (tier.minRank === 1) {
-        return isEn ? `Season ${seasonNum} Champion` : `Чемпион Сезона ${seasonNum}`;
+        return isEn ? 'Season Champion' : 'Чемпион Сезона';
       }
       if (tier.maxRank <= 3) {
-        return isEn ? `Season ${seasonNum} Podium` : `Призёр Топ-3 Сезона ${seasonNum}`;
+        return isEn ? 'Season Podium' : 'Призёр Топ-3 Сезона';
       }
-      return isEn ? `Season ${seasonNum} Top-10` : `Топ-10 Сезона ${seasonNum}`;
+      return isEn ? 'Season Top-10' : 'Топ-10 Сезона';
     }
     if (tier.minRank === 1) {
-      return isEn ? `Season ${seasonNum} Top Clan` : `Клан-Чемпион Сезона ${seasonNum}`;
+      return isEn ? 'Season Top Clan' : 'Клан-Чемпион Сезона';
     }
     if (tier.maxRank <= 3) {
-      return isEn ? `Season ${seasonNum} Top-3 Clan` : `Клан Топ-3 Сезона ${seasonNum}`;
+      return isEn ? 'Season Top-3 Clan' : 'Клан Топ-3 Сезона';
     }
-    return isEn ? `Season ${seasonNum} Top-10 Clan` : `Клан Топ-10 Сезона ${seasonNum}`;
+    return isEn ? 'Season Top-10 Clan' : 'Клан Топ-10 Сезона';
   };
 
   const unlockedAchCount = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
@@ -531,8 +531,8 @@ const SocialPanelInner: React.FC<SocialPanelProps> = ({
                   ? `All Seasons | ${activeTotalPlayers}`
                   : `Все сезоны | ${activeTotalPlayers}`
                 : isEn
-                  ? `Season ${seasonClock.seasonNumber} | ${seasonCountdownLabel}`
-                  : `Сезон ${seasonClock.seasonNumber} | ${seasonCountdownLabel}`}
+                  ? `Season | ${seasonCountdownLabel}`
+                  : `Сезон | ${seasonCountdownLabel}`}
             </span>
           </div>
 

@@ -297,11 +297,11 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
         BOT_TOKEN,
         uid,
         isEn
-          ? `🏆 Less than 24 hours left in Season #${curSeason}! Climb the leaderboard and claim pass rewards.`
-          : `🏆 До конца Сезона #${curSeason} осталось меньше 24 часов! Успей подняться в рейтинге и забрать награды пропуска.`,
+          ? '🏆 Less than 24 hours left in the current season! Climb the leaderboard and claim pass rewards.'
+          : '🏆 До конца сезона осталось меньше 24 часов! Успей подняться в рейтинге и забрать награды пропуска.',
         {
           category: 'retention_season',
-          title: isEn ? `🏆 Season #${curSeason} Finale` : `🏆 Финал Сезона #${curSeason}`,
+          title: isEn ? '🏆 Season Finale' : '🏆 Финал сезона',
         }
       );
       seasonSent += 1;

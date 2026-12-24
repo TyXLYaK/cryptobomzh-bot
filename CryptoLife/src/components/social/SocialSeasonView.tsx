@@ -59,7 +59,7 @@ export const SocialSeasonView: React.FC<SocialSeasonViewProps> = ({
             <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
               <Trophy className="w-3.5 h-3.5" />
             </span>
-            <span>{isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}</span>
+            <span>{isEn ? 'Season' : 'Сезон'}</span>
           </div>
           <span className="inline-flex items-center gap-1 text-xs font-bold font-mono-num text-amber-300">
             <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -181,9 +181,7 @@ export const SocialSeasonView: React.FC<SocialSeasonViewProps> = ({
                 <div className="flex items-center gap-1.5 text-sm font-extrabold text-white">
                   <span>🎖️</span>
                   <span>
-                    {isEn
-                      ? `Season Pass #${seasonClock.seasonNumber}`
-                      : `Сезонный пропуск #${seasonClock.seasonNumber}`}
+                    {isEn ? 'Season Pass' : 'Сезонный пропуск'}
                   </span>
                   {claimableCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-mono-num text-emerald-300">

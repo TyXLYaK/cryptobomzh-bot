@@ -12,6 +12,13 @@ export interface LeaderboardRouteContext {
   authUserId: (req: Request) => number | null;
 }
 
+export const LEADERBOARD_INACTIVE_DAYS = 14;
+export const LEADERBOARD_INACTIVE_MS = LEADERBOARD_INACTIVE_DAYS * 24 * 60 * 60 * 1000;
+
+export function getLeaderboardActiveCutoffIso(nowMs = Date.now()): string {
+  return new Date(nowMs - LEADERBOARD_INACTIVE_MS).toISOString();
+}
+
 export async function handleLeaderboardRoutes(ctx: LeaderboardRouteContext): Promise<Response | null> {
   const { req, path, url, sendJson, authUserId } = ctx;
       // --- leaderboard ------------------------------------------------------
@@ -22,6 +29,9 @@ export async function handleLeaderboardRoutes(ctx: LeaderboardRouteContext): Pro
         const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100));
         const seasonNumber = Math.max(1, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1);
         const uid = authUserId(req);
+        const nowMs = Date.now();
+        const activeCutoffMs = nowMs - LEADERBOARD_INACTIVE_MS;
+        const activeCutoffIso = new Date(activeCutoffMs).toISOString();
 
         const [rowsRes, countRes] = await Promise.all([
           scope === 'all'
@@ -38,10 +48,10 @@ export async function handleLeaderboardRoutes(ctx: LeaderboardRouteContext): Pro
               }>(
                 `select user_id, display_name, avatar, name_style_id, season_points, net_worth, league_id, syndicate_tag, updated_at
                  from players
-                 where score_verified = true and is_banned = false
+                 where score_verified = true and is_banned = false and updated_at >= $2
                  order by net_worth desc, season_points desc, updated_at desc
                  limit $1`,
-                [limit]
+                [limit, activeCutoffIso]
               )
             : db.query<{
                 user_id: string;
@@ -56,26 +66,26 @@ export async function handleLeaderboardRoutes(ctx: LeaderboardRouteContext): Pro
               }>(
                 `select user_id, display_name, avatar, name_style_id, season_points, net_worth, league_id, syndicate_tag, updated_at
                  from players
-                 where season_number = $1 and score_verified = true and is_banned = false
+                 where season_number = $1 and score_verified = true and is_banned = false and updated_at >= $3
                  order by season_points desc, net_worth desc, updated_at desc
                  limit $2`,
-                [seasonNumber, limit]
+                [seasonNumber, limit, activeCutoffIso]
               ),
           scope === 'all'
             ? db.query<{ cnt: string }>(
                 `select count(*)::text as cnt
                  from players
-                 where score_verified = true and is_banned = false`
+                 where score_verified = true and is_banned = false and updated_at >= $1`,
+                [activeCutoffIso]
               )
             : db.query<{ cnt: string }>(
                 `select count(*)::text as cnt
                  from players
-                 where season_number = $1 and score_verified = true and is_banned = false`,
-                [seasonNumber]
+                 where season_number = $1 and score_verified = true and is_banned = false and updated_at >= $2`,
+                [seasonNumber, activeCutoffIso]
               ),
         ]);
 
-        const nowMs = Date.now();
         const mapRow = (r: {
           user_id: string;
           display_name: string;
@@ -131,10 +141,13 @@ export async function handleLeaderboardRoutes(ctx: LeaderboardRouteContext): Pro
             [uid]
           );
           const meRow = meRes.rows[0];
+          const meUpdatedMs = meRow?.updated_at ? Date.parse(meRow.updated_at) : 0;
+          const meIsActive = Number.isFinite(meUpdatedMs) && meUpdatedMs >= activeCutoffMs;
           if (
             meRow &&
             !meRow.is_banned &&
             meRow.score_verified &&
+            meIsActive &&
             (scope === 'all' || Number(meRow.season_number) === seasonNumber)
           ) {
             const aheadRes =
@@ -142,22 +155,22 @@ export async function handleLeaderboardRoutes(ctx: LeaderboardRouteContext): Pro
                 ? await db.query<{ cnt: string }>(
                     `select count(*)::text as cnt
                      from players
-                     where score_verified = true and is_banned = false
+                     where score_verified = true and is_banned = false and updated_at >= $3
                        and (
                          net_worth > $1
                          or (net_worth = $1 and season_points > $2)
                        )`,
-                    [Number(meRow.net_worth) || 0, Number(meRow.season_points) || 0]
+                    [Number(meRow.net_worth) || 0, Number(meRow.season_points) || 0, activeCutoffIso]
                   )
                 : await db.query<{ cnt: string }>(
                     `select count(*)::text as cnt
                      from players
-                     where season_number = $1 and score_verified = true and is_banned = false
+                     where season_number = $1 and score_verified = true and is_banned = false and updated_at >= $4
                        and (
                          season_points > $2
                          or (season_points = $2 and net_worth > $3)
                        )`,
-                    [seasonNumber, Number(meRow.season_points) || 0, Number(meRow.net_worth) || 0]
+                    [seasonNumber, Number(meRow.season_points) || 0, Number(meRow.net_worth) || 0, activeCutoffIso]
                   );
             myRank = Math.max(mappedRows.length + 1, (Number(aheadRes.rows[0]?.cnt) || 0) + 1);
             myEntry = mapRow(meRow);

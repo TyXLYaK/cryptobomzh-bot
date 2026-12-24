@@ -454,7 +454,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
 
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-0.5">
                   <div className="text-[10.5px] text-slate-400">
-                    {isEn ? `Season ${seasonClock.seasonNumber}` : `Сезон ${seasonClock.seasonNumber}`}
+                    {isEn ? 'Season' : 'Сезон'}
                   </div>
                   <div className="text-sm sm:text-base font-extrabold text-sky-300 flex items-center gap-1.5 flex-wrap">
                     <RankPill rank={seasonRank} />

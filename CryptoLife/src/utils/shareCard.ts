@@ -177,8 +177,8 @@ export async function renderProfileShareCardBlob(
 
   // Season badge pill on top right
   const seasonLabel = en
-    ? `SEASON #${params.seasonNumber}  |  TOP #${params.seasonRank}`
-    : `СЕЗОН #${params.seasonNumber}  |  МЕСТО #${params.seasonRank}`;
+    ? `SEASON  |  TOP #${params.seasonRank}`
+    : `СЕЗОН  |  МЕСТО #${params.seasonRank}`;
   ctx.font = '800 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
   const badgeW = ctx.measureText(seasonLabel).width + 36;
   drawRoundedRect(ctx, W - 60 - badgeW, 54, badgeW, 44, 14);
@@ -337,8 +337,8 @@ export async function shareOrDownloadProfileCard(
     const file = new File([blob], 'cryptohobo-profile.png', { type: 'image/png' });
     const en = params.lang === 'en';
     const caption = en
-      ? `My CryptoHobo profile: ${formatUsd(params.netWorth)} | ${params.careerTitle} (Season #${params.seasonNumber}, #${params.seasonRank})`
-      : `Мой профиль в CryptoHobo: ${formatUsd(params.netWorth)} | ${params.careerTitle} (Сезон #${params.seasonNumber}, место #${params.seasonRank})`;
+      ? `My CryptoHobo profile: ${formatUsd(params.netWorth)} | ${params.careerTitle} (Season, #${params.seasonRank})`
+      : `Мой профиль в CryptoHobo: ${formatUsd(params.netWorth)} | ${params.careerTitle} (Сезон, место #${params.seasonRank})`;
 
     if (
       typeof navigator !== 'undefined' &&

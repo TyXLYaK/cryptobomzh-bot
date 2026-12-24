@@ -898,6 +898,25 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(serverSource.includes('totalPlayers')).toBe(true);
     expect(serverSource.includes('myRank')).toBe(true);
     expect(serverSource.includes('myEntry')).toBe(true);
+    expect(serverSource.includes('LEADERBOARD_INACTIVE_DAYS = 14')).toBe(true);
+    expect(serverSource.includes('updated_at >= $')).toBe(true);
+
+    const [passSrc, socialSrc, seasonViewSrc, previewSrc, shareSrc] = await Promise.all([
+      readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/social/SocialSeasonView.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/social/SocialRewardPreviewModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/shareCard.ts', import.meta.url), 'utf8'),
+    ]);
+
+    expect(passSrc.includes('Сезонный пропуск ${seasonClock.seasonNumber}')).toBe(false);
+    expect(passSrc.includes('Season Pass ${seasonClock.seasonNumber}')).toBe(false);
+    expect(socialSrc.includes('Сезон ${seasonClock.seasonNumber}')).toBe(false);
+    expect(seasonViewSrc.includes('Сезон #${seasonClock.seasonNumber}')).toBe(false);
+    expect(seasonViewSrc.includes('Сезонный пропуск #${seasonClock.seasonNumber}')).toBe(false);
+    expect(previewSrc.includes('Сезон #${seasonClock.seasonNumber}')).toBe(false);
+    expect(previewSrc.includes('S${seasonClock.seasonNumber}')).toBe(false);
+    expect(shareSrc.includes('СЕЗОН #${params.seasonNumber}')).toBe(false);
   });
 
   test('Web password hashing and complete removal of legacy Paddle billing routes', async () => {

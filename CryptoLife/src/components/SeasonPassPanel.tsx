@@ -508,9 +508,7 @@ const SeasonPassPanelInner: React.FC<SeasonPassPanelProps> = ({
             </div>
             <div className="min-w-0 space-y-1">
               <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight leading-tight">
-                {isEn
-                  ? `Season Pass ${seasonClock.seasonNumber}`
-                  : `Сезонный пропуск ${seasonClock.seasonNumber}`}
+                {isEn ? 'Season Pass' : 'Сезонный пропуск'}
               </h2>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-200 font-mono-num">
                 <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
