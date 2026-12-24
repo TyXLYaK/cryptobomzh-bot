@@ -180,11 +180,11 @@ const StakingPanelInner: React.FC<StakingPanelProps> = ({
     if (customQty.trim() !== '') {
       const parsed = Number(customQty.replace(',', '.'));
       if (Number.isFinite(parsed) && parsed > 0) {
-        return Number(Math.min(parsed, heldQty).toFixed(6));
+        return Math.floor(Math.min(parsed, heldQty) * 1e6) / 1e6;
       }
       return 0;
     }
-    return Number(((heldQty * amountPct) / 100).toFixed(6));
+    return Math.floor(((heldQty * amountPct) / 100) * 1e6) / 1e6;
   }, [customQty, heldQty, amountPct]);
 
   const computedUsd = selectedCoin ? computedQty * selectedCoin.price : 0;

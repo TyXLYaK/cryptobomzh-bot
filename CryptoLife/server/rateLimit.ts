@@ -92,7 +92,6 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
     path === '/api/health' ||
     path === '/api/telegram/webhook' ||
     path === '/api/robokassa/result' ||
-    path === '/api/paddle/webhook' ||
     path.startsWith('/api/market/')
   ) {
     return null;
@@ -114,7 +113,7 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
   if (path === '/api/chat' || path === '/api/dm') {
     return { bucket: 'chat', limit: 30, windowMs: 60_000, keyBy: 'user_or_ip' };
   }
-  if (path.startsWith('/api/transfer/')) {
+  if (path.startsWith('/api/transfer/') || path.startsWith('/api/admin/transfer/')) {
     return { bucket: 'transfer', limit: 15, windowMs: 60_000, keyBy: 'user_or_ip' };
   }
   if (path.startsWith('/api/p2p/')) {

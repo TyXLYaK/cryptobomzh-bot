@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   AlertTriangle,
-  ArrowRightLeft,
   Ban,
   Bell,
   BellOff,
-  CheckCircle2,
   ChevronRight,
   Globe2,
   Languages,
@@ -22,24 +20,6 @@ import { getServerRegionLabel, type ServerRegion } from '../../utils/api/transpo
 import { isNativeApp } from '../../utils/appUpdate';
 import type { BlockedPlayerEntry } from '../../utils/moderation';
 
-export interface CrossServerTransferInfo {
-  canTransferNow: boolean;
-  sourceRegion: ServerRegion;
-  targetRegion: ServerRegion;
-  alreadyUsedReason: 'imported' | 'exported' | 'peer_used' | null;
-  usedFromRegion?: ServerRegion | null;
-  usedToRegion?: ServerRegion | null;
-  needsPeerAuth: boolean;
-  needsTargetSwitch: boolean;
-  peerEmpty: boolean;
-  sourceSummary?: {
-    nick?: string;
-    day?: number;
-    netWorth?: number;
-    starsBalance?: number;
-  } | null;
-}
-
 interface SettingsRegionAccountPanelProps {
   activePanel: 'region' | 'account';
   state: GameState;
@@ -49,26 +29,12 @@ interface SettingsRegionAccountPanelProps {
   nicknameChangesLeft: number;
   serverRegion?: ServerRegion;
   bothServersAvailable: boolean;
-  showLegacyTgTransfer: boolean;
-  transferInfo?: CrossServerTransferInfo | null;
-  transferLoading?: boolean;
-  confirmTransfer: boolean;
-  transferBusy: boolean;
-  transferError: string | null;
   blockedPlayers: BlockedPlayerEntry[];
   confirmDeleteStep: boolean;
   deleteBusy: boolean;
   deleteError: string | null;
   onToggleLang: () => void;
   onSwitchServerRegion?: (region: ServerRegion) => void;
-  onSetConfirmTransfer: (v: boolean) => void;
-  onSetTransferError: (err: string | null) => void;
-  onRunLegacyTransfer: (sourceRegion?: ServerRegion) => Promise<void>;
-  onLoginPeerForTransfer?: (
-    peerRegion: ServerRegion,
-    identifier: string,
-    password: string
-  ) => Promise<{ ok: boolean; error?: string }>;
   onOpenChangeNickname?: () => void;
   onOpenWebAuth?: () => void;
   onSignOutWeb?: () => void;
@@ -81,13 +47,6 @@ interface SettingsRegionAccountPanelProps {
   onDeleteAccount?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
-function formatCompactUsd(v: number | undefined): string {
-  const n = Math.max(0, Number(v) || 0);
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `$${Math.round(n).toLocaleString('en-US')}`;
-  return `$${Math.round(n)}`;
-}
-
 export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProps> = ({
   activePanel,
   state,
@@ -97,22 +56,12 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
   nicknameChangesLeft,
   serverRegion,
   bothServersAvailable,
-  showLegacyTgTransfer,
-  transferInfo,
-  transferLoading = false,
-  confirmTransfer,
-  transferBusy,
-  transferError,
   blockedPlayers,
   confirmDeleteStep,
   deleteBusy,
   deleteError,
   onToggleLang,
   onSwitchServerRegion,
-  onSetConfirmTransfer,
-  onSetTransferError,
-  onRunLegacyTransfer,
-  onLoginPeerForTransfer,
   onOpenChangeNickname,
   onOpenWebAuth,
   onSignOutWeb,
@@ -124,47 +73,7 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
   onSetDeleteError,
   onDeleteAccount,
 }) => {
-  const [peerLoginOpen, setPeerLoginOpen] = useState(false);
-  const [peerIdent, setPeerIdent] = useState('');
-  const [peerPassword, setPeerPassword] = useState('');
-  const [peerAuthBusy, setPeerAuthBusy] = useState(false);
-  const [peerAuthError, setPeerAuthError] = useState<string | null>(null);
-
   if (activePanel === 'region') {
-    const srcRegion: ServerRegion = transferInfo?.sourceRegion || 'eu';
-    const dstRegion: ServerRegion = transferInfo?.targetRegion || 'ru';
-    const srcLabel = getServerRegionLabel(srcRegion, state.lang);
-    const dstLabel = getServerRegionLabel(dstRegion, state.lang);
-
-    const handlePeerLoginSubmit = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!onLoginPeerForTransfer || peerAuthBusy) return;
-      setPeerAuthError(null);
-      setPeerAuthBusy(true);
-      try {
-        const res = await onLoginPeerForTransfer(srcRegion, peerIdent, peerPassword);
-        if (res.ok) {
-          setPeerPassword('');
-          setPeerLoginOpen(false);
-        } else {
-          setPeerAuthError(
-            res.error === 'invalid_credentials'
-              ? en
-                ? 'Invalid email/nickname or password on source server.'
-                : 'Неверный email/ник или пароль на исходном сервере.'
-              : res.error === 'too_many_attempts'
-                ? en
-                  ? 'Too many attempts. Wait a minute.'
-                  : 'Слишком много попыток. Подожди минуту.'
-                : en
-                  ? 'Could not sign in to source server.'
-                  : 'Не удалось войти на исходный сервер.'
-          );
-        }
-      } finally {
-        setPeerAuthBusy(false);
-      }
-    };
 
     return (
       <>
@@ -232,196 +141,12 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
               </div>
             )}
 
-            {/* One-time cross-server transfer (EU <-> RU) for Telegram, Email, Google & APK */}
             {bothServersAvailable && (
-              <>
-                {transferLoading && !transferInfo ? (
-                  <div className="rounded-lg bg-[#0e1320] border border-slate-800/80 px-2.5 py-2 flex items-center gap-2 text-[11px] text-slate-400">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400 shrink-0" />
-                    <span>
-                      {en ? 'Checking 1-time server transfer...' : 'Проверяем разовый перенос...'}
-                    </span>
-                  </div>
-                ) : transferInfo?.alreadyUsedReason ? (
-                  <div className="rounded-lg bg-emerald-950/25 border border-emerald-500/30 px-2.5 py-2 flex items-center gap-2 text-[11px] text-emerald-200">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>
-                      {transferInfo.alreadyUsedReason === 'exported'
-                        ? en
-                          ? `1-time transfer already used (exported to ${getServerRegionLabel(transferInfo.usedToRegion || 'ru', 'en')}).`
-                          : `Разовый перенос уже использован (перенесён на ${getServerRegionLabel(transferInfo.usedToRegion || 'ru', 'ru')}).`
-                        : transferInfo.alreadyUsedReason === 'imported'
-                          ? en
-                            ? `1-time transfer completed (imported from ${getServerRegionLabel(transferInfo.usedFromRegion || 'eu', 'en')}).`
-                            : `Разовый перенос выполнен (из ${getServerRegionLabel(transferInfo.usedFromRegion || 'eu', 'ru')}).`
-                          : en
-                            ? 'Source account already used its 1-time transfer.'
-                            : 'Исходный аккаунт уже использовал разовый перенос.'}
-                    </span>
-                  </div>
-                ) : (showLegacyTgTransfer || transferInfo?.canTransferNow) ? (
-                  confirmTransfer ? (
-                    <div className="rounded-lg bg-sky-950/40 border border-sky-500/40 p-2.5 space-y-2">
-                      <div className="text-[11px] text-sky-100 leading-snug space-y-1">
-                        <div>
-                          {en
-                            ? `Transfer your progress & ⭐ from ${srcLabel} to ${dstLabel} (1-time only)?`
-                            : `Перенести прогресс, достижения и ⭐ с ${srcLabel} на ${dstLabel} (только 1 раз)?`}
-                        </div>
-                        {transferInfo?.sourceSummary && (
-                          <div className="font-mono-num text-[10.5px] text-sky-300 font-bold">
-                            {transferInfo.sourceSummary.nick ? `${transferInfo.sourceSummary.nick} | ` : ''}
-                            {en ? 'Day' : 'День'} {transferInfo.sourceSummary.day || 1} |{' '}
-                            {formatCompactUsd(transferInfo.sourceSummary.netWorth)}
-                            {(transferInfo.sourceSummary.starsBalance || 0) > 0
-                              ? ` | ⭐ ${transferInfo.sourceSummary.starsBalance}`
-                              : ''}
-                          </div>
-                        )}
-                        <div className="text-[10px] text-slate-300">
-                          {en
-                            ? 'Clans & referrals stay per server. Second transfer is blocked.'
-                            : 'Кланы и рефералы остаются на своих серверах. Повторный перенос невозможен.'}
-                        </div>
-                      </div>
-                      {transferError && (
-                        <div className="text-[11px] text-rose-300 font-semibold">
-                          {transferError}
-                        </div>
-                      )}
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          disabled={transferBusy}
-                          onClick={() => {
-                            onSetConfirmTransfer(false);
-                            onSetTransferError(null);
-                          }}
-                          className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
-                        >
-                          {en ? 'Cancel' : 'Отмена'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={transferBusy}
-                          onClick={() => void onRunLegacyTransfer(srcRegion)}
-                          className="h-8 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1 disabled:opacity-60"
-                        >
-                          {transferBusy && <RefreshCw className="w-3 h-3 animate-spin" />}
-                          <span>{en ? 'Transfer' : 'Перенести'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSetTransferError(null);
-                        onSetConfirmTransfer(true);
-                      }}
-                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-sky-500/12 hover:bg-sky-500/22 border border-sky-500/40 flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-sky-200 transition text-center"
-                    >
-                      <ArrowRightLeft className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                      <span>
-                        {en
-                          ? `Transfer ${srcLabel} → ${dstLabel} (1x)`
-                          : `Перенести прогресс ${srcLabel} → ${dstLabel} (1 раз)`}
-                      </span>
-                    </button>
-                  )
-                ) : transferInfo?.needsPeerAuth && !tgActive ? (
-                  <div className="rounded-lg bg-[#0e1320] border border-sky-500/30 p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-sky-200 flex items-center gap-1.5">
-                        <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                        <span>
-                          {en
-                            ? `Transfer from ${srcLabel} (1x)`
-                            : `Разовый перенос с ${srcLabel}`}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPeerAuthError(null);
-                          setPeerLoginOpen((v) => !v);
-                        }}
-                        className="px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[10.5px] font-extrabold text-sky-200 shrink-0"
-                      >
-                        {peerLoginOpen
-                          ? en
-                            ? 'Hide'
-                            : 'Скрыть'
-                          : en
-                            ? 'Connect'
-                            : 'Подключить'}
-                      </button>
-                    </div>
-                    {peerLoginOpen && (
-                      <form onSubmit={handlePeerLoginSubmit} className="space-y-1.5 pt-1 border-t border-slate-800/80">
-                        <div className="text-[10.5px] text-slate-400 leading-snug">
-                          {en
-                            ? `Sign in with the same email/Google/Telegram on ${srcLabel} to import your save here once.`
-                            : `Войди на ${srcLabel} тем же Email / Google / Telegram, чтобы разово перенести прогресс сюда.`}
-                        </div>
-                        {onLoginPeerForTransfer && (
-                          <>
-                            <input
-                              type="text"
-                              value={peerIdent}
-                              onChange={(e) => setPeerIdent(e.target.value)}
-                              placeholder={en ? `Email or nick on ${srcLabel}` : `Email или ник на ${srcLabel}`}
-                              className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700 px-2.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-                            />
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="password"
-                                value={peerPassword}
-                                onChange={(e) => setPeerPassword(e.target.value)}
-                                placeholder={en ? 'Password' : 'Пароль'}
-                                className="flex-1 min-w-0 h-8 rounded-lg bg-[#070a12] border border-slate-700 px-2.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-                              />
-                              <button
-                                type="submit"
-                                disabled={peerAuthBusy || !peerIdent.trim() || !peerPassword}
-                                className="h-8 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-[11px] font-extrabold shrink-0"
-                              >
-                                {peerAuthBusy ? '...' : en ? 'Sign In' : 'Войти'}
-                              </button>
-                            </div>
-                          </>
-                        )}
-                        {peerAuthError && (
-                          <div className="text-[10.5px] text-rose-300 font-semibold">{peerAuthError}</div>
-                        )}
-                        {onSwitchServerRegion && (
-                          <button
-                            type="button"
-                            onClick={() => onSwitchServerRegion(srcRegion)}
-                            className="w-full h-8 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[10.5px] font-bold text-slate-200 transition"
-                          >
-                            {en
-                              ? `Or switch to ${srcLabel} (for Google / Telegram)`
-                              : `Или переключиться на ${srcLabel} (если вход через Google / TG)`}
-                          </button>
-                        )}
-                      </form>
-                    )}
-                  </div>
-                ) : transferInfo?.needsTargetSwitch && onSwitchServerRegion && !tgActive ? (
-                  <div className="rounded-lg bg-[#0e1320] border border-slate-800 p-2 text-[10.5px] text-slate-400 leading-snug">
-                    {en
-                      ? `Want to move your progress 1 time to ${dstLabel}? Switch to ${dstLabel} above, sign in with the same account, then tap Transfer here.`
-                      : `Хочешь перенести этот аккаунт 1 раз на ${dstLabel}? Переключись на ${dstLabel} выше, войди тем же способом и нажми «Перенести» в этом разделе.`}
-                  </div>
-                ) : !hasOnlineSession && !tgActive ? (
-                  <div className="text-[10.5px] text-slate-400 leading-snug">
-                    {en
-                      ? 'Sign in on your target server to sync progress or run a 1-time transfer from the other server.'
-                      : 'Войди в аккаунт на нужном сервере, чтобы сохранять прогресс или сделать разовый перенос с другого сервера.'}
-                  </div>
-                ) : null}
-              </>
+              <div className="text-[10.5px] text-slate-400 leading-snug pt-0.5">
+                {en
+                  ? 'Account transfer between CIS/Russia and Europe is performed only by support upon request.'
+                  : 'Перенос аккаунта между СНГ/Россия и Европой выполняется только через поддержку/админа по запросу.'}
+              </div>
             )}
           </div>
         )}

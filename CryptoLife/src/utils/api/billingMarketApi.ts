@@ -332,46 +332,6 @@ export async function checkRobokassaPayment(paymentIdOrInvId: string | number): 
   }
 }
 
-export interface PaddleCheckoutResponse {
-  ok: boolean;
-  transactionId?: string;
-  checkoutUrl?: string;
-  env?: 'sandbox' | 'production';
-  amountUsdCents?: number;
-  error?: string;
-}
-
-/** Creates an authenticated Paddle Billing checkout transaction for USD card/Apple Pay/Google Pay. */
-export async function createPaddleCheckout(skuId: string): Promise<PaddleCheckoutResponse> {
-  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
-  await flushPendingSync();
-  try {
-    const res = await apiFetch('/paddle/create-checkout', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${sessionState.token}`,
-      },
-      body: JSON.stringify({ skuId }),
-    });
-    const data = (await res.json().catch(() => null)) as PaddleCheckoutResponse | null;
-    if (res.ok && data?.ok && data.transactionId) {
-      return {
-        ok: true,
-        transactionId: String(data.transactionId),
-        checkoutUrl: typeof data.checkoutUrl === 'string' ? data.checkoutUrl : '',
-        env: data.env === 'production' ? 'production' : 'sandbox',
-        amountUsdCents: Number(data.amountUsdCents) || 0,
-      };
-    }
-    return { ok: false, error: data?.error || 'paddle_not_configured' };
-  } catch {
-    return { ok: false, error: 'paddle_not_configured' };
-  }
-}
-
-
-
 /**
  * Fetches server-authoritative global coin prices & synchronized news.
  * Pass `sinceTick` for a lightweight (~350B) delta update containing only new ticks.

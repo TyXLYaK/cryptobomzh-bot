@@ -25,5 +25,8 @@
     "strict": true,
     "noEmit": true
   },
-  "exclude": ["dist", "server"]
+  "exclude": [
+    "dist",
+    "server"
+  ]
 }

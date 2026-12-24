@@ -624,6 +624,7 @@ export async function fetchAdminPlayers(query = ''): Promise<AdminPlayerRow[] | 
 export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
   ok: boolean;
   targetUserId?: number;
+  starsBalance?: number;
   state?: Record<string, unknown>;
   error?: string;
 }> {
@@ -640,13 +641,140 @@ export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
       targetUserId?: number;
+      starsBalance?: number;
       state?: Record<string, unknown>;
       error?: string;
     } | null;
     if (res.ok && data?.ok) {
-      return { ok: true, targetUserId: data.targetUserId, state: data.state };
+      return {
+        ok: true,
+        targetUserId: data.targetUserId,
+        starsBalance: typeof data.starsBalance === 'number' ? data.starsBalance : undefined,
+        state: data.state,
+      };
     }
     return { ok: false, error: data?.error || 'grant_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface AdminTransferAccountSide {
+  exists: boolean;
+  region: 'eu' | 'ru';
+  userId: number | null;
+  provider: 'web' | 'telegram' | null;
+  email: string | null;
+  displayName: string;
+  hasSave: boolean;
+  day: number;
+  netWorth: number;
+  starsBalance: number;
+  isBanned: boolean;
+  migratedFromRegion: string | null;
+  exportedToRegion: string | null;
+  canImport: boolean;
+  canExport: boolean;
+  reachable?: boolean;
+}
+
+export interface AdminTransferStatusResult {
+  ok: boolean;
+  currentRegion?: 'eu' | 'ru';
+  peerRegion?: 'eu' | 'ru';
+  peerConfigured?: boolean;
+  peerError?: string | null;
+  local?: AdminTransferAccountSide;
+  peer?: AdminTransferAccountSide | null;
+  canExecuteImport?: boolean;
+  error?: string;
+}
+
+export async function fetchAdminTransferStatus(
+  targetUserId: number
+): Promise<AdminTransferStatusResult> {
+  if (!sessionState.token || !sessionState.authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await apiFetch('/admin/transfer/status', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ targetUserId }),
+    });
+    const data = (await res.json().catch(() => null)) as AdminTransferStatusResult | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || `http_${res.status}` };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function executeAdminTransfer(
+  targetUserId: number,
+  sourceRegion: 'eu' | 'ru'
+): Promise<{
+  ok: boolean;
+  targetUserId?: number;
+  migratedFromRegion?: 'eu' | 'ru';
+  targetRegion?: 'eu' | 'ru';
+  starsTransferred?: number;
+  starsBalance?: number;
+  day?: number;
+  netWorth?: number;
+  save?: { state: Record<string, unknown>; coins: unknown[]; updated_at: string };
+  error?: string;
+}> {
+  if (!sessionState.token || !sessionState.authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await apiFetch('/admin/transfer/execute', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ targetUserId, sourceRegion }),
+    });
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (res.ok && data?.ok) {
+      return {
+        ok: true,
+        targetUserId: Number(data.targetUserId) || targetUserId,
+        migratedFromRegion: data.migratedFromRegion === 'ru' ? 'ru' : 'eu',
+        targetRegion: data.targetRegion === 'ru' ? 'ru' : 'eu',
+        starsTransferred: Number(data.starsTransferred) || 0,
+        starsBalance: Number(data.starsBalance) || 0,
+        day: Number(data.day) || 1,
+        netWorth: Number(data.netWorth) || 0,
+        save: data.save as { state: Record<string, unknown>; coins: unknown[]; updated_at: string } | undefined,
+      };
+    }
+    return {
+      ok: false,
+      error: typeof data?.error === 'string' ? data.error : `http_${res.status}`,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function resetAdminTransferFlags(
+  targetUserId: number
+): Promise<{ ok: boolean; error?: string }> {
+  if (!sessionState.token || !sessionState.authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await apiFetch('/admin/transfer/reset-flags', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ targetUserId }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (res.ok && data?.ok) return { ok: true };
+    return { ok: false, error: data?.error || `http_${res.status}` };
   } catch {
     return { ok: false, error: 'network_error' };
   }

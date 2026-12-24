@@ -184,7 +184,8 @@ export function handleGridBotCommand(
       if (idx < 0) return fail(state, 'invalid', { ru: 'Бот не найден', en: 'Bot not found' });
 
       const bot = bots[idx];
-      const harvestUsd = Number(Math.max(0, Math.min(bot.realizedProfitUsd, bot.cashReserveUsd)).toFixed(2));
+      const harvestUsd =
+        Math.floor(Math.max(0, Math.min(bot.realizedProfitUsd, bot.cashReserveUsd)) * 100) / 100;
       if (harvestUsd < 0.01) {
         return fail(state, 'invalid', {
           ru: 'Свободной прибыли пока недостаточно для снятия',

@@ -14,11 +14,6 @@ import {
   getDonateSku,
 } from '../../src/core/donate';
 import { getSkuTgStarsPrice } from '../../src/core/promosAndAds';
-import {
-  extractPaddleTransactionCredit,
-  parsePaddlePriceMap,
-  verifyPaddleWebhookSignature,
-} from '../webAuthAndPaddle';
 import { applyCommand } from '../../src/core/commands';
 import {
   hydrateState,
@@ -34,11 +29,6 @@ export interface PaymentRouteContext {
   authUserId: (req: Request) => number | null;
   botToken: string;
   webhookSecret: string;
-  paddleApiKey: string;
-  paddleWebhookSecret: string;
-  paddleEnv: 'sandbox' | 'production';
-  paddleCheckoutUrl: string;
-  paddlePriceMapRaw: string;
 }
 
 export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Response | null> {
@@ -50,18 +40,11 @@ export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Res
     authUserId,
     botToken: BOT_TOKEN,
     webhookSecret: WEBHOOK_SECRET,
-    paddleApiKey: PADDLE_API_KEY,
-    paddleWebhookSecret: PADDLE_WEBHOOK_SECRET,
-    paddleEnv: PADDLE_ENV,
-    paddleCheckoutUrl: PADDLE_CHECKOUT_URL,
-    paddlePriceMapRaw: PADDLE_PRICE_MAP_RAW,
   } = ctx;
-      // --- telegram stars & paddle usd catalog ------------------------------
+      // --- telegram stars catalog -------------------------------------------
       if (path === '/api/stars/catalog' && req.method === 'GET') {
         return sendJson({
           paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
-          paddleEnabled: Boolean(PADDLE_API_KEY && PADDLE_WEBHOOK_SECRET),
-          paddleEnv: PADDLE_ENV,
           items: DONATE_CATALOG,
         });
       }
@@ -412,229 +395,5 @@ export async function handlePaymentRoutes(ctx: PaymentRouteContext): Promise<Res
         return sendJson({ ok: true });
       }
 
-      // --- paddle billing checkout creation ---------------------------------
-      if (path === '/api/paddle/create-checkout' && req.method === 'POST') {
-        const uid = authUserId(req);
-        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-        const banRes = await db.query<{ is_banned: boolean }>(
-          `select is_banned from players where user_id = $1`,
-          [uid]
-        );
-        if (banRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
-        if (!PADDLE_API_KEY || !PADDLE_WEBHOOK_SECRET) {
-          return sendJson({ ok: false, error: 'paddle_not_configured' }, 503);
-        }
-
-        const body = await readJson(req, 4_000);
-        const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
-        const sku = getDonateSku(skuId);
-        if (!sku) return sendJson({ ok: false, error: 'invalid_sku' }, 400);
-
-        const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
-          `select state, coins from saves where user_id = $1`,
-          [uid]
-        );
-        const existing = saveRes.rows[0];
-        const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
-        const dryRun = applyCommand(
-          hydrated.state,
-          {
-            type: 'applyVerifiedStarPurchase',
-            skuId: sku.id,
-            chargeId: `paddle_check_${Date.now()}`,
-            nowMs: Date.now(),
-          },
-          { coins: hydrated.coins }
-        );
-        if (!dryRun.ok) {
-          return sendJson({ ok: false, error: dryRun.msg?.ru || 'sku_not_eligible' }, 400);
-        }
-
-        const apiBase =
-          PADDLE_ENV === 'production' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
-        const priceMap = parsePaddlePriceMap(PADDLE_PRICE_MAP_RAW);
-        const mappedPriceId = priceMap[sku.id];
-        const itemPayload = mappedPriceId
-          ? { quantity: 1, price_id: mappedPriceId }
-          : {
-              quantity: 1,
-              price: {
-                description: sku.enDesc || sku.ruDesc,
-                name: sku.enTitle || sku.ruTitle,
-                unit_price: {
-                  amount: String(sku.usdCents),
-                  currency_code: 'USD',
-                },
-                tax_mode: 'account_setting',
-                product: {
-                  name: `CryptoHobo: ${sku.enTitle || sku.ruTitle}`,
-                  tax_category: 'standard',
-                  description: sku.enDesc || sku.ruDesc,
-                  type: 'custom',
-                },
-              },
-            };
-
-        const txPayload: Record<string, unknown> = {
-          items: [itemPayload],
-          collection_mode: 'automatic',
-          custom_data: {
-            userId: String(uid),
-            skuId: sku.id,
-            source: 'paddle',
-          },
-          ...(PADDLE_CHECKOUT_URL ? { checkout: { url: PADDLE_CHECKOUT_URL } } : {}),
-        };
-
-        const paddleRes = await fetch(`${apiBase}/transactions`, {
-          method: 'POST',
-          signal: AbortSignal.timeout(10_000),
-          headers: {
-            Authorization: `Bearer ${PADDLE_API_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(txPayload),
-        });
-        const paddleData = (await paddleRes.json().catch(() => null)) as {
-          data?: { id?: string; checkout?: { url?: string | null } | null };
-        } | null;
-        if (!paddleRes.ok || !paddleData?.data?.id) {
-          return sendJson({ ok: false, error: 'paddle_checkout_failed' }, 502);
-        }
-
-        return sendJson({
-          ok: true,
-          transactionId: String(paddleData.data.id),
-          checkoutUrl:
-            typeof paddleData.data.checkout?.url === 'string' ? paddleData.data.checkout.url : '',
-          env: PADDLE_ENV,
-          amountUsdCents: sku.usdCents,
-        });
-      }
-
-      // --- paddle billing webhook (HMAC-SHA256 verified) --------------------
-      if (path === '/api/paddle/webhook' && req.method === 'POST') {
-        if (!PADDLE_WEBHOOK_SECRET) {
-          return sendJson({ ok: false, error: 'paddle_not_configured' }, 503);
-        }
-        const declaredSize = Number(req.headers.get('content-length') || 0);
-        if (declaredSize > 128_000) return sendJson({ error: 'payload_too_large' }, 413);
-        const rawBody = await req.text();
-        if (new TextEncoder().encode(rawBody).byteLength > 128_000) {
-          return sendJson({ error: 'payload_too_large' }, 413);
-        }
-        const sigOk = await verifyPaddleWebhookSignature(
-          req.headers.get('paddle-signature'),
-          rawBody,
-          PADDLE_WEBHOOK_SECRET
-        );
-        if (!sigOk) {
-          return sendJson({ ok: false, error: 'invalid_paddle_signature' }, 403);
-        }
-
-        let eventBody: Record<string, unknown> | null = null;
-        try {
-          const parsed = JSON.parse(rawBody);
-          eventBody =
-            parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-              ? (parsed as Record<string, unknown>)
-              : null;
-        } catch {
-          return sendJson({ ok: false, error: 'invalid_json' }, 400);
-        }
-        if (!eventBody) return sendJson({ ok: false, error: 'invalid_json' }, 400);
-
-        const extracted = extractPaddleTransactionCredit(eventBody);
-        if (extracted.kind === 'ignore') return sendJson({ ok: true, ignored: true });
-
-        const sku = getDonateSku(extracted.skuId);
-        if (!sku) return sendJson({ ok: true, ignored: true, reason: 'unknown_sku' });
-        if (
-          extracted.currency === 'USD' &&
-          extracted.paidMinorUnits !== null &&
-          extracted.paidMinorUnits < sku.usdCents
-        ) {
-          return sendJson({ ok: false, error: 'underpaid_transaction' }, 400);
-        }
-
-        const chargeId = `paddle_${extracted.transactionId}`;
-        await withTransaction(async (tx) => {
-          await tx.query(`insert into players (user_id) values ($1) on conflict (user_id) do nothing`, [
-            extracted.userId,
-          ]);
-          const inserted = await tx.query<{ charge_id: string }>(
-            `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
-             values ($1, $2, $3, $4, 'paddle', $5, $6)
-             on conflict (charge_id) do nothing
-             returning charge_id`,
-            [chargeId, extracted.userId, sku.id, sku.stars, extracted.currency.slice(0, 8), sku.usdCents]
-          );
-          if (inserted.rows.length === 0) return;
-          const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
-            `select state, coins from saves where user_id = $1 for update`,
-            [extracted.userId]
-          );
-          const existing = saveRes.rows[0];
-          const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
-          const applied = applyCommand(
-            hydrated.state,
-            {
-              type: 'applyVerifiedStarPurchase',
-              skuId: sku.id,
-              chargeId,
-              nowMs: Date.now(),
-            },
-            { coins: hydrated.coins }
-          );
-          if (!applied.ok) return;
-          let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
-          if (sku.starsCredit && sku.starsCredit > 0) {
-            const pUpd = await tx.query<{ stars_balance: number }>(
-              `update players
-               set stars_balance = coalesce(stars_balance, 0) + $2,
-                   updated_at = now()
-               where user_id = $1
-               returning stars_balance`,
-              [extracted.userId, sku.starsCredit]
-            );
-            if (pUpd.rows[0]) {
-              syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
-            }
-          } else {
-            const pCur = await tx.query<{ stars_balance: number }>(
-              `select stars_balance from players where user_id = $1`,
-              [extracted.userId]
-            );
-            if (pCur.rows[0]) {
-              syncedStarsBalance = Math.max(0, Math.floor(Number(pCur.rows[0].stars_balance) || 0));
-            }
-          }
-          const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
-          const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
-          const nextWebhookState = {
-            ...applied.state,
-            adminRevision: nextAdminRev,
-            saveSeq: nextSaveSeq,
-            donate: {
-              ...applied.state.donate,
-              starsBalance: syncedStarsBalance,
-            },
-          };
-          const coinsSnapshot = hydrated.coins.map((c) => ({
-            id: c.id,
-            price: c.price,
-            prevPrice: c.prevPrice,
-            history: c.history,
-          }));
-          await tx.query(
-            `insert into saves (user_id, state, coins, updated_at)
-             values ($1, $2::jsonb, $3::jsonb, now())
-             on conflict (user_id) do update set
-               state = excluded.state, coins = excluded.coins, updated_at = now()`,
-            [extracted.userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
-          );
-        });
-        return sendJson({ ok: true });
-      }
   return null;
 }

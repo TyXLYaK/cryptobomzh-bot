@@ -1,5 +1,18 @@
-import { AVATARS, CARS, CLOTHES, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, STARTING_BALANCE, UPGRADES } from '../data/gameData';
-import type { CoinId } from '../types/game';
+import {
+  AVATARS,
+  CARS,
+  CLOTHES,
+  COSMETICS,
+  HOUSING,
+  INITIAL_COINS,
+  MESSAGE_FRAMES,
+  SEASON_DAYS,
+  SEASON_EPOCH_MS,
+  STARTING_BALANCE,
+  UPGRADES,
+} from '../data/gameData';
+import type { BoostVaultTicketId, CoinId } from '../types/game';
+import { BOOST_VAULT_CAPS, BOOST_VAULT_TICKET_BY_ID, BOOST_VAULT_TICKETS, normalizeBoostVault } from './boostVault';
 import { PREMIUM_AVATARS } from './donate';
 import { ALL_STICKER_PACK_IDS } from './stickers';
 import { ALL_NAME_STYLE_IDS, DEFAULT_NAME_STYLE_ID } from './nameStyles';
@@ -43,6 +56,8 @@ export interface AdminGrantPayload {
   stickerPackId?: string;
   addBalance?: number;
   setBalance?: number;
+  addStars?: number;
+  setStars?: number;
   housingId?: string;
   carId?: string;
   clothingId?: string;
@@ -50,6 +65,11 @@ export interface AdminGrantPayload {
   addCoinQty?: number;
   resetDebtAndStress?: boolean;
   addSeasonBonusPoints?: number;
+  grantSeasonPro?: boolean;
+  revokeSeasonPro?: boolean;
+  refillBoostVault?: boolean;
+  clearBoostVaultCooldowns?: boolean;
+  addVaultTicketId?: string;
   setBanned?: boolean;
   clearStrikes?: boolean;
   resetAccount?: boolean;
@@ -59,19 +79,34 @@ export interface AdminGrantPayload {
 export interface AdminPlayerRow {
   id: string;
   username: string;
+  email?: string | null;
   nick: string;
   avatar: string;
   tag: string;
+  day?: number;
   balance: number;
   netWorth: number;
+  starsBalance?: number;
   seasonPoints: number;
   isOnline: boolean;
   updatedAt: string | null;
   avatarsCount: number;
   cosmeticsCount: number;
+  messageFramesCount?: number;
+  nameStylesCount?: number;
+  stickerPacksCount?: number;
+  uiThemesCount?: number;
+  stakingCount?: number;
+  gridBotsCount?: number;
+  proSeason?: number;
+  energyPool?: number;
+  antistressPool?: number;
+  liquidationShields?: number;
   housingId: string;
   carId: string;
   vipActive: boolean;
+  migratedFromRegion?: string | null;
+  exportedToRegion?: string | null;
   cheatStrikes?: number;
   cheatReason?: string | null;
   isBanned?: boolean;
@@ -477,6 +512,72 @@ export function applyAdminGrantToSnapshot(
     const prevPts = Number.isFinite(Number(base.seasonBonusPoints)) ? Number(base.seasonBonusPoints) : 0;
     base.seasonBonusPoints = Math.min(100_000, prevPts + pts);
     changed = true;
+  }
+
+  if (payload.grantSeasonPro === true || payload.revokeSeasonPro === true) {
+    const donateRaw =
+      base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+        ? { ...(base.donate as Record<string, unknown>) }
+        : {};
+    if (payload.grantSeasonPro === true) {
+      const seasonLenMs = SEASON_DAYS * 86_400_000;
+      const curSeason = Math.max(1, Math.floor((nowMs - SEASON_EPOCH_MS) / seasonLenMs) + 1);
+      donateRaw.seasonPassProSeason = curSeason;
+    } else {
+      donateRaw.seasonPassProSeason = 0;
+    }
+    base.donate = donateRaw;
+    changed = true;
+  }
+
+  if (
+    payload.refillBoostVault === true ||
+    payload.clearBoostVaultCooldowns === true ||
+    (typeof payload.addVaultTicketId === 'string' && payload.addVaultTicketId.trim())
+  ) {
+    const curVault = normalizeBoostVault(base.boostVault, nowMs);
+    const nextTickets = { ...(curVault.tickets || {}) };
+    let nextEnergy = curVault.energyPool;
+    let nextStress = curVault.antistressPool;
+    let nextShields = curVault.liquidationShields;
+    let nextDailyEnergyUsed = curVault.dailyEnergyUsed;
+    let nextDailyStressUsed = curVault.dailyStressUsed;
+
+    if (payload.refillBoostVault === true) {
+      nextEnergy = BOOST_VAULT_CAPS.energyPool;
+      nextStress = BOOST_VAULT_CAPS.antistressPool;
+      nextShields = BOOST_VAULT_CAPS.liquidationShields;
+      for (const def of BOOST_VAULT_TICKETS) {
+        nextTickets[def.id] = Math.min(def.maxStack, Math.max(0, nextTickets[def.id] || 0) + 1);
+      }
+      changed = true;
+    }
+
+    if (payload.clearBoostVaultCooldowns === true) {
+      nextDailyEnergyUsed = 0;
+      nextDailyStressUsed = 0;
+      changed = true;
+    }
+
+    if (typeof payload.addVaultTicketId === 'string' && payload.addVaultTicketId.trim()) {
+      const tid = payload.addVaultTicketId.trim() as BoostVaultTicketId;
+      const def = BOOST_VAULT_TICKET_BY_ID[tid];
+      if (!def) {
+        return { ok: false, error: 'invalid_vault_ticket' };
+      }
+      nextTickets[tid] = Math.min(def.maxStack, Math.max(0, nextTickets[tid] || 0) + 1);
+      changed = true;
+    }
+
+    base.boostVault = {
+      ...curVault,
+      energyPool: nextEnergy,
+      antistressPool: nextStress,
+      liquidationShields: nextShields,
+      dailyEnergyUsed: nextDailyEnergyUsed,
+      dailyStressUsed: nextDailyStressUsed,
+      tickets: nextTickets,
+    };
   }
 
   if (payload.setBanned !== undefined || payload.clearStrikes) {

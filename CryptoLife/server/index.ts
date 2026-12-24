@@ -61,7 +61,6 @@ import {
   EMAIL_OTP_COOLDOWN_MS,
   EMAIL_OTP_MAX_ATTEMPTS,
   EMAIL_OTP_TTL_MS,
-  extractPaddleTransactionCredit,
   generateEmailOtpCode,
   hashEmailOtpCode,
   hashWebPassword,
@@ -71,14 +70,11 @@ import {
   normalizeEmailOtpCode,
   normalizeLoginIdentifier,
   normalizeWebEmail,
-  parsePaddlePriceMap,
-  resolvePaddleEnv,
   sanitizeWebDisplayName,
   validateAndNormalizeAccountNickname,
   verifyEmailOtpCode,
-  verifyPaddleWebhookSignature,
   verifyWebPassword,
-} from './webAuthAndPaddle';
+} from './webAuth';
 import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
 import { parseAdminUserIds } from '../src/core/admin';
@@ -99,11 +95,6 @@ const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const PUBLIC_API_URL = (process.env.PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-const PADDLE_API_KEY = (process.env.PADDLE_API_KEY || '').trim();
-const PADDLE_WEBHOOK_SECRET = (process.env.PADDLE_WEBHOOK_SECRET || '').trim();
-const PADDLE_ENV = resolvePaddleEnv(PADDLE_API_KEY, process.env.PADDLE_ENV);
-const PADDLE_CHECKOUT_URL = (process.env.PADDLE_CHECKOUT_URL || '').trim().replace(/\/+$/, '');
-const PADDLE_PRICE_MAP_RAW = (process.env.PADDLE_PRICE_MAP_JSON || '').trim();
 const SUPPORT_EMAIL_TO = (process.env.SUPPORT_EMAIL_TO || 'novellvisual@gmail.com').trim();
 const SUPPORT_EMAIL_FROM = (
   process.env.SUPPORT_EMAIL_FROM || 'CryptoHobo Support <support@cryptohobo.ru>'
@@ -593,8 +584,6 @@ const server = Bun.serve<WsSocketData>({
             db: dbOk ? 'ok' : 'down',
             mode: DEV_MODE ? 'dev' : 'prod',
             paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
-            paddleEnabled: Boolean(PADDLE_API_KEY && PADDLE_WEBHOOK_SECRET),
-            paddleEnv: PADDLE_ENV,
           },
           dbOk ? 200 : 503
         );
@@ -1211,7 +1200,7 @@ const server = Bun.serve<WsSocketData>({
               if (!bestBigTrade || pnl > bestBigTrade.pnlUsd) {
                 bestBigTrade = {
                   pnlUsd: Math.round(pnl),
-                  symbol: String(rec.symbol || 'CRYPTO').slice(0, 12),
+                  symbol: String(rec.coinId || rec.symbol || 'CRYPTO').slice(0, 12),
                 };
               }
             }
@@ -1603,11 +1592,6 @@ const server = Bun.serve<WsSocketData>({
         authUserId,
         botToken: BOT_TOKEN,
         webhookSecret: WEBHOOK_SECRET,
-        paddleApiKey: PADDLE_API_KEY,
-        paddleWebhookSecret: PADDLE_WEBHOOK_SECRET,
-        paddleEnv: PADDLE_ENV,
-        paddleCheckoutUrl: PADDLE_CHECKOUT_URL,
-        paddlePriceMapRaw: PADDLE_PRICE_MAP_RAW,
       });
       if (paymentRes) return paymentRes;
 

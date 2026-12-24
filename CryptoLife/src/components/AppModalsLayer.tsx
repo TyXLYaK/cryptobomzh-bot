@@ -237,10 +237,6 @@ export interface AppModalsLayerProps {
   handleDismissFeatureUnlock: (mode: 'skip' | 'open' | 'tour') => void;
   handleLockedFeature: (id: FeatureUnlockId) => void;
   handleSwitchServerRegion: (region: ServerRegion) => void | Promise<void>;
-  handleTransferFromPeerServer: (
-    sourceRegion: ServerRegion,
-    credentials?: { email: string; password: string }
-  ) => Promise<{ ok: boolean; error?: string; day?: number }>;
   maybeShowWelcomePlaque: () => void;
   dismissWelcomePlaque: () => void;
   openChatRouting: (
@@ -354,7 +350,6 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
   handleDismissFeatureUnlock,
   handleLockedFeature,
   handleSwitchServerRegion,
-  handleTransferFromPeerServer,
   maybeShowWelcomePlaque,
   dismissWelcomePlaque,
   openChatRouting,
@@ -709,7 +704,6 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = ({
               setWebAuthOpen(true);
             }}
             onSwitchServerRegion={handleSwitchServerRegion}
-            onTransferFromPeerServer={handleTransferFromPeerServer}
             onSignOutWeb={async () => {
               playSfx('cancel');
               if (hasSession()) {

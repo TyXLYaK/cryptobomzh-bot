@@ -99,7 +99,7 @@ export function handleStakingCommand(
       if (!Number.isFinite(rawQty) || rawQty <= 0) {
         return fail(state, 'invalid', { ru: 'Укажи количество монет', en: 'Enter coin amount' });
       }
-      const stakeQty = Number(Math.min(rawQty, heldQty).toFixed(6));
+      const stakeQty = Math.floor(Math.min(rawQty, heldQty) * 1e6) / 1e6;
       if (!(stakeQty > 0)) {
         return fail(state, 'noMoney', {
           ru: `Недостаточно ${coin.name} на балансе`,

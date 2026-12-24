@@ -26,7 +26,7 @@ import {
   validateAndNormalizeAccountNickname,
   verifyEmailOtpCode,
   verifyWebPassword,
-} from '../webAuthAndPaddle';
+} from '../webAuth';
 import { normalizeTrafficSourceTag } from '../../src/core/attribution';
 import { sharedServerMarket } from '../../src/core/marketFeed';
 

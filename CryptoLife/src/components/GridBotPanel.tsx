@@ -109,11 +109,11 @@ const GridBotPanelInner: React.FC<GridBotPanelProps> = ({
     if (customBudget.trim() !== '') {
       const parsed = Number(customBudget.replace(',', '.'));
       if (Number.isFinite(parsed) && parsed > 0) {
-        return Number(Math.min(parsed, maxAffordableBudget).toFixed(2));
+        return Math.floor(Math.min(parsed, maxAffordableBudget) * 100) / 100;
       }
       return 0;
     }
-    return Number(((maxAffordableBudget * budgetPct) / 100).toFixed(2));
+    return Math.floor(((maxAffordableBudget * budgetPct) / 100) * 100) / 100;
   }, [customBudget, maxAffordableBudget, budgetPct]);
 
   const stepMeta = getGridStepMetrics(lowerPrice, upperPrice, levels, budgetUsd);

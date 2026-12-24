@@ -492,8 +492,8 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         'Margin caps your max loss. Start at x2–x5 and always set SL%, especially during Whale Waves 🐋 (30% fake spikes liquidate high leverage).',
       ruWhat: 'Поля TP% и SL% над кнопками входа',
       enWhat: 'TP% and SL% auto-close fields',
-      ruWhy: 'Открытый фьючерс тратит -7⚡ и -5🧠 каждые 20с — не держи его вечно.',
-      enWhy: 'Open futures drain -7⚡ and -5🧠 every 20s — close once target hits.',
+      ruWhy: 'Открытый фьючерс тратит от -3⚡/-2🧠 (x2) до -9⚡/-7🧠 (x50) каждые 20с — не держи его вечно.',
+      enWhy: 'Open futures drain -3⚡/-2🧠 (x2) up to -9⚡/-7🧠 (x50) every 20s — close once target hits.',
       ruTerms: [
         { sym: 'Маржа', label: 'залог сделки (макс. риск)' },
         { sym: 'Ликв.', label: 'цена, при которой залог сгорает' },

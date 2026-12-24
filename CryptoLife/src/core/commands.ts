@@ -101,6 +101,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     cmd.type === 'equipClothing' ||
     cmd.type === 'markStorySeen' ||
     cmd.type === 'applyVerifiedStarPurchase' ||
+    cmd.type === 'closeFutures' ||
     cmd.type === 'settleExpiredListing' ||
     cmd.type === 'settleOption' ||
     cmd.type === 'recordMinigameResult';

@@ -134,13 +134,23 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
   });
   if (billingResponse) return billingResponse;
 
-  // --- Authenticated referral, P2P, and cross-server transfer routes ------
+  // --- Cross-server transfer routes (admin-only + server-to-server secret) ---
+  const transferResponse = await handleTransferRoutes({
+    req,
+    path,
+    userId: authUserId(req),
+    isAdminUser,
+    publicBaseUrl,
+    marketSecret,
+    sendJson,
+    readJson,
+  });
+  if (transferResponse) return transferResponse;
+
+  // --- Authenticated referral and P2P routes ------------------------------
   const isAuthenticatedExtraRoute =
     path === '/api/referral/bind' ||
     path === '/api/referral/status' ||
-    path === '/api/transfer/status' ||
-    path === '/api/transfer/export-snapshot' ||
-    path === '/api/transfer/import-from-peer' ||
     path.startsWith('/api/p2p/');
   if (!isAuthenticatedExtraRoute) return null;
 
@@ -156,7 +166,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
   });
   if (referralResponse) return referralResponse;
 
-  const p2pResponse = await handleP2PRoutes({
+  return handleP2PRoutes({
     req,
     path,
     url,
@@ -166,15 +176,5 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     botToken,
     notifyPlayer: notifyPlayerViaTelegramBot,
     marketSecret,
-  });
-  if (p2pResponse) return p2pResponse;
-
-  return handleTransferRoutes({
-    req,
-    path,
-    userId,
-    publicBaseUrl,
-    sendJson,
-    readJson,
   });
 }

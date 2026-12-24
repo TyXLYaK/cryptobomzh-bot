@@ -1,25 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot,
-  ChevronDown,
-  Clock,
-  Copy,
-  HelpCircle,
-  Lock,
-  LogOut,
-  Megaphone,
-  MessageSquare,
-  Minimize2,
-  RefreshCw,
-  RotateCcw,
-  Send,
-  Share2,
-  Shield,
-  Trophy,
-  UserPlus,
-  X,
-} from 'lucide-react';
-import {
   acquireWsTopics,
   isWsConnected,
   onWsEvent,
@@ -29,8 +9,6 @@ import {
   applyBattleshipSalvo,
   applyBattleshipShot,
   applyBattleshipSonar,
-  BS_ALLOWED_ENTRY_FEE,
-  BS_ALLOWED_TURN_SEC,
   BS_COL_LABELS_EN,
   BS_COL_LABELS_RU,
   BS_FLEET_LENGTHS,
@@ -39,12 +17,10 @@ import {
   createDefaultBattleshipSkills,
   formatBattleshipCoord,
   generateRandomFleet,
-  getBattleshipSkillCells,
   getShipCells,
   pickBotBattleshipAction,
   sanitizeBattleshipRoomCode,
   type BattleshipDir,
-  type BattleshipPhase,
   type BattleshipRoomSummary,
   type BattleshipRoomView,
   type BattleshipShip,
@@ -70,13 +46,9 @@ import {
 import type { FriendEntry } from '../utils/api/socialApi';
 import type { SoundKind } from '../utils/soundFx';
 import type { InviteShareCardParams } from '../utils/shareCard';
-import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
 import {
-  bsPhaseMeta,
-  formatMsgTime,
-  formatTimer,
   mapBsError,
   type ActiveCombatTool,
   type BotMatchState,
@@ -87,6 +59,9 @@ import {
   BattleshipCombatBoards,
   BattleshipPlacementBoard,
 } from './battleship/BattleshipBoards';
+import { BattleshipBotMatchView } from './battleship/BattleshipBotMatchView';
+import { BattleshipOnlineRoomView } from './battleship/BattleshipOnlineRoomView';
+import { BattleshipCreateTableModal } from './battleship/BattleshipCreateTableModal';
 import type { MinimizedMinigameRoom } from '../hooks/useMinimizedMinigameRoom';
 
 export interface BattleshipPanelProps {
@@ -1221,118 +1196,47 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   // ============================================================================
   if (botMatch) {
     const isMyTurn = botMatch.phase === 'playing' && botMatch.turn === 'player';
-    const phaseMeta = bsPhaseMeta(botMatch.phase, isMyTurn, isEn);
     const myShipsRem =
       botMatch.phase === 'placing'
         ? draftShips.length
         : countRemainingShips(botMatch.playerShips, botMatch.botShots);
     const botShipsRem = countRemainingShips(botMatch.botShips, botMatch.playerShots);
-    const lastEvent = isEn ? botMatch.lastEventEn : botMatch.lastEventRu;
 
     return (
-      <div className="space-y-2.5" data-tour="battleship-bot">
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
-                <Bot className="w-4 h-4 text-sky-300" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-white truncate">
-                  {isEn ? 'Battleship | vs Bot' : 'Морской бой | Бот'}
-                </div>
-                <span className={`inline-flex items-center px-1.5 py-0.5 mt-0.5 rounded-md border text-[10px] font-bold ${phaseMeta.tone}`}>
-                  {phaseMeta.text}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('nav');
-                  setHelpOpen(true);
-                }}
-                aria-label={isEn ? 'Rules' : 'Правила'}
-                className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center"
-              >
-                <HelpCircle className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('cancel');
-                  setBotMatch(null);
-                }}
-                className="h-8 px-2.5 rounded-xl bg-slate-900 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/45 text-slate-300 hover:text-rose-200 text-[11px] font-bold flex items-center gap-1"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Exit' : 'Выйти'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {lastEvent && (
-          <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 text-xs text-sky-100 font-medium">
-            {lastEvent}
-          </div>
-        )}
-
-        {botMatch.phase === 'finished' && (
-          <div
-            className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
-              botMatch.winner === 'player'
-                ? 'bg-gradient-to-r from-emerald-950/60 via-[#0c101b] to-teal-950/40 border-emerald-400/50'
-                : 'bg-gradient-to-r from-rose-950/55 via-[#0c101b] to-slate-950/50 border-rose-400/45'
-            }`}
-          >
-            <div className="text-sm font-extrabold text-white flex items-center gap-1.5">
-              {botMatch.winner === 'player' ? <Trophy className="w-4 h-4 text-amber-300" /> : <span>🤖</span>}
-              <span>
-                {botMatch.winner === 'player'
-                  ? isEn
-                    ? 'Victory!'
-                    : 'Победа!'
-                  : isEn
-                    ? 'Bot Wins'
-                    : 'Бот победил'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleStartBotMatch}
-              className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition active:scale-95"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Rematch' : 'Реванш'}</span>
-            </button>
-          </div>
-        )}
-
-        {botMatch.phase === 'placing' &&
-          renderPlacementBoard(draftShips, false, handleLockBotFleet, false)}
-
-        {(botMatch.phase === 'playing' || botMatch.phase === 'finished') &&
-          renderCombatBoards({
-            isMyTurn,
-            isFinished: botMatch.phase === 'finished',
-            myShips: botMatch.playerShips,
-            myShots: botMatch.playerShots,
-            incomingShots: botMatch.botShots,
-            revealedEnemyShips: botMatch.phase === 'finished' ? botMatch.botShips : [],
-            myShipsRemaining: myShipsRem,
-            enemyShipsRemaining: botShipsRem,
-            mySkills: botMatch.playerSkills,
-            enemySkills: botMatch.botSkills,
-            mySonarScans: botMatch.playerSonarScans,
-            busy: false,
-            onFireCell: handleFireAtBot,
-          })}
-
-        {helpOverlay}
-      </div>
+      <BattleshipBotMatchView
+        botMatch={botMatch}
+        draftShips={draftShips}
+        isEn={isEn}
+        onOpenHelp={() => setHelpOpen(true)}
+        onExit={() => setBotMatch(null)}
+        onRematch={handleStartBotMatch}
+        playSfx={playSfx}
+        placementBoard={
+          botMatch.phase === 'placing'
+            ? renderPlacementBoard(draftShips, false, handleLockBotFleet, false)
+            : null
+        }
+        combatBoards={
+          botMatch.phase === 'playing' || botMatch.phase === 'finished'
+            ? renderCombatBoards({
+                isMyTurn,
+                isFinished: botMatch.phase === 'finished',
+                myShips: botMatch.playerShips,
+                myShots: botMatch.playerShots,
+                incomingShots: botMatch.botShots,
+                revealedEnemyShips: botMatch.phase === 'finished' ? botMatch.botShips : [],
+                myShipsRemaining: myShipsRem,
+                enemyShipsRemaining: botShipsRem,
+                mySkills: botMatch.playerSkills,
+                enemySkills: botMatch.botSkills,
+                mySonarScans: botMatch.playerSonarScans,
+                busy: false,
+                onFireCell: handleFireAtBot,
+              })
+            : null
+        }
+        helpOverlay={helpOverlay}
+      />
     );
   }
 
@@ -1340,390 +1244,102 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   // RENDER: ACTIVE ONLINE ROOM
   // ============================================================================
   if (room) {
-    const phaseMeta = bsPhaseMeta(room.status, room.me.isMyTurn, isEn);
-    const inviteCooldownLeft = Math.max(0, Math.ceil((inviteCooldownUntil - nowSecTick) / 1000));
     const isMatchActive = room.status === 'placing' || room.status === 'playing';
-    const lastEvent = isEn ? room.lastEventEn : room.lastEventRu;
-    const opponent = room.me.isHost ? room.guest : room.host;
-    const selfPlayer = room.me.isHost ? room.host : room.guest;
     const myShipsToShow = room.status === 'placing' && !room.me.myReady ? draftShips : room.me.myShips;
-    const iWon = room.status === 'finished' && room.winnerUserId === room.me.userId;
 
     return (
-      <div className="space-y-2.5" data-tour="battleship-table">
-        {/* Compact Room Header */}
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm leading-none">⚓</span>
-                <h2 className="text-xs font-extrabold text-white truncate max-w-[170px] sm:max-w-[240px]">
-                  {room.title}
-                </h2>
-                {room.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCode(room.code)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num font-bold text-slate-200 transition active:scale-95"
-                >
-                  <span>{room.code}</span>
-                  <Copy className="w-3 h-3 text-slate-400" />
-                </button>
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-lg border text-[11px] font-bold ${phaseMeta.tone}`}>
-                  {phaseMeta.text}
-                </span>
-                {(room.potUsd > 0 || (room.entryFeeUsd || 0) > 0) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-[11px] font-mono-num font-extrabold text-amber-200">
-                    {room.potUsd > 0
-                      ? `💰 ${isEn ? 'Pot' : 'Банк'} $${room.potUsd}`
-                      : `💵 $${room.entryFeeUsd}`}
-                  </span>
-                )}
-                {room.phaseEndsAt && isMatchActive && (
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono-num text-[11px] font-extrabold ${
-                      displaySecLeft <= 8
-                        ? 'bg-rose-500/20 border-rose-400/50 text-rose-200 animate-pulse'
-                        : 'bg-slate-900 border-slate-700 text-slate-200'
-                    }`}
-                  >
-                    <Clock className="w-3 h-3" />
-                    <span>{formatTimer(displaySecLeft)}</span>
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {room.status === 'waiting' && onMinimizeRoom && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    autoJoinedOnceRef.current = true;
-                    onMinimizeRoom({
-                      game: 'battleship',
-                      code: room.code,
-                      title: room.title,
-                      playerCount: room.guest ? 2 : 1,
-                      maxPlayers: 2,
-                    });
-                    setRoom(null);
-                  }}
-                  aria-label={isEn ? 'Minimize room' : 'Свернуть комнату'}
-                  title={isEn ? 'Minimize room' : 'Свернуть комнату'}
-                  className="h-8 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 transition"
-                >
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isEn ? 'Hide' : 'Свернуть'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('nav');
-                  setHelpOpen(true);
-                }}
-                aria-label={isEn ? 'Rules' : 'Правила'}
-                className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center"
-              >
-                <HelpCircle className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                disabled={actionBusy}
-                onClick={() => {
-                  if (isMatchActive) setLeaveConfirmOpen(true);
-                  else void executeLeaveRoom();
-                }}
-                className="h-8 px-2.5 rounded-xl bg-slate-900 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/45 text-slate-300 hover:text-rose-200 text-[11px] font-bold flex items-center gap-1 transition"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Leave' : 'Выйти'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Players Score Strip */}
-          <div className="grid grid-cols-2 gap-2">
-            <div
-              className={`rounded-xl border px-2.5 py-1.5 flex items-center gap-2 ${
-                room.status === 'playing' && room.me.isMyTurn
-                  ? 'bg-emerald-500/12 border-emerald-400/50'
-                  : 'bg-[#070a12] border-slate-800/90'
-              }`}
-            >
-              <span className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
-                <AvatarDisplay avatar={selfPlayer?.avatar || '⚓'} emojiClassName="text-sm" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-[11px] font-extrabold text-emerald-200 truncate">
-                  {selfPlayer?.nick || (isEn ? 'You' : 'Вы')}
-                </div>
-                <div className="text-[10px] text-slate-400 font-mono-num">
-                  {room.status === 'placing'
-                    ? room.me.myReady
-                      ? isEn
-                        ? '✓ Ready'
-                        : '✓ Готов'
-                      : isEn
-                        ? 'Placing...'
-                        : 'Расставляет...'
-                    : room.status === 'waiting'
-                      ? isEn
-                        ? 'Host'
-                        : 'Хост'
-                      : `🚢 ${room.me.myShipsRemaining}/10`}
-                </div>
-              </div>
-            </div>
-
-            <div
-              className={`rounded-xl border px-2.5 py-1.5 flex items-center gap-2 ${
-                room.status === 'playing' && !room.me.isMyTurn
-                  ? 'bg-sky-500/12 border-sky-400/50'
-                  : 'bg-[#070a12] border-slate-800/90'
-              }`}
-            >
-              {opponent ? (
-                <>
-                  <span className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
-                    <AvatarDisplay avatar={opponent.avatar} emojiClassName="text-sm" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-extrabold text-sky-200 truncate">{opponent.nick}</div>
-                    <div className="text-[10px] text-slate-400 font-mono-num">
-                      {room.status === 'placing'
-                        ? room.me.opponentReady
-                          ? isEn
-                            ? '✓ Ready'
-                            : '✓ Готов'
-                          : isEn
-                            ? 'Placing...'
-                            : 'Расставляет...'
-                        : `🚢 ${room.me.enemyShipsRemaining}/10`}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="text-[11px] text-slate-500 font-semibold">
-                  {isEn ? 'Waiting for 2nd...' : 'Ждём соперника...'}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Invite Strip (Waiting) */}
-          {room.status === 'waiting' && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={inviteCooldownLeft > 0}
-                onClick={() => handleBroadcastInvite('global')}
-                className="flex-1 min-w-[92px] h-8 px-2 sm:px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
-              >
-                <Megaphone className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                <span className="truncate">
-                  {inviteCooldownLeft > 0
-                    ? `${inviteCooldownLeft}s`
-                    : isEn
-                      ? 'Chat'
-                      : 'В чат'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('nav');
-                  setInviteFriendsOpen(true);
-                }}
-                className="h-8 px-2.5 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-indigo-400/45 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                <span>{isEn ? 'Friends' : 'Друзьям'}</span>
-              </button>
-              {hasClan && (
-                <button
-                  type="button"
-                  disabled={inviteCooldownLeft > 0}
-                  onClick={() => handleBroadcastInvite('clan')}
-                  className="h-8 px-2 sm:px-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-50 border border-cyan-400/40 text-cyan-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
-                >
-                  <Shield className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-                  <span>{isEn ? 'Clan' : 'Клан'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleTelegramShare}
-                className="h-8 px-2 sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
-              >
-                <Share2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <span>{isEn ? 'Share' : 'ТГ'}</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Last Shot Banner */}
-        {lastEvent && (
-          <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 text-xs text-sky-100 font-medium">
-            {lastEvent}
-          </div>
-        )}
-
-        {/* Winner Banner (Finished) */}
-        {room.status === 'finished' && (
-          <div
-            className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
-              iWon
-                ? 'bg-gradient-to-r from-emerald-950/60 via-[#0c101b] to-teal-950/40 border-emerald-400/50'
-                : 'bg-gradient-to-r from-rose-950/55 via-[#0c101b] to-slate-950/50 border-rose-400/45'
-            }`}
-          >
-            <div>
-              <div className="text-sm font-extrabold text-white flex items-center gap-1.5">
-                {iWon ? <Trophy className="w-4 h-4 text-amber-300" /> : <span>⚓</span>}
-                <span>{iWon ? (isEn ? 'Victory!' : 'Победа!') : isEn ? 'Defeat' : 'Поражение'}</span>
-              </div>
-              {(room.me.opponentRematchVoted || room.me.rematchVoted) && (
-                <div className="text-[11px] text-slate-300 mt-0.5">
-                  {room.me.opponentRematchVoted && !room.me.rematchVoted
-                    ? isEn
-                      ? 'Opponent wants a rematch!'
-                      : 'Соперник предлагает реванш!'
-                    : isEn
-                      ? 'Waiting for opponent...'
-                      : 'Ждём ответа соперника...'}
-                </div>
-              )}
-            </div>
-            {room.guest && (
-              <button
-                type="button"
-                disabled={actionBusy || room.me.rematchVoted}
-                onClick={() => void handleRematch()}
-                className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition active:scale-95"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>
-                  {room.me.rematchVoted ? (isEn ? 'Waiting' : 'Ждём') : isEn ? 'Rematch' : 'Реванш'}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* PLACING PHASE */}
-        {room.status === 'placing' &&
-          renderPlacementBoard(myShipsToShow, room.me.myReady, () => void handleLockFleet(), actionBusy)}
-
-        {/* PLAYING & FINISHED PHASE */}
-        {(room.status === 'playing' || room.status === 'finished') &&
-          renderCombatBoards({
-            isMyTurn: room.me.isMyTurn,
-            isFinished: room.status === 'finished',
-            myShips: room.me.myShips,
-            myShots: room.me.myShots,
-            incomingShots: room.me.incomingShots,
-            revealedEnemyShips: room.me.revealedEnemyShips,
-            myShipsRemaining: room.me.myShipsRemaining,
-            enemyShipsRemaining: room.me.enemyShipsRemaining,
-            mySkills: room.me.mySkills,
-            enemySkills: room.me.enemySkills,
-            mySonarScans: room.me.mySonarScans,
-            busy: actionBusy,
-            onFireCell: (x, y) => void handleFire(x, y),
-          })}
-
-        {/* 1v1 Room Chat */}
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden flex flex-col">
-          <div className="px-3 py-2 bg-[#070a12] border-b border-slate-800 flex items-center justify-between text-[11px] font-bold text-slate-300">
-            <span className="flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
-              <span>{isEn ? 'Duel Chat' : 'Чат боя'}</span>
-            </span>
-            <span className="text-[10px] text-slate-500 font-mono-num">{room.messages.length}</span>
-          </div>
-
-          <div ref={chatFeedRef} className="h-36 overflow-y-auto p-2.5 space-y-1.5 bg-[#080b14]">
-            {room.messages.map((m) =>
-              m.isSystem ? (
-                <div
-                  key={m.id}
-                  className="rounded-lg bg-sky-500/10 border border-sky-400/25 px-2.5 py-1 text-[11px] text-sky-100"
-                >
-                  {m.text}
-                </div>
-              ) : (
-                <div
-                  key={m.id}
-                  className={`rounded-lg border px-2.5 py-1.5 ${
-                    m.isSelf
-                      ? 'bg-emerald-500/10 border-emerald-500/35'
-                      : 'bg-[#0e1424] border-slate-800'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] mb-0.5">
-                    <span className={`font-bold ${m.isSelf ? 'text-emerald-300' : 'text-sky-200'}`}>
-                      {m.senderName}
-                    </span>
-                    <span className="text-slate-500 font-mono-num">{formatMsgTime(m.createdAt)}</span>
-                  </div>
-                  <div className="text-xs text-slate-100 break-words">{m.text}</div>
-                </div>
-              )
-            )}
-          </div>
-
-          <form onSubmit={handleSendChat} className="p-2 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
-            <input
-              type="text"
-              maxLength={220}
-              disabled={sendingChat}
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder={isEn ? 'Message...' : 'Написать...'}
-              className="flex-1 h-8 px-3 rounded-lg bg-[#0c101b] border border-slate-700/90 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500"
+      <BattleshipOnlineRoomView
+        room={room}
+        isEn={isEn}
+        hasClan={hasClan}
+        displaySecLeft={displaySecLeft}
+        actionBusy={actionBusy}
+        inviteCooldownUntil={inviteCooldownUntil}
+        nowSecTick={nowSecTick}
+        chatInput={chatInput}
+        sendingChat={sendingChat}
+        chatFeedRef={chatFeedRef}
+        canMinimize={Boolean(onMinimizeRoom)}
+        onMinimize={() => {
+          if (!onMinimizeRoom) return;
+          autoJoinedOnceRef.current = true;
+          onMinimizeRoom({
+            game: 'battleship',
+            code: room.code,
+            title: room.title,
+            playerCount: room.guest ? 2 : 1,
+            maxPlayers: 2,
+          });
+          setRoom(null);
+        }}
+        onOpenHelp={() => setHelpOpen(true)}
+        onRequestLeave={() => {
+          if (isMatchActive) setLeaveConfirmOpen(true);
+          else void executeLeaveRoom();
+        }}
+        onCopyCode={(code) => void handleCopyCode(code)}
+        onBroadcastInvite={handleBroadcastInvite}
+        onOpenInviteFriends={() => setInviteFriendsOpen(true)}
+        onTelegramShare={handleTelegramShare}
+        onRematch={() => void handleRematch()}
+        onSetChatInput={setChatInput}
+        onSendChat={handleSendChat}
+        playSfx={playSfx}
+        placementBoard={
+          room.status === 'placing'
+            ? renderPlacementBoard(myShipsToShow, room.me.myReady, () => void handleLockFleet(), actionBusy)
+            : null
+        }
+        combatBoards={
+          room.status === 'playing' || room.status === 'finished'
+            ? renderCombatBoards({
+                isMyTurn: room.me.isMyTurn,
+                isFinished: room.status === 'finished',
+                myShips: room.me.myShips,
+                myShots: room.me.myShots,
+                incomingShots: room.me.incomingShots,
+                revealedEnemyShips: room.me.revealedEnemyShips,
+                myShipsRemaining: room.me.myShipsRemaining,
+                enemyShipsRemaining: room.me.enemyShipsRemaining,
+                mySkills: room.me.mySkills,
+                enemySkills: room.me.enemySkills,
+                mySonarScans: room.me.mySonarScans,
+                busy: actionBusy,
+                onFireCell: (x, y) => void handleFire(x, y),
+              })
+            : null
+        }
+        overlays={
+          <>
+            <ConfirmDialog
+              open={leaveConfirmOpen}
+              title={isEn ? 'Forfeit battle?' : 'Сдаться и выйти?'}
+              body={
+                isEn
+                  ? 'Leaving an active duel awards victory to your opponent.'
+                  : 'При выходе из активного боя победа засчитается сопернику.'
+              }
+              confirmLabel={isEn ? 'Leave' : 'Выйти'}
+              cancelLabel={isEn ? 'Stay' : 'Остаться'}
+              onConfirm={() => void executeLeaveRoom()}
+              onCancel={() => setLeaveConfirmOpen(false)}
             />
-            <button
-              type="submit"
-              disabled={sendingChat || !chatInput.trim()}
-              className="h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold flex items-center justify-center"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </form>
-        </div>
-
-        <ConfirmDialog
-          open={leaveConfirmOpen}
-          title={isEn ? 'Forfeit battle?' : 'Сдаться и выйти?'}
-          body={
-            isEn
-              ? 'Leaving an active duel awards victory to your opponent.'
-              : 'При выходе из активного боя победа засчитается сопернику.'
-          }
-          confirmLabel={isEn ? 'Leave' : 'Выйти'}
-          cancelLabel={isEn ? 'Stay' : 'Остаться'}
-          onConfirm={() => void executeLeaveRoom()}
-          onCancel={() => setLeaveConfirmOpen(false)}
-        />
-        <InviteFriendsModal
-          open={inviteFriendsOpen}
-          lang={state.lang}
-          game="battleship"
-          roomCode={room.code}
-          roomTitle={room.title}
-          friends={friends}
-          onRefreshFriends={onRefreshFriends}
-          notify={notify}
-          playSfx={playSfx}
-          onClose={() => setInviteFriendsOpen(false)}
-        />
-        {helpOverlay}
-      </div>
+            <InviteFriendsModal
+              open={inviteFriendsOpen}
+              lang={state.lang}
+              game="battleship"
+              roomCode={room.code}
+              roomTitle={room.title}
+              friends={friends}
+              onRefreshFriends={onRefreshFriends}
+              notify={notify}
+              playSfx={playSfx}
+              onClose={() => setInviteFriendsOpen(false)}
+            />
+            {helpOverlay}
+          </>
+        }
+      />
     );
   }
 
@@ -1733,258 +1349,28 @@ const BattleshipPanelInner: React.FC<BattleshipPanelProps> = ({
   const secUnit = isEn ? 's' : 'с';
 
   const createTableModal = createOpen && (
-    <div
-      onClick={(e) => e.target === e.currentTarget && setCreateOpen(false)}
-      className="fixed inset-0 z-[75] bg-black/75 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <form
-        onSubmit={handleCreateRoom}
-        className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-sky-500/45 flex flex-col overflow-hidden shadow-2xl unlock-enter"
-      >
-        <div className="sm:hidden pt-2 pb-0.5 bg-[#070a12] flex justify-center">
-          <span className="w-10 h-1 rounded-full bg-slate-600/70" />
-        </div>
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-lg leading-none shrink-0">⚓</span>
-            <div className="min-w-0">
-              <div className="font-extrabold text-[15px] text-white leading-tight truncate">
-                {isEn ? 'New Battleship Duel' : 'Новый стол | Морской бой'}
-              </div>
-              <div className="text-xs text-slate-400 font-mono-num truncate">
-                10×10 | {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} | {createTurnSec}{secUnit}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              playSfx('cancel');
-              setCreateOpen(false);
-            }}
-            aria-label={isEn ? 'Close' : 'Закрыть'}
-            className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
-          {/* Stake Selector ($0 / $5 / $25) */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-slate-300">💵 {isEn ? 'Duel Stake' : 'Ставка на дуэль'}</span>
-              <span className="font-mono-num text-amber-300">
-                {createEntryFee > 0
-                  ? isEn
-                    ? `Winner gets $${createEntryFee * 2}`
-                    : `Победителю $${createEntryFee * 2}`
-                  : isEn
-                    ? 'Friendly ($0)'
-                    : 'Без ставок'}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {BS_ALLOWED_ENTRY_FEE.map((fee) => {
-                const active = createEntryFee === fee;
-                const canAfford = state.balance >= fee;
-                return (
-                  <button
-                    key={fee}
-                    type="button"
-                    disabled={!canAfford}
-                    onClick={() => {
-                      playSfx('click');
-                      setCreateEntryFee(fee);
-                    }}
-                    className={`min-h-[48px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] disabled:opacity-40 ${
-                      active
-                        ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
-                        : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <span className="text-[13px] font-extrabold font-mono-num leading-none">
-                      {fee === 0 ? (isEn ? 'Free' : 'Без $') : `$${fee}`}
-                    </span>
-                    <span className="text-[11px] opacity-80 leading-none">
-                      {fee === 0
-                        ? isEn
-                          ? 'Casual'
-                          : 'Обычный'
-                        : !canAfford
-                          ? isEn
-                            ? 'Low cash'
-                            : 'Мало $'
-                          : `💰 $${fee * 2}`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Turn Timer Cards */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-slate-300">⏱ {isEn ? 'Turn timer' : 'Таймер хода'}</span>
-              <span className="font-mono-num text-sky-300">
-                {createTurnSec}{secUnit}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {BS_ALLOWED_TURN_SEC.map((s, idx) => {
-                const paceLabel =
-                  idx === 0
-                    ? isEn
-                      ? 'Blitz'
-                      : 'Блиц'
-                    : idx === 1
-                      ? isEn
-                        ? 'Standard'
-                        : 'Стандарт'
-                      : isEn
-                        ? 'Relaxed'
-                        : 'Спокойно';
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setCreateTurnSec(s);
-                    }}
-                    className={`min-h-[48px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
-                      createTurnSec === s
-                        ? 'bg-sky-500/20 border-sky-400/65 text-sky-100'
-                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <span className="text-[13px] font-extrabold font-mono-num leading-none">
-                      {s}{secUnit}
-                    </span>
-                    <span className="text-[11px] opacity-80 leading-none">{paceLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Collapsible Extra Settings (Access, Title, Password) */}
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('nav');
-                setCreateAdvancedOpen((v) => !v);
-              }}
-              className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-extrabold text-slate-200">
-                  {isEn ? 'More options' : 'Доп. настройки'}
-                </span>
-                <span className="text-[11px] text-slate-400 truncate">
-                  {createIsPublic ? (isEn ? 'Public table' : 'Открытый стол') : isEn ? 'Private code' : 'По коду'}
-                </span>
-              </div>
-              <ChevronDown
-                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                  createAdvancedOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {createAdvancedOpen && (
-              <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setCreateIsPublic(true);
-                    }}
-                    className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-center transition active:scale-[0.98] ${
-                      createIsPublic
-                        ? 'bg-emerald-500/18 border-emerald-400/55 text-emerald-100'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold">{isEn ? 'Public' : 'Открытый'}</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setCreateIsPublic(false);
-                    }}
-                    className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-center transition active:scale-[0.98] ${
-                      !createIsPublic
-                        ? 'bg-sky-500/18 border-sky-400/55 text-sky-100'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold">{isEn ? 'Private' : 'По коду'}</div>
-                  </button>
-                </div>
-
-                <div className={createIsPublic ? '' : 'grid grid-cols-2 gap-2'}>
-                  <input
-                    type="text"
-                    maxLength={36}
-                    value={createTitle}
-                    onChange={(e) => setCreateTitle(e.target.value)}
-                    placeholder={isEn ? 'Table name (optional)' : 'Название стола (необяз.)'}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
-                  />
-                  {!createIsPublic && (
-                    <input
-                      type="text"
-                      maxLength={24}
-                      value={createPassword}
-                      onChange={(e) => setCreatePassword(e.target.value)}
-                      placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
-                    />
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              playSfx('cancel');
-              setCreateOpen(false);
-            }}
-            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
-          >
-            {isEn ? 'Cancel' : 'Отмена'}
-          </button>
-          <button
-            type="submit"
-            disabled={submittingCreate || !hasOnlineSession || state.balance < createEntryFee}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-[13px] font-extrabold transition active:scale-[0.98]"
-          >
-            {submittingCreate
-              ? isEn
-                ? 'Creating...'
-                : 'Создаём...'
-              : createEntryFee > 0
-                ? isEn
-                  ? `Create Duel ($${createEntryFee})`
-                  : `Создать дуэль ($${createEntryFee})`
-                : isEn
-                  ? 'Create Duel ($0)'
-                  : 'Создать стол'}
-          </button>
-        </div>
-      </form>
-    </div>
+    <BattleshipCreateTableModal
+      isEn={isEn}
+      secUnit={secUnit}
+      hasOnlineSession={hasOnlineSession}
+      balance={state.balance}
+      submittingCreate={submittingCreate}
+      createTitle={createTitle}
+      createIsPublic={createIsPublic}
+      createPassword={createPassword}
+      createTurnSec={createTurnSec}
+      createEntryFee={createEntryFee}
+      createAdvancedOpen={createAdvancedOpen}
+      onSetCreateTitle={setCreateTitle}
+      onSetCreateIsPublic={setCreateIsPublic}
+      onSetCreatePassword={setCreatePassword}
+      onSetCreateTurnSec={setCreateTurnSec}
+      onSetCreateEntryFee={setCreateEntryFee}
+      onToggleCreateAdvanced={() => setCreateAdvancedOpen((v) => !v)}
+      onClose={() => setCreateOpen(false)}
+      onSubmit={handleCreateRoom}
+      playSfx={playSfx}
+    />
   );
 
   return (

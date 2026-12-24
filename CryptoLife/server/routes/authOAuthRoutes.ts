@@ -9,7 +9,7 @@ import {
   type PlayerIdentity,
 } from '../auth';
 import { normalizeTrafficSourceTag } from '../../src/core/attribution';
-import { isValidWebEmail, normalizeWebEmail, sanitizeWebDisplayName } from '../webAuthAndPaddle';
+import { isValidWebEmail, normalizeWebEmail, sanitizeWebDisplayName } from '../webAuth';
 import { generateReferralCode } from './shareAndReferralRoutes';
 import { hasMeaningfulTransferSave, resolveServerRegionTag } from './transferRoutes';
 

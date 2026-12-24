@@ -1,6 +1,6 @@
 # CryptoHobo
 
-Симулятор уличного криптотрейдера с выживанием, рынком (спот, лимитные ордера, фьючерсы, опционы, P2P-эскроу, копитрейдинг и листинг токенов), кланами, сезонными лигами и мультиплеерными мини-играми.
+Симулятор уличного криптотрейдера с выживанием, рынком (спот, лимитные ордера, фьючерсы, опционы, P2P-эскроу, грид-бот, стейкинг и листинг токенов), кланами, сезонными лигами и мультиплеерными мини-играми.
 
 > Виртуальный игровой симулятор: все котировки, активы и сделки являются вымышленными и не связаны с реальными криптовалютами или финансовыми операциями.
 
@@ -11,7 +11,7 @@
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite 8 (SPA + PWA)
 - **Mobile (Android / RuStore / Google Play):** Capacitor 9 (`com.cryptobomzh.game`), интеграция Yandex Mobile Ads (rewarded) и глубоких ссылок возврата оплаты (`pay-return.html`)
 - **Backend (`server/`):** Bun + Node-совместимый HTTP/WebSocket-сервер (`server/index.ts` и `server/routes/*`), PostgreSQL (EU + RU Dual-VPS), анти-чит верификация снапшотов (`src/core/antiCheat.ts`)
-- **Авторизация и биллинг:** Telegram Mini App (`initData`), Email + OTP, Google OAuth, Telegram Stars и ЮKassa (СБП / карты МИР) с флагом НПД / 54-ФЗ
+- **Авторизация и биллинг:** Telegram Mini App (`initData`), Email + OTP, Google OAuth, Telegram Stars и Robokassa (СБП / карты МИР) с опциональными чеками 54-ФЗ
 
 ---
 
@@ -30,7 +30,7 @@ cp .env.example .env
 
 Основные переменные окружения (полный перечень см. в `.env.example`):
 - Клиент (`VITE_*`): `VITE_RU_SERVER_URL`, `VITE_EU_SERVER_URL`, `VITE_STORE_CHANNEL` (`web` | `rustore` | `google_play`), `VITE_TELEGRAM_BOT_USERNAME`, `VITE_APP_VERSION`
-- Сервер (только backend, **без** префикса `VITE_`): `DATABASE_URL`, `SESSION_SECRET`, `MARKET_SECRET`, `TELEGRAM_BOT_TOKEN`, `GOOGLE_CLIENT_ID`, `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `YOOKASSA_RECEIPT_ENABLED`
+- Сервер (только backend, **без** префикса `VITE_`): `DATABASE_URL`, `SESSION_SECRET`, `MARKET_SECRET`, `TELEGRAM_BOT_TOKEN`, `GOOGLE_CLIENT_ID`, `ROBOKASSA_MERCHANT_LOGIN`, `ROBOKASSA_PASSWORD_1`, `ROBOKASSA_PASSWORD_2`
 
 ### 2. Запуск в режиме разработки
 ```bash
@@ -46,7 +46,7 @@ npm run server
 # Строгая проверка TypeScript (клиент + сервер)
 npm run lint
 
-# Серверные тесты, SQL-миграции (PGlite), баланс и анти-чит (173 теста)
+# Серверные тесты, SQL-миграции (PGlite), баланс и анти-чит
 npm test
 
 # Продакшн-сборка
@@ -72,7 +72,7 @@ server/
   *.test.ts                # Набор unit, балансовых, миграционных и анти-чит тестов
 public/
   privacy.html             # Политика конфиденциальности
-  offer.html               # Публичная оферта (ЮKassa / цифровые услуги)
+  offer.html               # Публичная оферта (Robokassa / цифровые услуги)
   delete-account.html      # Страница удаления аккаунта и данных
   pay-return.html          # Диплинк-возврат после оплаты в Android APK
 ```

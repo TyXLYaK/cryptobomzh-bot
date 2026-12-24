@@ -40,8 +40,6 @@ jobs:
           VITE_EU_FALLBACK_URL: ''
           VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
           VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
-          VITE_PADDLE_CLIENT_TOKEN: ${{ vars.VITE_PADDLE_CLIENT_TOKEN || secrets.VITE_PADDLE_CLIENT_TOKEN }}
-          VITE_PADDLE_ENV: ${{ vars.VITE_PADDLE_ENV || secrets.VITE_PADDLE_ENV || 'sandbox' }}
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL || 'https://eu.cryptohobo.ru' }}
           VITE_APK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/CryptoHobo.apk
         run: |

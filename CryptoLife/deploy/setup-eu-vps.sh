@@ -3,8 +3,8 @@ set -euo pipefail
 
 # ============================================================
 # CryptoHobo — One-command setup for EU Amsterdam VPS (Ubuntu 24.04)
-# Installs PostgreSQL + Bun + Caddy + systemd + Supabase DB migrator
-#          + daily DB backup cron + GitHub deploy SSH key
+# Installs PostgreSQL + Bun + Caddy + systemd + daily DB backup cron
+#          + GitHub deploy SSH key
 # ============================================================
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -14,7 +14,7 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 
-echo "==> [1/7] Installing system packages, PostgreSQL, and Caddy..."
+echo "==> [1/6] Installing system packages, PostgreSQL, and Caddy..."
 apt-get update -y
 apt-get install -y curl unzip ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https openssl lsb-release
 
@@ -29,14 +29,14 @@ apt-get install -y postgresql postgresql-contrib
 systemctl enable postgresql
 systemctl start postgresql
 
-echo "==> [2/7] Installing Bun runtime..."
+echo "==> [2/6] Installing Bun runtime..."
 if [ ! -x /root/.bun/bin/bun ]; then
   curl -fsSL https://bun.sh/install | bash
 fi
 ln -sf /root/.bun/bin/bun /usr/local/bin/bun
 bun --version
 
-echo "==> [3/7] Creating PostgreSQL database & user..."
+echo "==> [3/6] Creating PostgreSQL database & user..."
 mkdir -p /opt/cryptohobo
 chmod 755 /opt/cryptohobo
 
@@ -81,11 +81,6 @@ AUTH_EMAIL_FROM=
 SUPPORT_EMAIL_FROM=
 SUPPORT_EMAIL_TO=
 FCM_SERVICE_ACCOUNT_JSON_BASE64=
-PADDLE_ENV=sandbox
-PADDLE_API_KEY=
-PADDLE_WEBHOOK_SECRET=
-PADDLE_CHECKOUT_URL=
-PADDLE_PRICE_MAP_JSON=
 ENV
   chmod 600 /opt/cryptohobo/.env
   echo "Created /opt/cryptohobo/.env"
@@ -93,107 +88,7 @@ else
   echo "Keeping existing /opt/cryptohobo/.env"
 fi
 
-echo "==> [4/7] Creating Supabase -> EU VPS database migration helper..."
-cat > /opt/cryptohobo/migrate-from-supabase.sh <<'MIGRATE'
-#!/usr/bin/env bash
-set -euo pipefail
-
-if [ "$(id -u)" -ne 0 ]; then
-  echo "Run as root: bash /opt/cryptohobo/migrate-from-supabase.sh '<SUPABASE_SESSION_POOLER_URL>'"
-  exit 1
-fi
-
-SUPABASE_DB_URL="${1:-}"
-if [ -z "$SUPABASE_DB_URL" ]; then
-  echo "Paste Supabase PostgreSQL Session Pooler URI (port 5432, NOT 6543):"
-  read -r SUPABASE_DB_URL
-fi
-
-if [ -z "$SUPABASE_DB_URL" ]; then
-  echo "Error: empty Supabase URI."
-  exit 1
-fi
-
-LOCAL_DB_URL=$(grep -E '^DATABASE_URL=' /opt/cryptohobo/.env | head -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'")
-if [ -z "$LOCAL_DB_URL" ]; then
-  echo "Error: DATABASE_URL not found in /opt/cryptohobo/.env"
-  exit 1
-fi
-
-echo "==> Checking Supabase PostgreSQL version..."
-REMOTE_VER_NUM=$(psql "$SUPABASE_DB_URL" -Atc "SHOW server_version_num;")
-REMOTE_MAJOR=$((REMOTE_VER_NUM / 10000))
-LOCAL_DUMP_MAJOR=$(pg_dump --version | sed -E 's/.* ([0-9]+)\..*/\1/')
-PG_DUMP_BIN="$(command -v pg_dump)"
-
-echo "    Supabase PostgreSQL major version: ${REMOTE_MAJOR}"
-echo "    Local pg_dump major version:       ${LOCAL_DUMP_MAJOR}"
-
-if [ "$REMOTE_MAJOR" -gt "$LOCAL_DUMP_MAJOR" ]; then
-  echo "==> Installing postgresql-client-${REMOTE_MAJOR} from apt.postgresql.org to match Supabase..."
-  apt-get update -y
-  apt-get install -y postgresql-common ca-certificates curl
-  if [ ! -f /etc/apt/sources.list.d/pgdg.list ] && [ ! -f /etc/apt/sources.list.d/pgdg.sources ]; then
-    YES=1 /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-  fi
-  apt-get update -y
-  apt-get install -y "postgresql-client-${REMOTE_MAJOR}"
-  PG_DUMP_BIN="/usr/lib/postgresql/${REMOTE_MAJOR}/bin/pg_dump"
-fi
-
-echo "==> Dumping public schema & data from Supabase..."
-DUMP_FILE="/tmp/supabase_public_$(date +%Y%m%d_%H%M%S).sql"
-"$PG_DUMP_BIN" "$SUPABASE_DB_URL" \
-  --schema=public \
-  --no-owner \
-  --no-privileges \
-  --format=plain \
-  --file="$DUMP_FILE"
-
-if [ ! -s "$DUMP_FILE" ] || ! grep -q "CREATE TABLE public.players" "$DUMP_FILE"; then
-  echo "Error: dump looks incomplete or missing public.players: $DUMP_FILE"
-  exit 1
-fi
-
-# Strip PostgreSQL 17-only SET lines, duplicate CREATE SCHEMA public, and Supabase RLS statements
-sed -i \
-  -e '/^SET transaction_timeout/d' \
-  -e '/^CREATE SCHEMA public;/d' \
-  -e '/^COMMENT ON SCHEMA public/d' \
-  -e '/^ALTER SCHEMA public/d' \
-  -e '/^CREATE POLICY /d' \
-  -e '/^ALTER POLICY /d' \
-  -e '/ENABLE ROW LEVEL SECURITY;/d' \
-  "$DUMP_FILE"
-
-echo "==> Stopping cryptohobo-api during restore..."
-systemctl stop cryptohobo-api || true
-
-BACKUP_LOCAL="/tmp/local_before_supabase_migrate_$(date +%Y%m%d_%H%M%S).sql"
-pg_dump "$LOCAL_DB_URL" --no-owner --no-privileges --file="$BACKUP_LOCAL" || true
-echo "    Local safety backup saved to: $BACKUP_LOCAL"
-
-echo "==> Resetting local public schema and importing Supabase dump..."
-sudo -u postgres psql -d cryptohobo -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public AUTHORIZATION cryptohobo;"
-psql "$LOCAL_DB_URL" -v ON_ERROR_STOP=1 -f "$DUMP_FILE"
-
-echo "==> Starting cryptohobo-api..."
-systemctl start cryptohobo-api || true
-
-echo "==> Verification row counts in local EU PostgreSQL:"
-psql "$LOCAL_DB_URL" -c "
-SELECT 'players' AS tbl, count(*) FROM public.players
-UNION ALL SELECT 'saves', count(*) FROM public.saves
-UNION ALL SELECT 'clans', count(*) FROM public.clans
-UNION ALL SELECT 'star_purchases', count(*) FROM public.star_purchases
-UNION ALL SELECT 'p2p_orders', count(*) FROM public.p2p_orders;
-"
-
-echo "==> Migration complete! Keep $DUMP_FILE as temporary backup until verified, then remove it."
-MIGRATE
-chmod 700 /opt/cryptohobo/migrate-from-supabase.sh
-
-echo "==> [5/7] Configuring systemd service (cryptohobo-api)..."
+echo "==> [4/6] Configuring systemd service (cryptohobo-api)..."
 cat > /etc/systemd/system/cryptohobo-api.service <<'UNIT'
 [Unit]
 Description=CryptoHobo EU Standalone API
@@ -216,7 +111,7 @@ UNIT
 systemctl daemon-reload
 systemctl enable cryptohobo-api
 
-echo "==> [6/7] Configuring Caddy reverse proxy + static site + daily DB backup..."
+echo "==> [5/6] Configuring Caddy reverse proxy + static site + daily DB backup..."
 cat > /etc/caddy/Caddyfile <<'CADDY'
 eu.cryptohobo.ru {
     encode gzip zstd
@@ -264,7 +159,7 @@ find /var/backups/cryptohobo -name 'cryptohobo_*.sql.gz' -mtime +7 -delete
 CRON
 chmod 755 /etc/cron.daily/cryptohobo-db-backup
 
-echo "==> [7/7] Configuring GitHub Actions SSH deploy key..."
+echo "==> [6/6] Configuring GitHub Actions SSH deploy key..."
 mkdir -p /root/.ssh
 chmod 700 /root/.ssh
 if [ ! -f /root/.ssh/github_deploy_ed25519 ]; then
@@ -284,6 +179,5 @@ echo ""
 echo "============================================================"
 echo " Next steps:"
 echo "  1. Fill /opt/cryptohobo/.env (especially MARKET_SECRET matching Moscow!)"
-echo "  2. Run: bash /opt/cryptohobo/migrate-from-supabase.sh '<SUPABASE_SESSION_POOLER_URI>'"
-echo "  3. Add EU_VPS_SSH_KEY + ENABLE_EU_AUTO_DEPLOY=true in GitHub Actions"
-echo "  4. Open ports 22, 80, 443 in Aeza firewall if enabled."
+echo "  2. Add EU_VPS_SSH_KEY + ENABLE_EU_AUTO_DEPLOY=true in GitHub Actions"
+echo "  3. Open ports 22, 80, 443 in firewall if enabled."

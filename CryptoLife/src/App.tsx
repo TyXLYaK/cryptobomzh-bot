@@ -721,7 +721,6 @@ export default function App() {
   const {
     handleSelectTelegramInitialServer,
     handleSwitchServerRegion,
-    handleTransferFromPeerServer,
   } = useServerAuthRouting({
     stateRef,
     coinsRef,
@@ -737,7 +736,6 @@ export default function App() {
     setGoogleAuthBusy,
     setWebAuthOpen,
     social,
-    refreshStarsWallet,
     maybeShowWelcomePlaque,
     notify,
     playSfx,
@@ -2083,7 +2081,6 @@ export default function App() {
               handleDismissFeatureUnlock={handleDismissFeatureUnlock}
               handleLockedFeature={handleLockedFeature}
               handleSwitchServerRegion={handleSwitchServerRegion}
-              handleTransferFromPeerServer={handleTransferFromPeerServer}
               maybeShowWelcomePlaque={maybeShowWelcomePlaque}
               dismissWelcomePlaque={dismissWelcomePlaque}
               openChatRouting={openChatRouting}

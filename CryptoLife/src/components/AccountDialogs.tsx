@@ -69,8 +69,8 @@ function translateNicknameError(code: string | undefined, lang: 'ru' | 'en'): st
         : 'Ты уже использовал единственную смену никнейма (лимит 1/1).';
     case 'nickname_not_migrated':
       return en
-        ? 'Server migration 0017 is required in Supabase first.'
-        : 'Нужно применить SQL-миграцию 0017 в Supabase для смены никнейма.';
+        ? 'Nickname change is temporarily unavailable on the server. Try again later.'
+        : 'Смена никнейма временно недоступна на сервере. Попробуй чуть позже.';
     case 'unauthorized':
       return en ? 'Sign in to change your nickname.' : 'Войди в аккаунт, чтобы сменить никнейм.';
     case 'network_error':

@@ -10,6 +10,21 @@ import { ALL_UI_THEME_IDS } from '../core/uiThemes';
  */
 export function isAiStudioPreviewHost(): boolean {
   if (typeof window === 'undefined') return false;
+  try {
+    const win = window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean };
+    };
+    if (win.Capacitor?.isNativePlatform?.()) return false;
+    if ((window.location.protocol || '').toLowerCase() === 'capacitor:') return false;
+  } catch {
+    // ignore runtime probe errors
+  }
+  const envChannel = String(
+    (import.meta as unknown as { env?: Record<string, unknown> })?.env?.VITE_STORE_CHANNEL || ''
+  )
+    .trim()
+    .toLowerCase();
+  if (envChannel === 'rustore' || envChannel === 'google_play') return false;
   const host = (window.location.hostname || '').toLowerCase();
   return (
     host === 'localhost' ||

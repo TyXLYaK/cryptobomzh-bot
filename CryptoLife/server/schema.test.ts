@@ -13,7 +13,6 @@ import {
 } from '../src/core/promosAndAds';
 import { applyAdminGrantToSnapshot } from '../src/core/admin';
 import {
-  extractPaddleTransactionCredit,
   generateEmailOtpCode,
   hashEmailOtpCode,
   hashWebPassword,
@@ -23,13 +22,11 @@ import {
   normalizeEmailOtpCode,
   normalizeLoginIdentifier,
   normalizeWebEmail,
-  parsePaddlePriceMap,
   sanitizeWebDisplayName,
   validateAndNormalizeAccountNickname,
   verifyEmailOtpCode,
-  verifyPaddleWebhookSignature,
   verifyWebPassword,
-} from './webAuthAndPaddle';
+} from './webAuth';
 
 const coreMigrationUrl = new URL(
   './migrations/202611290001_online_game_core.sql',
@@ -195,6 +192,8 @@ const readAllExtraSources = () =>
 const readAllMarketSources = () =>
   readCombinedFiles([
     '../src/components/MarketPanel.tsx',
+    '../src/components/market/MarketChartSection.tsx',
+    '../src/components/market/MarketMobileStickyDock.tsx',
     '../src/components/market/MarketSpotPanel.tsx',
     '../src/components/market/MarketNewsBar.tsx',
     '../src/components/market/MarketTradeJournal.tsx',
@@ -207,7 +206,6 @@ const readAllMarketSources = () =>
 
 const readAllModalsSources = () =>
   readCombinedFiles([
-    '../src/components/Modals.tsx',
     '../src/components/modals/TourAndStatusModals.tsx',
     '../src/components/modals/TourHubModal.tsx',
     '../src/components/modals/HelpModal.tsx',
@@ -219,7 +217,6 @@ const readAllModalsSources = () =>
 
 const readAllTasksRoadmapSources = () =>
   readCombinedFiles([
-    '../src/components/modals/TasksRoadmapModals.tsx',
     '../src/components/modals/DailyTasksModal.tsx',
     '../src/components/modals/RoadmapModal.tsx',
   ]);
@@ -903,7 +900,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(serverSource.includes('myEntry')).toBe(true);
   });
 
-  test('Web password hashing and Paddle Billing HMAC-SHA256 webhook verification', async () => {
+  test('Web password hashing and complete removal of legacy Paddle billing routes', async () => {
     expect(normalizeWebEmail(' Player@Example.COM ')).toBe('player@example.com');
     expect(isValidWebEmail('player@example.com')).toBe(true);
     expect(isValidWebEmail('invalid-email')).toBe(false);
@@ -918,58 +915,14 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(await verifyWebPassword('wrong-password', stored)).toBe(false);
     expect(await verifyWebPassword('my-secret-password', 'bad-format')).toBe(false);
 
-    const priceMap = parsePaddlePriceMap('{"sku_vip":"pri_123","bad":"not_a_price"}');
-    expect(priceMap).toEqual({ sku_vip: 'pri_123' });
-
-    const webhookSecret = 'pdl_ntfset_test_secret_key_12345';
-    const rawBody = JSON.stringify({
-      event_type: 'transaction.completed',
-      data: {
-        id: 'txn_01j123456',
-        status: 'completed',
-        currency_code: 'USD',
-        custom_data: { userId: 9000000000007, skuId: 'sku_cash_small' },
-        details: { totals: { subtotal: '199' } },
-      },
-    });
-    const nowSec = 1_765_000_000;
-    const key = await crypto.subtle.importKey(
-      'raw',
-      new TextEncoder().encode(webhookSecret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
-    const sigBytes = new Uint8Array(
-      await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${nowSec}:${rawBody}`))
-    );
-    const sigHex = Array.from(sigBytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    const header = `ts=${nowSec};h1=${sigHex}`;
-
-    expect(await verifyPaddleWebhookSignature(header, rawBody, webhookSecret, nowSec + 15)).toBe(true);
-    expect(await verifyPaddleWebhookSignature(header, `${rawBody} `, webhookSecret, nowSec + 15)).toBe(
-      false
-    );
-    expect(await verifyPaddleWebhookSignature(header, rawBody, webhookSecret, nowSec + 450)).toBe(false);
-    expect(
-      await verifyPaddleWebhookSignature(`ts=${nowSec};h1=${'0'.repeat(64)}`, rawBody, webhookSecret, nowSec)
-    ).toBe(false);
-
-    const parsedTx = extractPaddleTransactionCredit(JSON.parse(rawBody) as Record<string, unknown>);
-    expect(parsedTx).toEqual({
-      kind: 'credit',
-      transactionId: 'txn_01j123456',
-      userId: 9000000000007,
-      skuId: 'sku_cash_small',
-      currency: 'USD',
-      paidMinorUnits: 199,
-    });
-    expect(
-      extractPaddleTransactionCredit({
-        event_type: 'transaction.created',
-        data: { id: 'txn_x', status: 'draft', custom_data: { userId: 1, skuId: 'sku_cash_small' } },
-      })
-    ).toEqual({ kind: 'ignore' });
+    const [serverSrc, rateLimitSrc, billingApiSrc] = await Promise.all([
+      readAllServerSources(),
+      readFile(new URL('./rateLimit.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api/billingMarketApi.ts', import.meta.url), 'utf8'),
+    ]);
+    expect(serverSrc.includes('/api/paddle/')).toBe(false);
+    expect(rateLimitSrc.includes('/api/paddle/')).toBe(false);
+    expect(billingApiSrc.includes('createPaddleCheckout')).toBe(false);
   });
 
   test('Dual-VPS backend implements Telegram deep-link auth and Google OAuth token verification', async () => {
@@ -1231,8 +1184,8 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(serverSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
 
     // Admin reset rewarded ads limit parity
-    const adminModalSrc = await readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8');
-    expect(adminModalSrc.includes('resetAdsLimit: true')).toBe(true);
+    const adminPlayersSrc = await readFile(new URL('../src/components/admin/AdminPlayersTab.tsx', import.meta.url), 'utf8');
+    expect(adminPlayersSrc.includes('resetAdsLimit: true')).toBe(true);
     expect(serverSrc.includes('body.resetAdsLimit === true')).toBe(true);
 
     const snapshotWithMaxAds = {
@@ -1840,13 +1793,16 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(indexHtml.includes('user-scalable=no')).toBe(false);
   });
 
-  test('cross-server 1-time transfer (EU <-> RU) supports Web/Email/Google/APK & Telegram with SQL + API + UI parity', async () => {
+  test('cross-server 1-time transfer (EU <-> RU) is strictly admin-only with SQL + API + Admin UI parity', async () => {
     const [
       migrationSql,
       dbSrc,
       extraSrc,
       rateLimitSrc,
       authApiSrc,
+      socialApiSrc,
+      adminModalSrc,
+      adminTransferSrc,
       settingsModalSrc,
       settingsRegSrc,
       appSrc,
@@ -1856,6 +1812,9 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readAllExtraSources(),
       readFile(new URL('./rateLimit.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/utils/api/authApi.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api/socialApi.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/admin/AdminTransferTab.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/SettingsRegionAccountPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
@@ -1866,19 +1825,26 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(migrationSql.includes('migrated_at')).toBe(true);
     expect(dbSrc.includes('migrated_from_region')).toBe(true);
     expect(dbSrc.includes('exported_to_region')).toBe(true);
-    expect(extraSrc.includes('/api/transfer/status')).toBe(true);
+    expect(extraSrc.includes('/api/admin/transfer/status')).toBe(true);
+    expect(extraSrc.includes('/api/admin/transfer/execute')).toBe(true);
+    expect(extraSrc.includes('/api/admin/transfer/reset-flags')).toBe(true);
     expect(extraSrc.includes('/api/transfer/export-snapshot')).toBe(true);
-    expect(extraSrc.includes('/api/transfer/import-from-peer')).toBe(true);
-    expect(extraSrc.includes('legacyTransferEligible')).toBe(true);
-    expect(extraSrc.includes('telegram_only')).toBe(false);
+    expect(extraSrc.includes('X-Transfer-Secret')).toBe(true);
+    expect(extraSrc.includes('isAdminUser')).toBe(true);
     expect(rateLimitSrc.includes("path.startsWith('/api/transfer/')")).toBe(true);
-    expect(authApiSrc.includes('export async function fetchServerTransferStatus')).toBe(true);
-    expect(authApiSrc.includes('export async function loginPeerServerAccount')).toBe(true);
-    expect(authApiSrc.includes('export async function transferProgressFromPeerServer')).toBe(true);
-    expect(settingsModalSrc.includes('fetchServerTransferStatus')).toBe(true);
-    expect(settingsModalSrc.includes('loginPeerServerAccount')).toBe(true);
-    expect(settingsRegSrc.includes('CrossServerTransferInfo')).toBe(true);
-    expect(appSrc.includes('handleTransferFromPeerServer')).toBe(true);
+    expect(rateLimitSrc.includes("path.startsWith('/api/admin/transfer/')")).toBe(true);
+    expect(socialApiSrc.includes('export async function fetchAdminTransferStatus')).toBe(true);
+    expect(socialApiSrc.includes('export async function executeAdminTransfer')).toBe(true);
+    expect(socialApiSrc.includes('export async function resetAdminTransferFlags')).toBe(true);
+    expect(adminModalSrc.includes('AdminTransferTab')).toBe(true);
+    expect(adminTransferSrc.includes('executeAdminTransfer')).toBe(true);
+    expect(authApiSrc.includes('fetchServerTransferStatus')).toBe(false);
+    expect(authApiSrc.includes('loginPeerServerAccount')).toBe(false);
+    expect(authApiSrc.includes('transferProgressFromPeerServer')).toBe(false);
+    expect(settingsModalSrc.includes('fetchServerTransferStatus')).toBe(false);
+    expect(settingsModalSrc.includes('loginPeerServerAccount')).toBe(false);
+    expect(settingsRegSrc.includes('CrossServerTransferInfo')).toBe(false);
+    expect(appSrc.includes('handleTransferFromPeerServer')).toBe(false);
   });
 
   test('Tech Debt #3: App decomposition, lazy AppModalsLayer, clockStore 1s timer isolation, memoized panels, storySceneArt split, and RuStore default RU routing', async () => {

@@ -50,65 +50,92 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
 
     const rawQ = (url.searchParams.get('q') || '').trim();
     const numericQ = /^\d+$/.test(rawQ) ? Number(rawQ) : 0;
+    const needle = rawQ.replace(/^@/, '').toLowerCase();
+
+    type PlayerQueryRow = {
+      user_id: string;
+      username: string | null;
+      display_name: string;
+      avatar: string | null;
+      balance: number;
+      net_worth: number;
+      season_points: number;
+      syndicate_tag: string | null;
+      stars_balance: number | null;
+      migrated_from_region: string | null;
+      exported_to_region: string | null;
+      cheat_strikes: number;
+      cheat_reason: string | null;
+      is_banned: boolean;
+      score_verified: boolean;
+      updated_at: string;
+      email: string | null;
+    };
 
     const playersRes = Number.isSafeInteger(numericQ) && numericQ > 0
-      ? await db.query<{
-          user_id: string;
-          username: string | null;
-          display_name: string;
-          avatar: string | null;
-          balance: number;
-          net_worth: number;
-          season_points: number;
-          syndicate_tag: string | null;
-          cheat_strikes: number;
-          cheat_reason: string | null;
-          is_banned: boolean;
-          score_verified: boolean;
-          updated_at: string;
-        }>(
-          `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag,
-                  cheat_strikes, cheat_reason, is_banned, score_verified, updated_at
-           from players where user_id = $1 limit 5`,
+      ? await db.query<PlayerQueryRow>(
+          `select p.user_id, p.username, p.display_name, p.avatar, p.balance, p.net_worth, p.season_points, p.syndicate_tag,
+                  p.stars_balance, p.migrated_from_region, p.exported_to_region,
+                  p.cheat_strikes, p.cheat_reason, p.is_banned, p.score_verified, p.updated_at,
+                  w.email
+           from players p
+           left join web_accounts w on w.user_id = p.user_id
+           where p.user_id = $1
+           limit 5`,
           [numericQ]
         )
-      : await db.query<{
-          user_id: string;
-          username: string | null;
-          display_name: string;
-          avatar: string | null;
-          balance: number;
-          net_worth: number;
-          season_points: number;
-          syndicate_tag: string | null;
-          cheat_strikes: number;
-          cheat_reason: string | null;
-          is_banned: boolean;
-          score_verified: boolean;
-          updated_at: string;
-        }>(
-          `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag,
-                  cheat_strikes, cheat_reason, is_banned, score_verified, updated_at
-           from players order by updated_at desc limit 200`
-        );
-
-    const needle = rawQ.replace(/^@/, '').toLowerCase();
-    const filtered = (Number.isSafeInteger(numericQ) && numericQ > 0
-      ? playersRes.rows
-      : playersRes.rows.filter((p) => {
-          if (!needle) return true;
-          return (
-            String(p.user_id).includes(needle) ||
-            (p.username || '').toLowerCase().includes(needle) ||
-            (p.display_name || '').toLowerCase().includes(needle)
+      : needle
+        ? await db.query<PlayerQueryRow>(
+            `select p.user_id, p.username, p.display_name, p.avatar, p.balance, p.net_worth, p.season_points, p.syndicate_tag,
+                    p.stars_balance, p.migrated_from_region, p.exported_to_region,
+                    p.cheat_strikes, p.cheat_reason, p.is_banned, p.score_verified, p.updated_at,
+                    w.email
+             from players p
+             left join web_accounts w on w.user_id = p.user_id
+             where lower(coalesce(p.username, '')) like $1
+                or lower(coalesce(p.display_name, '')) like $1
+                or lower(coalesce(w.email, '')) like $1
+                or cast(p.user_id as text) like $1
+             order by p.updated_at desc
+             limit 30`,
+            [`%${needle}%`]
+          )
+        : await db.query<PlayerQueryRow>(
+            `select p.user_id, p.username, p.display_name, p.avatar, p.balance, p.net_worth, p.season_points, p.syndicate_tag,
+                    p.stars_balance, p.migrated_from_region, p.exported_to_region,
+                    p.cheat_strikes, p.cheat_reason, p.is_banned, p.score_verified, p.updated_at,
+                    w.email
+             from players p
+             left join web_accounts w on w.user_id = p.user_id
+             order by p.updated_at desc
+             limit 30`
           );
-        })
-    ).slice(0, 30);
 
+    const filtered = playersRes.rows.slice(0, 30);
     const ids = filtered.map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0);
     const saveSummaryMap = new Map<
       number,
-      { avatarsCount: number; cosmeticsCount: number; housingId: string; carId: string; vipActive: boolean; balance: number }
+      {
+        day: number;
+        avatarsCount: number;
+        cosmeticsCount: number;
+        messageFramesCount: number;
+        nameStylesCount: number;
+        stickerPacksCount: number;
+        uiThemesCount: number;
+        stakingCount: number;
+        gridBotsCount: number;
+        proSeason: number;
+        energyPool: number;
+        antistressPool: number;
+        liquidationShields: number;
+        housingId: string;
+        carId: string;
+        vipActive: boolean;
+        balance: number;
+        migratedFromRegion: string | null;
+        exportedToRegion: string | null;
+      }
     >();
     if (ids.length > 0) {
       const saveRows = await db.query<{ user_id: string; state: Record<string, unknown> | null }>(
@@ -123,13 +150,36 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
           don.activeBoosts && typeof don.activeBoosts === 'object'
             ? (don.activeBoosts as Record<string, number>)
             : {};
+        const vault =
+          st.boostVault && typeof st.boostVault === 'object'
+            ? (st.boostVault as Record<string, unknown>)
+            : {};
         saveSummaryMap.set(Number(sr.user_id), {
+          day: Math.max(1, Math.floor(Number(st.day) || 1)),
           avatarsCount: Array.isArray(st.unlockedAvatars) ? st.unlockedAvatars.length : 0,
           cosmeticsCount: Array.isArray(st.unlockedCosmetics) ? st.unlockedCosmetics.length : 0,
+          messageFramesCount: Array.isArray(st.unlockedMessageFrames) ? st.unlockedMessageFrames.length : 0,
+          nameStylesCount: Array.isArray(st.unlockedNameStyles) ? st.unlockedNameStyles.length : 0,
+          stickerPacksCount: Array.isArray(st.unlockedStickerPacks) ? st.unlockedStickerPacks.length : 0,
+          uiThemesCount: Array.isArray(st.unlockedUiThemes) ? st.unlockedUiThemes.length : 0,
+          stakingCount: Array.isArray(st.stakingPositions) ? st.stakingPositions.length : 0,
+          gridBotsCount: Array.isArray(st.gridBots) ? st.gridBots.length : 0,
+          proSeason: Math.max(0, Math.floor(Number(don.seasonPassProSeason) || 0)),
+          energyPool: Math.max(0, Math.floor(Number(vault.energyPool) || 0)),
+          antistressPool: Math.max(0, Math.floor(Number(vault.antistressPool) || 0)),
+          liquidationShields: Math.max(0, Math.floor(Number(vault.liquidationShields) || 0)),
           housingId: typeof st.housingId === 'string' ? st.housingId : 'home_box',
           carId: typeof st.carId === 'string' ? st.carId : 'car_none',
           vipActive: Number(boosts.boost_vip_7d || 0) > nowMs,
           balance: Number.isFinite(Number(st.balance)) ? Number(st.balance) : 0,
+          migratedFromRegion:
+            typeof st.migratedFromRegion === 'string' && st.migratedFromRegion
+              ? st.migratedFromRegion
+              : null,
+          exportedToRegion:
+            typeof st.exportedToRegion === 'string' && st.exportedToRegion
+              ? st.exportedToRegion
+              : null,
         });
       }
     }
@@ -141,19 +191,34 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
         return {
           id: String(r.user_id),
           username: r.username || '',
+          email: r.email || null,
           nick: r.display_name || 'CryptoBum',
           avatar: r.avatar || '👤',
           tag: r.syndicate_tag || '',
+          day: sum?.day ?? 1,
           balance: sum ? sum.balance : Number(r.balance || 0),
           netWorth: Number(r.net_worth || 0),
+          starsBalance: Math.max(0, Math.floor(Number(r.stars_balance) || 0)),
           seasonPoints: Number(r.season_points || 0),
           isOnline: isWithinOnlineWindow(r.updated_at, nowMs),
           updatedAt: r.updated_at || null,
           avatarsCount: sum?.avatarsCount ?? 0,
           cosmeticsCount: sum?.cosmeticsCount ?? 0,
+          messageFramesCount: sum?.messageFramesCount ?? 0,
+          nameStylesCount: sum?.nameStylesCount ?? 0,
+          stickerPacksCount: sum?.stickerPacksCount ?? 0,
+          uiThemesCount: sum?.uiThemesCount ?? 0,
+          stakingCount: sum?.stakingCount ?? 0,
+          gridBotsCount: sum?.gridBotsCount ?? 0,
+          proSeason: sum?.proSeason ?? 0,
+          energyPool: sum?.energyPool ?? 0,
+          antistressPool: sum?.antistressPool ?? 0,
+          liquidationShields: sum?.liquidationShields ?? 0,
           housingId: sum?.housingId ?? 'home_box',
           carId: sum?.carId ?? 'car_none',
           vipActive: Boolean(sum?.vipActive),
+          migratedFromRegion: r.migrated_from_region || sum?.migratedFromRegion || null,
+          exportedToRegion: r.exported_to_region || sum?.exportedToRegion || null,
           cheatStrikes: Number(r.cheat_strikes || 0),
           cheatReason: r.cheat_reason || null,
           isBanned: Boolean(r.is_banned),
@@ -176,12 +241,35 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
       return sendJson({ ok: false, error: 'invalid_target_user_id' }, 400);
     }
 
-    const targetCheck = await db.query<{ user_id: string; syndicate_tag: string | null }>(
-      `select user_id, syndicate_tag from players where user_id = $1`,
+    const targetCheck = await db.query<{
+      user_id: string;
+      syndicate_tag: string | null;
+      stars_balance: number | null;
+    }>(
+      `select user_id, syndicate_tag, stars_balance from players where user_id = $1`,
       [targetUserId]
     );
     if (targetCheck.rows.length === 0) {
       return sendJson({ ok: false, error: 'player_not_found' }, 404);
+    }
+
+    // Validate optional server-side Stars balance adjustment
+    const hasSetStars = body.setStars !== undefined;
+    const hasAddStars = body.addStars !== undefined;
+    let nextStarsBalance: number | null = null;
+    if (hasSetStars) {
+      const val = Number(body.setStars);
+      if (!Number.isFinite(val) || val < 0 || val > 1_000_000) {
+        return sendJson({ ok: false, error: 'invalid_stars' }, 400);
+      }
+      nextStarsBalance = Math.trunc(val);
+    } else if (hasAddStars) {
+      const delta = Number(body.addStars);
+      if (!Number.isFinite(delta) || Math.abs(delta) > 1_000_000) {
+        return sendJson({ ok: false, error: 'invalid_stars' }, 400);
+      }
+      const curStars = Math.max(0, Math.floor(Number(targetCheck.rows[0]?.stars_balance) || 0));
+      nextStarsBalance = Math.max(0, Math.min(1_000_000, Math.trunc(curStars + delta)));
     }
 
     const existingSave = await db.query<{ state: Record<string, unknown> | null; coins: unknown }>(
@@ -189,6 +277,23 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
       [targetUserId]
     );
     const isResetAccount = body.resetAccount === true;
+    const hasOnlyStarsChange =
+      (hasSetStars || hasAddStars) &&
+      !isResetAccount &&
+      Object.keys(body).every((k) => k === 'targetUserId' || k === 'addStars' || k === 'setStars');
+
+    if (hasOnlyStarsChange && nextStarsBalance !== null) {
+      await db.query(
+        `update players set stars_balance = $2, updated_at = now() where user_id = $1`,
+        [targetUserId, nextStarsBalance]
+      );
+      return sendJson({
+        ok: true,
+        targetUserId,
+        starsBalance: nextStarsBalance,
+      });
+    }
+
     const applied = applyAdminGrantToSnapshot(
       existingSave.rows[0]?.state ?? null,
       body as any,
@@ -338,6 +443,7 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
            cheat_reason = case when $8 then null else cheat_reason end,
            is_banned = coalesce($9, is_banned),
            score_verified = case when $9 = true then false when $8 then true else score_verified end,
+           stars_balance = coalesce($10, stars_balance),
            updated_at = now()
        where user_id = $1`,
       [
@@ -350,6 +456,7 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
         grantMetrics.leagueId,
         clearStrikes,
         banSet,
+        nextStarsBalance,
       ]
     );
 
@@ -365,7 +472,12 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
       );
     }
 
-    return sendJson({ ok: true, targetUserId, state: applied.state });
+    return sendJson({
+      ok: true,
+      targetUserId,
+      state: applied.state,
+      ...(nextStarsBalance !== null ? { starsBalance: nextStarsBalance } : {}),
+    });
   }
 
   if (path === '/api/admin/reconcile-leaderboard' && req.method === 'POST') {

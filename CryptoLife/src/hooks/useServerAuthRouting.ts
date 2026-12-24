@@ -1,25 +1,18 @@
 import type React from 'react';
 import { useCallback, useEffect } from 'react';
 import { extractIncomingTrafficSource } from '../core/attribution';
-import { buildBundle, hydrateState, isSavingFrozen, loadGame, parseSave } from '../core/save';
-import { CLOUD_KEY } from '../data/gameData';
+import { isSavingFrozen, loadGame } from '../core/save';
 import type { Coin, GameState } from '../types/game';
-import {
-  auth as apiAuth,
-  loginWithGoogleAccessToken,
-  transferProgressFromPeerServer,
-} from '../utils/api/authApi';
+import { loginWithGoogleAccessToken } from '../utils/api/authApi';
 import {
   flushPendingSync,
   getActiveSaveStorageKey,
-  getAuthUserId,
   getSelectedServerRegion,
   hasPendingSync,
   hasSession,
   isEuServerConfigured,
   isRuServerConfigured,
   SERVER_REGION_KEY,
-  setLocalSaveOwnerUserId,
   setSelectedServerRegion,
   type ServerRegion,
 } from '../utils/api/transport';
@@ -46,7 +39,6 @@ export interface UseServerAuthRoutingParams {
     resetSessionState: (clearPersisted?: boolean) => void;
     hydrateAfterAuth: (mode: 'login' | 'register') => Promise<unknown>;
   };
-  refreshStarsWallet: () => Promise<void> | void;
   maybeShowWelcomePlaque: () => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
@@ -67,7 +59,6 @@ export function useServerAuthRouting({
   setGoogleAuthBusy,
   setWebAuthOpen,
   social,
-  refreshStarsWallet,
   maybeShowWelcomePlaque,
   notify,
   playSfx,
@@ -162,79 +153,6 @@ export function useServerAuthRouting({
     [notify, social]
   );
 
-  const handleTransferFromPeerServer = useCallback(
-    async (sourceRegion: ServerRegion): Promise<{ ok: boolean; error?: string }> => {
-      const targetRegion: ServerRegion = sourceRegion === 'eu' ? 'ru' : 'eu';
-      const initData = telegram.isActive() ? telegram.getInitData() : '';
-      // If user triggers transfer while still on the source region inside Telegram, switch to target first & auth there
-      if (getSelectedServerRegion() === sourceRegion) {
-        if (!initData) {
-          return { ok: false, error: 'source_login_required' };
-        }
-        const applied = setSelectedServerRegion(targetRegion);
-        setServerRegionState(applied);
-        telegram.setCloudValue(SERVER_REGION_KEY, applied);
-        const authedOnTarget = await apiAuth(initData, telegram.getUserInfo()?.displayName);
-        if (!authedOnTarget) {
-          return { ok: false, error: 'transfer_failed' };
-        }
-      }
-      const res = await transferProgressFromPeerServer(
-        sourceRegion,
-        initData || undefined
-      );
-      if (!res.ok || !res.save) {
-        return { ok: false, error: res.error || 'transfer_failed' };
-      }
-      const parsed = parseSave(
-        JSON.stringify({
-          savedAtMs: Date.parse(res.save.updated_at) || Date.now(),
-          state: res.save.state,
-          coins: res.save.coins,
-        })
-      );
-      if (!parsed.bundle) {
-        return { ok: false, error: 'transfer_failed' };
-      }
-      const hydrated = hydrateState(parsed.bundle, undefined, { resetToStartScreen: false });
-      const nextState: GameState = {
-        ...hydrated.state,
-        lang: stateRef.current.lang,
-        activeTab: stateRef.current.activeTab,
-        marketTradeTab: stateRef.current.marketTradeTab,
-        citySubtab: stateRef.current.citySubtab,
-        socialSubtab: stateRef.current.socialSubtab,
-      };
-      saveSeqRef.current = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0));
-      stateRef.current = nextState;
-      coinsRef.current = hydrated.coins;
-      setState(nextState);
-      setCoins(hydrated.coins);
-      try {
-        const serialized = JSON.stringify(buildBundle(nextState, hydrated.coins));
-        localStorage.setItem(getActiveSaveStorageKey(), serialized);
-        const uid = getAuthUserId();
-        if (uid) setLocalSaveOwnerUserId(uid);
-        const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-        telegram.saveCloud(regionCloudKey, serialized, true);
-      } catch {
-        // ignore storage errors
-      }
-      setAuthProfileTick((v) => v + 1);
-      void refreshStarsWallet();
-      playSfx('reward');
-      const targetLabelRu = targetRegion === 'ru' ? 'СНГ/Россия' : 'Европа / США';
-      const targetLabelEn = targetRegion === 'ru' ? 'CIS/Russia' : 'Europe / USA';
-      notify(
-        stateRef.current.lang === 'en'
-          ? `Progress transferred to ${targetLabelEn} server!`
-          : `Прогресс перенесён на сервер ${targetLabelRu}!`
-      );
-      return { ok: true };
-    },
-    [notify, playSfx, refreshStarsWallet]
-  );
-
   useEffect(() => {
     if (telegram.isActive()) return;
     let cancelled = false;
@@ -302,6 +220,5 @@ export function useServerAuthRouting({
   return {
     handleSelectTelegramInitialServer,
     handleSwitchServerRegion,
-    handleTransferFromPeerServer,
   };
 }

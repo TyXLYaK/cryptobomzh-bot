@@ -224,8 +224,8 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
 
           <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-3 py-2.5 text-[11px] text-slate-400 leading-relaxed">
             {en
-              ? 'CIS/Russia and Europe are separate accounts. You can switch servers or transfer your progress once anytime in Settings.'
-              : 'СНГ/Россия и Европа — разные аккаунты. В Настройках потом можно переключить сервер или 1 раз перенести прогресс.'}
+              ? 'CIS/Russia and Europe are separate accounts. You can switch servers in Settings; account transfers are performed by support upon request.'
+              : 'СНГ/Россия и Европа — разные аккаунты. Переключить сервер можно в Настройках, а перенос аккаунта выполняется только через поддержку/админа.'}
           </div>
         </div>
       </div>
